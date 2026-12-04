@@ -13,10 +13,11 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
       - name: Compile Python files
-        run: python -m py_compile cubeforge.py cube_generator.py draft_simulator.py draft_ui.py deckbuilding.py
+        run: python -m py_compile mechanics.py cubeforge.py cube_generator.py draft_simulator.py draft_ui.py deckbuilding.py stats/cube_stats.py
       - name: Run headless tests
         run: python -m unittest discover -s tests -v
-      - name: Prepare both shipped cube presets
+      - name: Prepare shipped cube presets and run stats & simulation smoke checks
         run: |
-          python cubeforge.py --preset full --seed 42 --prepare-only
+          python cubeforge.py --preset full --seed 42 --prepare-only --stats
+          python cubeforge.py --preset expanded --seed 42 --players 4 --simulate 2 --prepare-only
           python cubeforge.py --preset enhancement-test --seed 42 --prepare-only

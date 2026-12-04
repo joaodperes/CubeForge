@@ -206,11 +206,10 @@ marimo/_static/
 marimo/_lsp/
 __marimo__/
 
-draft_results_*.json
-bot_picks_log*.*
 # CubeForge-generated outputs
 cards/generated/
+stats/generated/
 draft_results_*.json
 deck_*.json
-bot_picks_log_*.json
+bot_picks_log*.*
 bot_logs.json
