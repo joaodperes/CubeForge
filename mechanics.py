@@ -1,0 +1,214 @@
+"""Shared KeyForge domain rules, houses, tokens, linked packages, and asset helpers."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import re
+import unicodedata
+
+# Filler tokens for every playable KeyForge house present in cards.json.
+TOKEN_NAMES: dict[str, str] = {
+    # Original 7 CotA/AoA houses
+    'Brobnar': 'Warrior',
+    'Dis': 'Snare',
+    'Logos': 'Chronicler',
+    'Mars': 'Rebel',
+    'Sanctum': 'Defender',
+    'Shadows': 'Prowler',
+    'Untamed': 'Twilight Pixie',
+    # Expanded KeyForge houses (Worlds Collide through Prophetic Visions)
+    'Saurian': 'Senator',
+    'StarAlliance': 'Cadet',
+    'Unfathomable': 'Cultist',
+    'Ekwidon': 'Trader',
+    'Geistoid': 'Minion',
+    'Skyborn': 'Corsair',
+    'Redemption': 'Sentinel',
+    'IronyxRebels': 'Minutemartian',
+    'Elders': 'Researcher',
+}
+
+HOUSE_DISPLAY_NAMES: dict[str, str] = {
+    'StarAlliance': 'Star Alliance',
+    'IronyxRebels': 'Ironyx Rebels',
+}
+
+# Accent colors (RGB) for UI badges, placeholder cards, and charts.
+HOUSE_COLORS: dict[str, tuple[int, int, int]] = {
+    'Brobnar': (198, 56, 38),
+    'Dis': (120, 44, 138),
+    'Logos': (42, 125, 194),
+    'Mars': (88, 168, 72),
+    'Sanctum': (44, 108, 176),
+    'Shadows': (72, 76, 86),
+    'Untamed': (54, 128, 62),
+    'Saurian': (186, 138, 36),
+    'StarAlliance': (38, 154, 168),
+    'Unfathomable': (32, 76, 122),
+    'Ekwidon': (168, 92, 42),
+    'Geistoid': (92, 118, 110),
+    'Skyborn': (96, 146, 204),
+    'Redemption': (164, 52, 74),
+    'IronyxRebels': (138, 86, 52),
+    'Elders': (112, 92, 148),
+}
+
+ENHANCEMENT_KEYS: tuple[str, ...] = (
+    'Enh.Amber',
+    'Enh.Capture',
+    'Enh.Draw',
+    'Enh.Damage',
+    'Enh.Discard',
+)
+HOUSE_ENHANCEMENT_KEY = 'Enh.House'
+
+# Authentic KeyForge Special / Linked card packages verified against cards/cards.json.
+# Drafting the trigger card grants its linked companions as a package during deckbuilding.
+DEFAULT_LINKED_CARDS: dict[str, list[str]] = {
+    'Horseman of Pestilence': [
+        'Horseman of Famine',
+        'Horseman of War',
+        'Horseman of Death',
+    ],
+    'Timetraveller': ['Help from Future Self'],
+    'Master of 1': ['Master of 2', 'Master of 3'],
+    'Com. Officer Gross': ['Com. Officer Hings'],
+    'Ortannu the Chained': ['Ortannus Binding'],
+    'Igon the Terrible': ['Igon the Green'],
+    'Socraterosaurus': ['Platopelta', 'Aristotlmimus'],
+    'Omnipus': ['Tentaclid'],
+    'Thing from the Deep': ['Open the Seal'],
+    'Chenille': ['Bombyx', 'Fifalde'],
+    'Shadys': ['Purse-a-phone'],
+    'Groundbreaking Discovery': [
+        'Reckless Experimentation',
+        'Rooftop Laboratory',
+    ],
+}
+
+_ILLEGAL_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*]')
+
+
+def house_display_name(house: str) -> str:
+    return HOUSE_DISPLAY_NAMES.get(house, house)
+
+
+def normalized_title(title: str) -> str:
+    """Normalize punctuation, accents, and case for unambiguous title matching."""
+    return ''.join(
+        ch for ch in unicodedata.normalize('NFKD', title).casefold()
+        if ch.isalnum()
+    )
+
+
+def sanitize_filename(title: str) -> str:
+    """Return a cross-platform safe stem for a card title (safe on Windows/macOS/Linux)."""
+    cleaned = title.replace(' ', '_').replace("'", '')
+    cleaned = _ILLEGAL_FILENAME_CHARS.sub('', cleaned)
+    cleaned = re.sub(r'_+', '_', cleaned).strip('._')
+    return cleaned or 'card'
+
+
+def load_linked_cards(custom_path: str | Path | None = None) -> dict[str, list[str]]:
+    """Load the linked-card package registry, optionally merging a custom JSON mapping."""
+    registry = {k: list(v) for k, v in DEFAULT_LINKED_CARDS.items()}
+    if not custom_path:
+        return registry
+    path = Path(custom_path)
+    if not path.is_file():
+        raise FileNotFoundError(f'Linked cards file not found: {path}')
+    raw = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(raw, dict):
+        raise ValueError('Linked cards JSON must map trigger card titles to lists of companion titles.')
+    for trigger, companions in raw.items():
+        if not isinstance(trigger, str) or not isinstance(companions, list) or not all(isinstance(c, str) for c in companions):
+            raise ValueError(f'Invalid linked card entry for {trigger!r}')
+        registry[trigger] = list(companions)
+    return registry
+
+
+def parse_linked_cards_field(value) -> list[str]:
+    """Parse linked cards whether stored as a list or a semicolon-separated markdown string."""
+    if not value:
+        return []
+    if isinstance(value, list):
+        return [str(v).strip() for v in value if str(v).strip()]
+    return [part.strip() for part in str(value).split(';') if part.strip()]
+
+
+def is_gigantic_card(card: dict) -> bool:
+    if not isinstance(card, dict):
+        return False
+    raw = card.get('IsGigantic', card.get('is_gigantic', card.get('big', False)))
+    if isinstance(raw, bool):
+        return raw
+    return str(raw).strip().lower() in ('yes', 'true', '1')
+
+
+def card_deck_slots(card: dict) -> int:
+    """Number of 36-card deck slots occupied by selecting this drafted card copy.
+
+    - Normal card: 1 slot
+    - Gigantic creature: 2 slots (top half + bottom half)
+    - Card with linked companions: base slots + number of linked companions
+    """
+    if not isinstance(card, dict):
+        return 1
+    base = 2 if is_gigantic_card(card) else 1
+    linked = parse_linked_cards_field(card.get('LinkedCards', card.get('linked_cards')))
+    return base + len(linked)
+
+
+def _case_insensitive_lookup(directory: Path, filename: str) -> Path | None:
+    if not directory.is_dir():
+        return None
+    exact = directory / filename
+    if exact.is_file():
+        return exact
+    target = filename.casefold()
+    try:
+        for entry in directory.iterdir():
+            if entry.is_file() and entry.name.casefold() == target:
+                return entry
+    except OSError:
+        return None
+    return None
+
+
+def resolve_card_image_path(
+    cards_dir: str | Path,
+    house: str,
+    title: str,
+    image_link: str | None = None,
+) -> Path | None:
+    """Find a card's local PNG image reliably across case-sensitive filesystems."""
+    base = Path(cards_dir)
+    candidates: list[Path] = []
+    if image_link:
+        candidates.append(base / image_link)
+    raw_space = title.replace(' ', '_')
+    san = sanitize_filename(title)
+    for stem in dict.fromkeys([raw_space, san, title.replace("'", '').replace(' ', '_')]):
+        if house:
+            candidates.append(base / house / f'{stem}.png')
+
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+        matched = _case_insensitive_lookup(candidate.parent, candidate.name)
+        if matched is not None:
+            return matched
+    return None
+
+
+def resolve_house_icon_path(houses_dir: str | Path, house: str) -> Path | None:
+    """Resolve a house icon PNG case-insensitively (e.g. Logos.png or logos.png)."""
+    if not house:
+        return None
+    directory = Path(houses_dir)
+    for stem in (house.lower(), house, house.replace(' ', '').lower()):
+        matched = _case_insensitive_lookup(directory, f'{stem}.png')
+        if matched is not None:
+            return matched
+    return None

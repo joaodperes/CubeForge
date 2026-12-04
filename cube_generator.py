@@ -1,19 +1,21 @@
-import os
-import json
-import random
-import unicodedata
-import requests
-from collections import Counter, defaultdict
+"""Generate a CubeForge cube markdown table, generation log, and stats CSV."""
+from __future__ import annotations
 
-# ----- Config / paths -----
-CARDS_DIR = 'cards'
-CARDS_TXT = os.environ.get('CUBEFORGE_CARD_LIST', os.path.join(CARDS_DIR, 'cards.txt'))
-CARDS_JSON = os.environ.get('CUBEFORGE_CARDS_JSON', os.path.join(CARDS_DIR, 'cards.json'))
-OUTPUT_MD = os.environ.get('CUBEFORGE_CUBE_OUTPUT', os.path.join(CARDS_DIR, 'cube.md'))
-LOG_FILE = os.environ.get('CUBEFORGE_LOG_OUTPUT', os.path.join(CARDS_DIR, 'cube.log'))
-ENABLE_ENHANCEMENTS = os.environ.get('CUBEFORGE_ENABLE_ENHANCEMENTS', '1') == '1'
-os.makedirs(os.path.dirname(OUTPUT_MD) or '.', exist_ok=True)
-os.makedirs(os.path.dirname(LOG_FILE) or '.', exist_ok=True)
+from collections import Counter, defaultdict
+import csv
+import json
+import os
+from pathlib import Path
+import random
+import requests
+
+from mechanics import (
+    HOUSE_ENHANCEMENT_KEY,
+    load_linked_cards,
+    normalized_title,
+    resolve_card_image_path,
+    sanitize_filename,
+)
 
 # ----- Enhancement keys & friendly labels -----
 ENH_KEYS = [
@@ -24,27 +26,23 @@ ENH_KEYS = [
     ('extraCardInfo.enhancementDiscard', 'Enh.Discard'),
 ]
 
-# ----- Helpers -----
+
 def get_field(card, key, default=''):
-    # 1) literal key
+    """Read a field from either dotted-key or nested DoK card metadata."""
     if key in card and card[key] not in (None, ''):
         return card[key]
 
     if '.' in key:
         top, rest = key.split('.', 1)
-        # 2) nested form: card[top][rest]
         top_obj = card.get(top)
         if isinstance(top_obj, dict) and rest in top_obj and top_obj[rest] not in (None, ''):
             return top_obj[rest]
-        # 3) top-level short name
         if rest in card and card[rest] not in (None, ''):
             return card[rest]
-        # 4) explicit extraCardInfo fallback
         extra = card.get('extraCardInfo', {}) or {}
         if rest in extra and extra[rest] not in (None, ''):
             return extra[rest]
     else:
-        # not dotted: try top-level then extraCardInfo
         if key in card and card[key] not in (None, ''):
             return card[key]
         extra = card.get('extraCardInfo', {}) or {}
@@ -53,12 +51,9 @@ def get_field(card, key, default=''):
 
     return default
 
-def fmt(value):
-    """Formatting similar to previous behavior: replace '.' with ',' for floats"""
-    return str(value).replace('.', ',') if isinstance(value, float) else value
 
 def safe_int(val, default=0):
-    """Convert value to int safely"""
+    """Convert value to int safely."""
     if val is None or val == '':
         return default
     try:
@@ -69,199 +64,415 @@ def safe_int(val, default=0):
         except Exception:
             return default
 
-# ----- Load titles & counts -----
-if not os.path.exists(CARDS_TXT):
-    raise SystemExit(f"Missing {CARDS_TXT} - put cards.txt (one title per line) in the '{CARDS_DIR}' folder.")
 
-with open(CARDS_TXT, 'r', encoding='utf-8') as f:
-    titles_list = [line.strip() for line in f if line.strip()]
-requested_titles = Counter(titles_list)
-
-# ----- Load JSON -----
-if not os.path.exists(CARDS_JSON):
-    raise SystemExit(f"Missing {CARDS_JSON} - put cards.json in the '{CARDS_DIR}' folder.")
-
-with open(CARDS_JSON, 'r', encoding='utf-8') as f:
-    cards = json.load(f)
-
-# Map cardTitle -> card (first occurrence)
-json_map = {card.get('cardTitle'): card for card in cards if 'cardTitle' in card}
-
-# Resolve harmless title differences such as "Po's Pixies" / "Pos Pixies".
-# Ambiguous normalized matches are intentionally rejected, not guessed.
-def normalized_title(title):
-    return ''.join(ch for ch in unicodedata.normalize('NFKD', title).casefold() if ch.isalnum())
-
-normalized_index = defaultdict(list)
-for title in json_map:
-    normalized_index[normalized_title(title)].append(title)
-
-title_counter = Counter()
-missing_titles = []
-for requested, copies in requested_titles.items():
-    if requested in json_map:
-        title_counter[requested] += copies
-    else:
-        candidates = normalized_index.get(normalized_title(requested), [])
-        if len(candidates) == 1:
-            title_counter[candidates[0]] += copies
-        else:
-            missing_titles.append(requested + (' (ambiguous match)' if candidates else ''))
-
-# ----- Logging setup -----
-def log_write(msg):
-    with open(LOG_FILE, 'a', encoding='utf-8') as log:
-        log.write(msg + '\n')
-
-# Start fresh log
-with open(LOG_FILE, 'w', encoding='utf-8') as log:
-    log.write('=== CUBE GENERATION LOG ===\n')
-
-# Report missing titles
-missing = missing_titles
-if missing:
-    log_write('Missing JSON entries for these titles:')
-    for t in sorted(missing):
-        log_write(f" - {t}")
-else:
-    log_write('All titles found in JSON.')
-
-# ----- Build per-copy pool and count enhancement totals -----
-pool = []  # list of dicts, one per card copy
-enh_totals = defaultdict(int)
-missing_images = []
-
-for title, copies in title_counter.items():
-    card = json_map.get(title)
-    if not card:
-        # skip missing; logged earlier
-        continue
-
-    # determine house (previous scripts usually used card['houses'][0])
-    houses = card.get('houses') or card.get('house') or []
-    if isinstance(houses, list) and houses:
-        house = houses[0]
-    elif isinstance(houses, str) and houses:
-        house = houses
-    else:
-        house = 'Unknown'
-
-    # Ensure house folder exists
-    folder_path = os.path.join(CARDS_DIR, house)
-    os.makedirs(folder_path, exist_ok=True)
-
-    # image names and relative path (use forward slashes)
-    safe_name = title.replace(' ', '_')
-    img_name = f"{safe_name}.png"
-    relative_img_path = f"{house}/{img_name}".replace('\\', '/')
-    img_path = os.path.join(folder_path, img_name)
-
-    # read amber (top-level)
-    amber_val = safe_int(card.get('amber', 0), 0)
-
-    # Count enhancements declared in JSON (treated as per-copy value)
-    for ek, _label in ENH_KEYS:
-        raw = get_field(card, ek, 0)
-        enh_count = safe_int(raw, 0)
-        # Multiply by number of copies — these are the total enhancement units to distribute
-        enh_totals[ek] += enh_count * copies if ENABLE_ENHANCEMENTS else 0
-
-    # create pool entries (one per copy)
-    for i in range(copies):
-        max_enh = max(0, 5 - amber_val)
-        entry = {
-            'house': house,
-            'title': title,
-            'copy_id': f'{house}:{safe_name}:{i + 1}',
-            'img_name': img_name,
-            'img_path': relative_img_path,
-            'is_token': "Yes" if card.get('token', False) else "",
-            'amber': amber_val,
-            'max_enh': max_enh,
-            'current_enh_total': 0,
-            'enh_counts': {ek: 0 for ek, _ in ENH_KEYS},
-            # keep URL for potential download
-            'img_url': card.get('cardTitleUrl') or ''
-        }
-        pool.append(entry)
-
-log_write(f"Built pool with {len(pool)} copies (one per card copy).")
-log_write("Total enhancements read from JSON (units to assign):")
-for ek, _ in ENH_KEYS:
-    log_write(f" - {ek}: {enh_totals[ek]}")
-
-# ----- Assign enhancements randomly, respecting per-card max -----
-seed_value = os.environ.get('CUBEFORGE_SEED')
-random.seed(int(seed_value) if seed_value is not None else None)
-
-for ek, label in ENH_KEYS:
-    to_assign = int(enh_totals[ek])
-    assigned = 0
-    for _ in range(to_assign):
-        eligible = [idx for idx, p in enumerate(pool) if not p['is_token'] and p['current_enh_total'] < p['max_enh']]
-        if not eligible:
-            log_write(f"Could not assign remaining {to_assign - assigned} units of {ek}: no eligible cards left.")
-            break
-        idx = random.choice(eligible)
-        pool[idx]['enh_counts'][ek] += 1
-        pool[idx]['current_enh_total'] += 1
-        assigned += 1
-    log_write(f"Assigned {assigned}/{to_assign} of {ek}.")
-
-# ----- Optionally download images (skip with SKIP_IMAGE_DOWNLOAD=1) -----
-skip_images = os.environ.get('SKIP_IMAGE_DOWNLOAD') == '1'
-for p in pool:
-    if skip_images:
-        continue
-    img_url = p.get('img_url')
-    if not img_url:
-        missing_images.append(p['title'])
-        continue
-    # only download if not already present or zero bytes
-    full_img_path = os.path.join(CARDS_DIR, p['img_path'].replace('/', os.sep))
-    if os.path.exists(full_img_path) and os.path.getsize(full_img_path) > 0:
-        continue
+def safe_float(val, default=0.0):
+    """Convert value to float safely."""
+    if val is None or val == '':
+        return default
     try:
-        r = requests.get(img_url, stream=True, timeout=30)
-        r.raise_for_status()
-        # ensure dir exists
-        os.makedirs(os.path.dirname(full_img_path), exist_ok=True)
-        with open(full_img_path, 'wb') as fh:
-            for chunk in r.iter_content(8192):
-                fh.write(chunk)
-    except Exception as e:
-        missing_images.append(p['title'])
-        log_write(f"Failed to download image for '{p['title']}': {e}")
+        return float(str(val).replace(',', '.'))
+    except Exception:
+        return default
 
-if missing_images:
-    log_write(f"Images missing/unfetched for {len(set(missing_images))} distinct cards (sample): {', '.join(list(set(missing_images))[:20])}")
 
-# ----- Write cube.md (one row per copy) -----
-headers = [
-    'House', 'CardTitle', 'CopyId', 'Image Link', 'Is Token', 'Amber'
-] + [label for _, label in ENH_KEYS]
+def primary_rarity(card) -> str:
+    """Return a clean card rarity label, highlighting Special / EvilTwin / Rare."""
+    expansions = card.get('expansions') or []
+    rarities = [e.get('rarity') for e in expansions if isinstance(e, dict) and e.get('rarity')]
+    if not rarities:
+        return str(card.get('rarity') or '')
+    for preferred in ('Special', 'EvilTwin', 'Rare', 'Uncommon', 'Common', 'Token', 'Variant', 'FIXED'):
+        if preferred in rarities:
+            return preferred
+    return rarities[0]
 
-with open(OUTPUT_MD, 'w', encoding='utf-8') as md:
-    md.write('| ' + ' | '.join(headers) + ' |\n')
-    md.write('| ' + ' | '.join(['---'] * len(headers)) + ' |\n')
-    for p in pool:
-        img_md = f"[{p['img_name']}]({p['img_path']})"
-        row_vals = [
-            p['house'],
-            p['title'],
-            p['copy_id'],
-            img_md,
-            p['is_token'],
-            p['amber']
+
+def _resolve_house_enhancement_count(spec, eligible_count: int) -> int:
+    """Convert a rate (0 < x < 1) or integer count into an exact number of house enhancements."""
+    if spec is None or spec == '' or spec == 0 or spec == '0':
+        return 0
+    val = float(spec)
+    if val <= 0:
+        return 0
+    if val < 1.0:
+        return max(1, int(round(eligible_count * val))) if eligible_count else 0
+    return int(round(val))
+
+
+def generate_cube(
+    cards_txt: str | Path = os.path.join('cards', 'cards.txt'),
+    cards_json: str | Path = os.path.join('cards', 'cards.json'),
+    output_md: str | Path = os.path.join('cards', 'cube.md'),
+    log_file: str | Path = os.path.join('cards', 'cube.log'),
+    cards_dir: str | Path = 'cards',
+    stats_csv: str | Path | None = None,
+    enable_enhancements: bool = True,
+    house_enhancements: float | int = 0,
+    linked_cards_path: str | Path | None = None,
+    seed: int | None = None,
+    skip_images: bool = True,
+) -> dict:
+    """Build a cube markdown table, log, and optional CubeStats CSV.
+
+    Returns a diagnostics dictionary describing the generated cube.
+    """
+    cards_txt = Path(cards_txt)
+    cards_json = Path(cards_json)
+    output_md = Path(output_md)
+    log_file = Path(log_file)
+    cards_dir = Path(cards_dir)
+    stats_csv_path = Path(stats_csv) if stats_csv else None
+
+    if not cards_txt.is_file():
+        raise FileNotFoundError(
+            f"Missing {cards_txt} - put cards.txt (one title per line) in the '{cards_dir}' folder."
+        )
+    if not cards_json.is_file():
+        raise FileNotFoundError(
+            f"Missing {cards_json} - put cards.json in the '{cards_dir}' folder."
+        )
+
+    output_md.parent.mkdir(parents=True, exist_ok=True)
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    if stats_csv_path is not None:
+        stats_csv_path.parent.mkdir(parents=True, exist_ok=True)
+
+    titles_list = [
+        line.strip()
+        for line in cards_txt.read_text(encoding='utf-8').splitlines()
+        if line.strip() and not line.strip().startswith('#')
+    ]
+    requested_titles = Counter(titles_list)
+
+    cards = json.loads(cards_json.read_text(encoding='utf-8'))
+
+    # Map cardTitle -> card (preserve true first occurrence)
+    json_map = {}
+    for card in cards:
+        title = card.get('cardTitle')
+        if title and title not in json_map:
+            json_map[title] = card
+
+    normalized_index = defaultdict(list)
+    for title in json_map:
+        normalized_index[normalized_title(title)].append(title)
+
+    title_counter = Counter()
+    missing_titles = []
+    for requested, copies in requested_titles.items():
+        if requested in json_map:
+            title_counter[requested] += copies
+        else:
+            candidates = normalized_index.get(normalized_title(requested), [])
+            if len(candidates) == 1:
+                title_counter[candidates[0]] += copies
+            else:
+                missing_titles.append(requested + (' (ambiguous match)' if candidates else ''))
+
+    linked_registry = load_linked_cards(linked_cards_path)
+
+    log_lines = ['=== CUBE GENERATION LOG ===']
+    if missing_titles:
+        log_lines.append('Missing JSON entries for these titles:')
+        for t in sorted(missing_titles):
+            log_lines.append(f' - {t}')
+    else:
+        log_lines.append('All titles found in JSON.')
+
+    pool = []
+    enh_totals = defaultdict(int)
+    missing_images = []
+    houses_in_cube = []
+
+    for title, copies in title_counter.items():
+        card = json_map.get(title)
+        if not card:
+            continue
+
+        houses = card.get('houses') or card.get('house') or []
+        if isinstance(houses, list) and houses:
+            house = houses[0]
+        elif isinstance(houses, str) and houses:
+            house = houses
+        else:
+            house = 'Unknown'
+
+        if house not in houses_in_cube and house != 'Unknown' and not card.get('token', False):
+            houses_in_cube.append(house)
+
+        # Prefer an existing image on disk (preserving compatibility with existing art),
+        # otherwise use a cross-platform safe filename.
+        existing_img = resolve_card_image_path(cards_dir, house, title)
+        if existing_img is not None:
+            try:
+                relative_img_path = existing_img.relative_to(cards_dir).as_posix()
+                img_name = existing_img.name
+            except ValueError:
+                safe_name = sanitize_filename(title)
+                img_name = f'{safe_name}.png'
+                relative_img_path = f'{house}/{img_name}'
+        else:
+            safe_name = sanitize_filename(title)
+            img_name = f'{safe_name}.png'
+            relative_img_path = f'{house}/{img_name}'
+
+        amber_val = safe_int(card.get('amber', 0), 0)
+        is_token = bool(card.get('token', False))
+        is_gigantic = bool(card.get('big', False))
+        rarity = primary_rarity(card)
+
+        # Resolve linked companions that exist in cards.json
+        raw_companions = linked_registry.get(title, [])
+        linked_companions = [c for c in raw_companions if c in json_map]
+
+        for ek, _label in ENH_KEYS:
+            raw = get_field(card, ek, 0)
+            enh_count = safe_int(raw, 0)
+            enh_totals[ek] += enh_count * copies if enable_enhancements else 0
+
+        copy_stem = sanitize_filename(title)
+        for i in range(copies):
+            max_enh = max(0, 5 - amber_val)
+            entry = {
+                'house': house,
+                'title': title,
+                'copy_id': f'{house}:{copy_stem}:{i + 1}',
+                'img_name': img_name,
+                'img_path': relative_img_path,
+                'is_token': 'Yes' if is_token else '',
+                'is_gigantic': 'Yes' if is_gigantic else '',
+                'rarity': rarity,
+                'linked_cards': list(linked_companions),
+                'amber': amber_val,
+                'max_enh': max_enh,
+                'current_enh_total': 0,
+                'enh_counts': {ek: 0 for ek, _ in ENH_KEYS},
+                'enh_house': '',
+                'img_url': card.get('cardTitleUrl') or '',
+                # AERC stats for CubeStats CSV export
+                'amber_control': safe_float(get_field(card, 'extraCardInfo.amberControl', 0.0)),
+                'expected_amber': safe_float(get_field(card, 'extraCardInfo.expectedAmber', 0.0)),
+                'artifact_control': safe_float(get_field(card, 'extraCardInfo.artifactControl', 0.0)),
+                'creature_control': safe_float(get_field(card, 'extraCardInfo.creatureControl', 0.0)),
+                'efficiency': safe_float(get_field(card, 'extraCardInfo.efficiency', 0.0)),
+                'recursion': safe_float(get_field(card, 'extraCardInfo.recursion', 0.0)),
+            }
+            pool.append(entry)
+
+    log_lines.append(f'Built pool with {len(pool)} copies (one per card copy).')
+    log_lines.append('Total enhancements read from JSON (units to assign):')
+    for ek, _ in ENH_KEYS:
+        log_lines.append(f' - {ek}: {enh_totals[ek]}')
+
+    rng = random.Random(int(seed) if seed is not None else None)
+    enh_assigned = {}
+
+    for ek, _label in ENH_KEYS:
+        to_assign = int(enh_totals[ek])
+        assigned = 0
+        for _ in range(to_assign):
+            eligible = [
+                idx for idx, p in enumerate(pool)
+                if not p['is_token'] and p['current_enh_total'] < p['max_enh']
+            ]
+            if not eligible:
+                log_lines.append(
+                    f'Could not assign remaining {to_assign - assigned} units of {ek}: no eligible cards left.'
+                )
+                break
+            idx = rng.choice(eligible)
+            pool[idx]['enh_counts'][ek] += 1
+            pool[idx]['current_enh_total'] += 1
+            assigned += 1
+        enh_assigned[ek] = assigned
+        log_lines.append(f'Assigned {assigned}/{to_assign} of {ek}.')
+
+    # Assign optional House Enhancements (only when enabled and >= 2 houses exist in cube)
+    non_token_count = sum(1 for p in pool if not p['is_token'])
+    target_house_enh = (
+        _resolve_house_enhancement_count(house_enhancements, non_token_count)
+        if enable_enhancements and len(houses_in_cube) >= 2
+        else 0
+    )
+    house_enh_assigned = 0
+    for _ in range(target_house_enh):
+        eligible = [
+            idx for idx, p in enumerate(pool)
+            if not p['is_token']
+            and not p['enh_house']
+            and p['current_enh_total'] < p['max_enh']
         ]
-        # append enhancement counts in same ENH_KEYS order
-        for ek, _ in ENH_KEYS:
-            row_vals.append(p['enh_counts'].get(ek, 0))
-        # escape pipes to keep markdown safe
-        safe_row = [str(v).replace('|', '\\|') for v in row_vals]
-        md.write('| ' + ' | '.join(safe_row) + ' |\n')
+        if not eligible:
+            log_lines.append(
+                f'Could not assign remaining {target_house_enh - house_enh_assigned} house enhancements: no eligible cards left.'
+            )
+            break
+        idx = rng.choice(eligible)
+        other_houses = [h for h in houses_in_cube if h != pool[idx]['house']]
+        if not other_houses:
+            continue
+        pool[idx]['enh_house'] = rng.choice(other_houses)
+        pool[idx]['current_enh_total'] += 1
+        house_enh_assigned += 1
 
-log_write(f"Wrote {len(pool)} rows to {OUTPUT_MD} (one per card copy).")
-log_write("Cube generation complete.")
+    if target_house_enh > 0:
+        log_lines.append(f'Assigned {house_enh_assigned}/{target_house_enh} house enhancements.')
 
-print(f"Done — wrote {OUTPUT_MD} and log to {LOG_FILE}. (SKIP_IMAGE_DOWNLOAD={'yes' if skip_images else 'no'})")
+    # Optionally download missing card images
+    if not skip_images:
+        seen_downloaded = set()
+        for p in pool:
+            img_url = p.get('img_url')
+            if not img_url:
+                missing_images.append(p['title'])
+                continue
+            full_img_path = cards_dir / Path(p['img_path'])
+            if full_img_path in seen_downloaded:
+                continue
+            if full_img_path.exists() and full_img_path.stat().st_size > 0:
+                seen_downloaded.add(full_img_path)
+                continue
+            try:
+                r = requests.get(img_url, stream=True, timeout=30)
+                r.raise_for_status()
+                full_img_path.parent.mkdir(parents=True, exist_ok=True)
+                with open(full_img_path, 'wb') as fh:
+                    for chunk in r.iter_content(8192):
+                        fh.write(chunk)
+                seen_downloaded.add(full_img_path)
+            except Exception as exc:
+                missing_images.append(p['title'])
+                log_lines.append(f"Failed to download image for '{p['title']}': {exc}")
+
+    if missing_images:
+        distinct = sorted(set(missing_images))
+        log_lines.append(
+            f"Images missing/unfetched for {len(distinct)} distinct cards (sample): {', '.join(distinct[:20])}"
+        )
+
+    # Write cube.md (one row per physical copy)
+    headers = (
+        ['House', 'CardTitle', 'CopyId', 'Image Link', 'Is Token', 'Is Gigantic', 'Rarity', 'Linked Cards', 'Amber']
+        + [label for _, label in ENH_KEYS]
+        + [HOUSE_ENHANCEMENT_KEY]
+    )
+
+    with open(output_md, 'w', encoding='utf-8') as md:
+        md.write('| ' + ' | '.join(headers) + ' |\n')
+        md.write('| ' + ' | '.join(['---'] * len(headers)) + ' |\n')
+        for p in pool:
+            img_md = f"[{p['img_name']}]({p['img_path']})"
+            row_vals = [
+                p['house'],
+                p['title'],
+                p['copy_id'],
+                img_md,
+                p['is_token'],
+                p['is_gigantic'],
+                p['rarity'],
+                '; '.join(p['linked_cards']),
+                p['amber'],
+            ]
+            for ek, _ in ENH_KEYS:
+                row_vals.append(p['enh_counts'].get(ek, 0))
+            row_vals.append(p['enh_house'])
+            safe_row = [str(v).replace('|', '\\|') for v in row_vals]
+            md.write('| ' + ' | '.join(safe_row) + ' |\n')
+
+    # Write optional CubeStats CSV (compatible with stats/cube_stats.py)
+    if stats_csv_path is not None:
+        with open(stats_csv_path, 'w', encoding='utf-8', newline='') as fh:
+            writer = csv.writer(fh, delimiter=';')
+            writer.writerow([
+                'House', 'CardTitle', 'CopyId', 'IsToken', 'IsGigantic', 'Rarity',
+                'AmberControl', 'ExpectedAmber', 'ArtifactControl',
+                'CreatureControl', 'Efficiency', 'Recursion',
+                'Amber', 'Enh.Amber', 'Enh.Capture', 'Enh.Draw',
+                'Enh.Damage', 'Enh.Discard', 'Enh.House',
+            ])
+            for p in pool:
+                writer.writerow([
+                    p['house'],
+                    p['title'],
+                    p['copy_id'],
+                    p['is_token'],
+                    p['is_gigantic'],
+                    p['rarity'],
+                    p['amber_control'],
+                    p['expected_amber'],
+                    p['artifact_control'],
+                    p['creature_control'],
+                    p['efficiency'],
+                    p['recursion'],
+                    p['amber'],
+                    p['enh_counts']['extraCardInfo.enhancementAmber'],
+                    p['enh_counts']['extraCardInfo.enhancementCapture'],
+                    p['enh_counts']['extraCardInfo.enhancementDraw'],
+                    p['enh_counts']['extraCardInfo.enhancementDamage'],
+                    p['enh_counts']['extraCardInfo.enhancementDiscard'],
+                    p['enh_house'],
+                ])
+        log_lines.append(f'Wrote CubeStats CSV to {stats_csv_path}.')
+
+    gigantic_count = sum(1 for p in pool if p['is_gigantic'])
+    linked_count = sum(1 for p in pool if p['linked_cards'])
+    log_lines.append(
+        f'Wrote {len(pool)} rows to {output_md} (gigantics={gigantic_count}, linked_triggers={linked_count}).'
+    )
+    log_lines.append('Cube generation complete.')
+    log_file.write_text('\n'.join(log_lines) + '\n', encoding='utf-8')
+
+    return {
+        'pool': pool,
+        'missing_titles': missing_titles,
+        'missing_images': sorted(set(missing_images)),
+        'enh_totals': dict(enh_totals),
+        'enh_assigned': enh_assigned,
+        'house_enh_assigned': house_enh_assigned,
+        'gigantic_count': gigantic_count,
+        'linked_count': linked_count,
+        'output_md': str(output_md),
+        'log_file': str(log_file),
+        'stats_csv': str(stats_csv_path) if stats_csv_path else None,
+    }
+
+
+def main():
+    cards_dir = 'cards'
+    cards_txt = os.environ.get('CUBEFORGE_CARD_LIST', os.path.join(cards_dir, 'cards.txt'))
+    cards_json = os.environ.get('CUBEFORGE_CARDS_JSON', os.path.join(cards_dir, 'cards.json'))
+    output_md = os.environ.get('CUBEFORGE_CUBE_OUTPUT', os.path.join(cards_dir, 'cube.md'))
+    log_file = os.environ.get('CUBEFORGE_LOG_OUTPUT', os.path.join(cards_dir, 'cube.log'))
+    stats_csv = os.environ.get('CUBEFORGE_STATS_CSV')
+    enable_enhancements = os.environ.get('CUBEFORGE_ENABLE_ENHANCEMENTS', '1') == '1'
+    house_enhancements = os.environ.get('CUBEFORGE_HOUSE_ENHANCEMENTS', '0')
+    linked_cards_path = os.environ.get('CUBEFORGE_LINKED_CARDS')
+    seed_raw = os.environ.get('CUBEFORGE_SEED')
+    seed = int(seed_raw) if seed_raw is not None and seed_raw != '' else None
+    skip_images = os.environ.get('SKIP_IMAGE_DOWNLOAD') == '1'
+
+    try:
+        result = generate_cube(
+            cards_txt=cards_txt,
+            cards_json=cards_json,
+            output_md=output_md,
+            log_file=log_file,
+            cards_dir=cards_dir,
+            stats_csv=stats_csv,
+            enable_enhancements=enable_enhancements,
+            house_enhancements=house_enhancements,
+            linked_cards_path=linked_cards_path,
+            seed=seed,
+            skip_images=skip_images,
+        )
+    except FileNotFoundError as exc:
+        raise SystemExit(str(exc)) from exc
+
+    print(
+        f"Done — wrote {result['output_md']} and log to {result['log_file']}. "
+        f"(SKIP_IMAGE_DOWNLOAD={'yes' if skip_images else 'no'})"
+    )
+
+
+if __name__ == '__main__':
+    main()

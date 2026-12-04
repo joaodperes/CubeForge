@@ -1,0 +1,623 @@
+# CubeForge Expanded Multi-Set Cube (10 Houses, 600 Draftable Cards + 10 Filler Tokens)
+# Spans Call of the Archons through Aember Skies & Prophetic Visions.
+# Includes natural enhancement-granting cards, Gigantics, and Special/Linked packages.
+# --- Brobnar (60 cards + token) ---
+Igon the Terrible
+Recklessness
+Hungry Hippogriff
+Awakened Titan
+Rowdy Skald
+Strength Within
+Hallafest
+Brawling Grounds
+Champions Challenge
+Berserker Slam
+Sound the Horns
+Phantom Drummernaut
+Fyre-Breath
+Fiery Jark
+Mighty Javelin
+Cacophonous Riot
+Narplet
+Fresh Marks
+Crim Torchtooth
+Rant and Rive
+Raise Your Glass
+Lava Ball
+Lash Out
+Improvised Aviation
+Grinder Swarm
+Final Refrain
+Beanstalk
+Nagoo Yani
+Heavyweight Morik
+Brikk Nastee
+Mega Groke
+Mega Cowfyne
+Brunx and Bongle
+Nirbor Flamewing
+Lifting Buddy
+Eruption
+Screechbomb
+Pound
+Fling
+Firespitter
+Fight to the End
+Down To Size
+Broken Axe Outpost
+Honored Battlemaster
+Punch
+Worthy Adversaries
+Take that, Smartypants
+Relentless Assault
+Gauntlet of Command
+Drummernaut
+Cowards End
+1-2 Punch
+Snarri, Warrior Poet
+Lollop the Titanic
+Wild Grumpus
+berking Tablets
+Lomir Flamefist
+Krump
+Foozle
+Badger
+Warrior
+# --- Dis (60 cards + token) ---
+Master of 1
+Ortannu the Chained
+Vapor Imp
+Waking Nightmare
+Wail of the Damned
+Havoc
+Hystricog
+Etan's Jar
+Cryptic Collapse
+Infernal Terran
+Blue mberdrake
+Tomes Gigantica
+Remmys Horror
+Greater Oxtet
+Collar of Subordination
+Painmail
+Cauterize Vitality
+Parasitic Arachnoid
+Infurnace
+Traumatic Echo
+Mark of Dis
+Gleeful Mayhem
+Delta P
+Clipped Wings
+Trihard
+Greed
+Poltergeist
+Grave Bounty
+Naja
+Wrath
+Lord Invidius
+Ifraneye
+Soul Lock
+Shadow of Dis
+Lifeward
+Key to Dis
+Infinity Strop
+Exhume
+Dance of Doom
+Techno-Fiend
+Sentient Cloud
+Daat
+Umbra-Fiend
+Library of the Damned
+Avarice
+Control the Weak
+Radix of Suffering
+Ruination
+Mind Barb
+Shooler
+Tezmal
+Stealer of Souls
+Offering to Invidius
+Succubus
+Overlord Greking
+Ember Imp
+Chaos Imp
+Tendrils of Pain
+Old Yurk
+Ancient Yurk
+Snare
+# --- Logos (60 cards + token) ---
+Timetraveller
+Ultra Gravitron
+Horizon Saber
+Adaptoid
+Quantum Mouse
+Chronus
+Infomorph
+Fission Bloom
+Unity Prism
+Exotic Pivot
+Arcenomometer
+Stenters Formula
+Eureka!
+Cyber-Clone
+Neutron Shark
+Quantum Compass
+Mercurial Wormhole
+Instant Transmission
+Zenzizenzizenzic
+Tautau Vapors
+Sloppy Labwork
+Lethologica
+Forgive or Forget
+Entropic Swirl
+Empyrean Charge
+Eclectic Inquiry
+Nautilus
+Helper Bot
+Dysania
+Golis Artificer
+Titan Outpost
+Mimic Gel
+EDAI Edie 4x4
+Chronophage
+Titan Sentry
+C..N.D.L.E. Unit
+Static Charge
+Rage Reset
+Positron Bolt
+Phase Shift
+Information Exchange
+Groundbreaking Discovery
+Duck, Duck, Superb Duck
+Auto-Vac 5150
+Eyegor
+Scrambler Storm
+Mother
+Labwork
+Batdrone
+Spectral Tunneler
+Poke
+Library Access
+Foggify
+Dr. Escotera
+Spangler Box
+Library of Babble
+Dmo-Bot
+Captain Cha
+Binary Moray
+Daughter
+Chronicler
+# --- Mars (60 cards + token) ---
+The Red Death
+Terrible Teammates
+Glylyx Weaponsmith
+Donor Vox
+Suspended Animation
+Red mberdrake
+War of the Worlds
+Falcron
+Curse of Disappearances
+U.F.O.
+Plan 10
+Destroy Them All!
+Braindart
+Crop Circles
+Red Aeronaut
+Alien Puffer
+Stealth Modifications
+Extinction
+Grabber Jammer
+Synwyx the Bold
+Distant Void Prober
+Scoop Up
+Replay Pod
+Psychic Haze
+Harmonic Pack
+Dont Believe Your Eyes
+Deep Probe
+Aberrant Warp Event
+Qyxxlyxx Grave Master
+Xyp the Implanter
+Myx, the Tallminded
+Kaboom!
+Airlock
+Target Yynxzdyl
+Tangrant
+Ether Spider
+Dr. Xyloxxzlphrex
+Watneys Calculation
+Mars Needs mber
+Mars First
+Jammer Pack
+Glimmerspore
+Hypnobeam
+Yzphyz Knowdrone
+Orbital Bombardment
+Battle Fleet
+Collector Worm
+Pulse Cannon
+Martian Propagandist
+Squawker
+Shatter Storm
+Martian Generosity
+Custom Virus
+Combat Pheromones
+Uxlyx the Zookeeper
+Chuff Ape
+Yxilx Dominator
+Mindwarper
+John Smyth
+Irradiated mber
+Rebel
+# --- Sanctum (60 cards + token) ---
+Horseman of Pestilence
+Kassiel the Benevolent
+Bring Low
+General Xalvador
+Burning Glare
+Scrivener Favian
+Trenks Creed
+Master of the Grey
+Virtuous Works
+Lord Golgotha
+Proclamation 346E
+Orb of Wonder
+Harmonic Ritual
+Doorstep to Heaven
+Celestial Gorm
+Book of Malefaction
+Barrister Joya
+Emerald Duelist
+Sir Jaune
+First or Last
+Techno-Knight
+Duma the Returned
+Garnet Squire
+Almsmaster  Evil Twin
+Shoulder Armor
+Lady Loreena
+Greedy Reprisal
+Dmo-Knight
+Baldric the Bold
+The Spirits Way
+Taxing Journey
+Strange Ordination
+Seneschal Sargassa  Evil Twin
+Rothais the Fierce
+Radiant Truth
+One Stood Against Many
+Light Everlasting
+Free Markets
+Divine Seal
+Dissonant Chord
+Broken Intent
+Armageddon Cloak
+Ardent Hero
+Blinding Light
+Lady Maxena
+Bulwark
+Render Guilt
+Master Rabten
+Perfect Harmony
+Sir Marrows
+Sequis
+Baron Mengevin
+Sergeant Zakiel
+Stalwart
+Protect the Weak
+Take Hostages
+Maruck the Marked
+Master Tashi
+Congregate
+Clear Mind
+Defender
+# --- Shadows (60 cards + token) ---
+Lurking Hob
+Splinter
+Boss Zarek
+Miasma Bomb
+Mutant Cutpurse
+Feldars Plan
+Cover Fire
+Hoodwink
+Sea Urchin  Evil Twin
+Disabled Security
+Chummy
+Kymoor Outpost
+Mack the Knife
+Too Much to Protect
+Ransack
+Masterplan
+Lights Out
+Hock
+Cursed Loot
+"Borrow"
+Ronnie Wristclocks
+Mickey the Carver
+Urchin
+Mastermindy
+Scooped
+Rad Penny
+Hidden Stash
+Finishing Blow
+Covetous Idol
+Fallguy
+The Shadow Council
+Sneklifter
+Johnny Longfingers
+Faygin
+Bo Nithing
+Freebooter Faye
+Dmo-Thief
+Walk the Plank
+Loot or Pillage
+Gone Pear Shaped
+Early Birds
+Freebooter Faye  Evil Twin
+Relentless Whispers
+Shadow Self
+Nerve Blast
+Magda the Rat
+Ghostly Hand
+Dusk Chronicles
+Pawn Sacrifice
+Whistling Darts
+Noddy the Thief
+Silent Dagger
+Furtive Investors
+Nightforge
+Hideaway Hole
+Redlock
+Knuckles Bolton
+Throwing Stars
+Swindle
+Speed Sigil
+Prowler
+# --- Untamed (60 cards + token) ---
+Niffle Kong
+Titanic Bumblebird
+Chenille
+Prince Bufo
+Whimsical Conjuror
+Till the Earth
+Gloriana's Attendant
+Dark Queen Gloriana
+Punctuated Equilibrium
+Cladogenesis
+Natures Call
+Drosera Relic
+Untrums Serenity
+Reclaimed by Nature
+Build Your Champion
+Break of Dawn
+Mimicry
+Jervi
+Rockatiel
+Washed Away
+Unnatural Selection
+Witch of the Dawn  Evil Twin
+Mollymawk
+Musthic Murmook
+Scout
+Lost in the Woods
+Lost in the Wild
+Fangtooth Cavern
+Savage Clash
+Eldest Bear
+Deepwater Gruen
+Bog Spitter
+Reap or Sow
+mberspine Mongrel
+mberfin Shark  Evil Twin
+Wild Bounty
+Vineapple Tree
+Thin the Herd
+Penance of Balance
+Nepenthe Seed
+Grasping Vines
+Fertility Chant
+Beach Day
+Eunoia
+Xenos Bloodshadow
+Prognosticating Witch
+Theyre Everywhere!
+Dust Pixie
+Lifeweb
+Unleash the Beast
+Duskwitch
+Conclave Witch
+Hunting Witch
+Power Up
+Vigor
+Way of the Crow
+Katha the Wise
+Enchanted Murmook
+Way of the Bear
+Fanghouse
+Twilight Pixie
+# --- Saurian (60 cards + token) ---
+Deusillus
+Socraterosaurus
+Amphora Captura
+Grammaticus Thrax
+Sagittarii's Gaze
+Dark Centurion
+Consul Primus
+Tertiate
+Plublios Decree
+Paleogene Society
+Gracchan Reform
+Dmo-Saurus
+Cincinnatus Rex
+Marcella, the Younger
+Lorica Infantry
+Spendthrift
+Odoac the Patrician
+Lapisaurus
+Charybdis
+Spartasaur
+Publius Scipio
+Imperium
+Governor Gridelk
+Archlegate Valeria
+Swallow Whole
+Scylla
+Bestiarii Urso  Evil Twin
+Sacro-Saurus
+Philophosaurus
+Thero Centurion
+Sedimentary Nap
+Saurus Rex
+Ostracize
+Its Coming...
+Enlist Numeri
+Degenerate Decor
+Axiom of Grisk
+Reach Advantage
+Brutodon Auxiliary
+Lyco-Saurus
+Legionary Trainer
+Eclectic Ambrosius  Evil Twin
+Umbra-Saurus
+Tricerian Legionary
+Edict of Conscription
+Glorious Tradition
+Stand and Fight
+Laurel Wreath
+Bellatoran Recruiter
+Decree of Primus
+Tribute
+Too Low
+Tectonic Shift
+Stomp
+Saurian Egg
+Phalanx Strike
+Pax Sauriana
+Hedonistic Intent
+Beware the Ides
+Rufus Vergilius
+Senator
+# --- StarAlliance (60 cards + token) ---
+J43G3R V
+Com. Officer Gross
+Mutagenesis Researcher
+Ensign El-Samra
+CPO Zytar
+Sance Scanner
+Survey
+Near-Future Lens
+Multi-Dimensional Rescue
+Digital Signal
+Ganymede Outpost
+Stealth Mode
+Captain Val Jericho
+Information Officer Gray
+Yondars Log
+Subject Kirby
+Com. Officer Kirby
+Together!
+Rogue Operation
+Recorded History
+New Frontiers
+Grand Alliance Council
+Cosmic Recompense
+Com. Officer Palik
+Hapless Cadet
+Quintrino Warp
+Corporal Bridger
+Ensign Clark
+Unprepared
+Selective Preservation
+Quintrino Flux
+Missile Officer Myers
+Lay of the Land
+Book of leQ
+Zap
+Z-Ray Blaster
+Sample 42-C
+Molinas Blaster
+T3R-35A
+Crash Muldoon
+Dmo-Alien
+Colonist Chapman
+Retrotechnician Le
+Strength from Diversity
+Qincans Blaster
+Plasma Nozzle
+Make It So
+Kirbys Blaster
+Hold the Line
+Future Booster
+Encounter Suit
+Encounter Golem
+Echo Reflector
+Curse of Obstinacy
+Sacro-Alien
+CXO Taber
+Sci. Officer Qincan
+Further Investigations
+Z-Wave Emitter
+Tachyon Pulse
+Cadet
+# --- Unfathomable (60 cards + token) ---
+Omnipus
+Thing from the Deep
+Beam of Forgetting
+Kelpminder
+Dirge of the Deep
+Giltspine Netcaster  Evil Twin
+Giltspine Netcaster
+Befuddle
+Dragnet
+Corrode
+Tendrils from Beyond
+Nightmare Inducer
+Abandon Ship
+Plunder
+Brain Drain
+Adult Swim
+Bryozoarch
+Taniwha
+Portalmonger
+Thundertow
+Abyssal Sight
+"Bubbles"
+The Chosen One
+Wrath or Ruin
+Unsettling Ancestry
+Allusions of Grandeur
+Tangimangi
+Fathom Reaver
+Covetous Hema
+Abyssal Zealot
+Under Pressure
+Rakuzel's Chant
+Flash Freeze
+Echo Pearl
+Crushing Deep
+Circlespeak
+Soleft
+Flounderight
+Ihaka of the Depths
+Seabringer Kekoa
+Gatewatcher
+Valoocanth
+Toxicuda Venom
+Tidal Wave
+Sobogg's Thingamabob
+General Sherman
+Frigorific Rod
+Flamegill Enforcer  Evil Twin
+Flamegill Enforcer
+Dark Discovery
+Catch and Release
+Brackish Shoreline
+Azure Basin Outpost
+Xenos Darkshadow
+Tomwa of the Glow  Evil Twin
+Tomwa of the Glow
+Squallmaster
+Taniwha  Evil Twin
+Sibyl Waimare
+Koriki Germinator
+Cultist
