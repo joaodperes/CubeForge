@@ -24,30 +24,44 @@ ENH_KEYS = [
     ('extraCardInfo.enhancementDraw', 'Enh.Draw'),
     ('extraCardInfo.enhancementDamage', 'Enh.Damage'),
     ('extraCardInfo.enhancementDiscard', 'Enh.Discard'),
+    ('extraCardInfo.enhancementPower', 'Enh.Power'),
 ]
 
 
 def get_field(card, key, default=''):
-    """Read a field from either dotted-key or nested DoK card metadata."""
-    if key in card and card[key] not in (None, ''):
-        return card[key]
+    """Read flat/nested DoK fields, including aliases used for Power Counter pips."""
+    aliases = {
+        'extraCardInfo.enhancementPower': (
+            'extraCardInfo.enhancementPowerCounter',
+            'extraCardInfo.enhancementPowerCounters',
+            'extraCardInfo.enhancementPowerCounterBonus',
+            'enhancementPower',
+            'enhancementPowerCounter',
+            'enhancementPowerCounters',
+            'enhancementPowerCounterBonus',
+            'Enh.Power',
+            'Enh.PowerCounter',
+        ),
+    }
+    candidates = list(dict.fromkeys((key, *aliases.get(key, ()))))
+    for candidate in candidates:
+        if candidate in card and card[candidate] not in (None, ''):
+            return card[candidate]
 
-    if '.' in key:
-        top, rest = key.split('.', 1)
-        top_obj = card.get(top)
-        if isinstance(top_obj, dict) and rest in top_obj and top_obj[rest] not in (None, ''):
-            return top_obj[rest]
-        if rest in card and card[rest] not in (None, ''):
-            return card[rest]
-        extra = card.get('extraCardInfo', {}) or {}
-        if rest in extra and extra[rest] not in (None, ''):
-            return extra[rest]
-    else:
-        if key in card and card[key] not in (None, ''):
-            return card[key]
-        extra = card.get('extraCardInfo', {}) or {}
-        if key in extra and extra[key] not in (None, ''):
-            return extra[key]
+        if '.' in candidate:
+            top, rest = candidate.split('.', 1)
+            top_obj = card.get(top)
+            if isinstance(top_obj, dict) and rest in top_obj and top_obj[rest] not in (None, ''):
+                return top_obj[rest]
+            if rest in card and card[rest] not in (None, ''):
+                return card[rest]
+            extra = card.get('extraCardInfo', {}) or {}
+            if isinstance(extra, dict) and rest in extra and extra[rest] not in (None, ''):
+                return extra[rest]
+        else:
+            extra = card.get('extraCardInfo', {}) or {}
+            if isinstance(extra, dict) and candidate in extra and extra[candidate] not in (None, ''):
+                return extra[candidate]
 
     return default
 
@@ -219,6 +233,7 @@ def generate_cube(
         amber_val = safe_int(card.get('amber', 0), 0)
         is_token = bool(card.get('token', False))
         is_gigantic = bool(card.get('big', False))
+        card_type = str(card.get('cardType') or '')
         rarity = primary_rarity(card)
 
         # Resolve linked companions that exist in cards.json
@@ -232,10 +247,12 @@ def generate_cube(
 
         copy_stem = sanitize_filename(title)
         for i in range(copies):
+            # Printed Æmber icons count toward the five-icon enhancement ceiling.
             max_enh = max(0, 5 - amber_val)
             entry = {
                 'house': house,
                 'title': title,
+                'card_type': card_type,
                 'copy_id': f'{house}:{copy_stem}:{i + 1}',
                 'img_name': img_name,
                 'img_path': relative_img_path,
@@ -267,27 +284,8 @@ def generate_cube(
     rng = random.Random(int(seed) if seed is not None else None)
     enh_assigned = {}
 
-    for ek, _label in ENH_KEYS:
-        to_assign = int(enh_totals[ek])
-        assigned = 0
-        for _ in range(to_assign):
-            eligible = [
-                idx for idx, p in enumerate(pool)
-                if not p['is_token'] and p['current_enh_total'] < p['max_enh']
-            ]
-            if not eligible:
-                log_lines.append(
-                    f'Could not assign remaining {to_assign - assigned} units of {ek}: no eligible cards left.'
-                )
-                break
-            idx = rng.choice(eligible)
-            pool[idx]['enh_counts'][ek] += 1
-            pool[idx]['current_enh_total'] += 1
-            assigned += 1
-        enh_assigned[ek] = assigned
-        log_lines.append(f'Assigned {assigned}/{to_assign} of {ek}.')
-
-    # Assign optional House Enhancements (only when enabled and >= 2 houses exist in cube)
+    # House Enhancements are assigned first. Each card can receive at most one,
+    # and the pip consumes one of the card's remaining five-icon slots.
     non_token_count = sum(1 for p in pool if not p['is_token'])
     target_house_enh = (
         _resolve_house_enhancement_count(house_enhancements, non_token_count)
@@ -317,6 +315,30 @@ def generate_cube(
 
     if target_house_enh > 0:
         log_lines.append(f'Assigned {house_enh_assigned}/{target_house_enh} house enhancements.')
+
+    # Assign ordinary enhancement pips after reserving House Enhancement slots.
+    # +1 Power Counter pips are only eligible on creatures (their play effect).
+    for ek, label in ENH_KEYS:
+        to_assign = int(enh_totals[ek])
+        assigned = 0
+        for _ in range(to_assign):
+            eligible = [
+                idx for idx, p in enumerate(pool)
+                if not p['is_token']
+                and p['current_enh_total'] < p['max_enh']
+                and (label != 'Enh.Power' or p['card_type'].casefold() == 'creature')
+            ]
+            if not eligible:
+                log_lines.append(
+                    f'Could not assign remaining {to_assign - assigned} units of {ek}: no eligible cards left.'
+                )
+                break
+            idx = rng.choice(eligible)
+            pool[idx]['enh_counts'][ek] += 1
+            pool[idx]['current_enh_total'] += 1
+            assigned += 1
+        enh_assigned[ek] = assigned
+        log_lines.append(f'Assigned {assigned}/{to_assign} of {ek}.')
 
     # Optionally download missing card images
     if not skip_images:
@@ -388,7 +410,7 @@ def generate_cube(
                 'AmberControl', 'ExpectedAmber', 'ArtifactControl',
                 'CreatureControl', 'Efficiency', 'Recursion',
                 'Amber', 'Enh.Amber', 'Enh.Capture', 'Enh.Draw',
-                'Enh.Damage', 'Enh.Discard', 'Enh.House',
+                'Enh.Damage', 'Enh.Discard', 'Enh.Power', 'Enh.House',
             ])
             for p in pool:
                 writer.writerow([
@@ -410,6 +432,7 @@ def generate_cube(
                     p['enh_counts']['extraCardInfo.enhancementDraw'],
                     p['enh_counts']['extraCardInfo.enhancementDamage'],
                     p['enh_counts']['extraCardInfo.enhancementDiscard'],
+                    p['enh_counts']['extraCardInfo.enhancementPower'],
                     p['enh_house'],
                 ])
         log_lines.append(f'Wrote CubeStats CSV to {stats_csv_path}.')

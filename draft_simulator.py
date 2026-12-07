@@ -155,6 +155,13 @@ def load_cube_md(md_path) -> list[dict]:
             'Enh.Draw': safe_int(row.get('Enh.Draw', row.get('extraCardInfo.enhancementDraw', 0)), 0),
             'Enh.Damage': safe_int(row.get('Enh.Damage', row.get('extraCardInfo.enhancementDamage', 0)), 0),
             'Enh.Discard': safe_int(row.get('Enh.Discard', row.get('extraCardInfo.enhancementDiscard', 0)), 0),
+            'Enh.Power': safe_int(
+                row.get('Enh.Power', row.get('Enh.PowerCounter', row.get(
+                    'extraCardInfo.enhancementPower',
+                    row.get('extraCardInfo.enhancementPowerCounter', 0),
+                ))),
+                0,
+            ),
             HOUSE_ENHANCEMENT_KEY: enh_house,
         }
         cards.append(cc)
@@ -247,6 +254,7 @@ def enhancement_score(
         'Enh.Draw': 0.65,
         'Enh.Damage': 0.50 if want_control else 0.32,
         'Enh.Discard': 0.55,
+        'Enh.Power': 0.50 if want_control else 0.34,
     }
     score = sum(
         weights[key] * max(0, safe_int(candidate.get(key, 0)))

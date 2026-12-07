@@ -16,19 +16,38 @@ analytics, and headless multi-draft simulation.
 - Any remaining slots in a house (up to 12) are filled automatically with its designated filler token.
 - Other KeyForge Alliance deckbuilding restrictions still apply.
 
-### Supported Houses & Filler Tokens
+### Houses & Filler Tokens
 
-| Classic House | Filler Token | Expanded House | Filler Token |
-| --- | --- | --- | --- |
-| Brobnar | Warrior | Saurian | Senator |
-| Dis | Snare | Star Alliance | Cadet |
-| Logos | Chronicler | Unfathomable | Cultist |
-| Mars | Rebel | Ekwidon | Trader |
-| Sanctum | Defender | Geistoid | Minion |
-| Shadows | Prowler | Skyborn | Corsair |
-| Untamed | Twilight Pixie | Redemption | Sentinel |
-| | | Ironyx Rebels | Minutemartian |
-| | | Elders | Researcher |
+The **base `full` preset intentionally uses the standard seven houses** found in the
+classic KeyForge set structure:
+
+| Base House | Filler Token |
+| --- | --- |
+| Brobnar | Warrior |
+| Dis | Snare |
+| Logos | Chronicler |
+| Mars | Rebel |
+| Sanctum | Defender |
+| Shadows | Prowler |
+| Untamed | Twilight Pixie |
+
+The **`expanded` preset is a separate 10-house multi-set variant**. It keeps those
+seven and adds Saurian (Senator), Star Alliance (Cadet), and Unfathomable (Cultist).
+
+Other house/token mappings are available for custom cubes, but are **not included in
+either shipped preset**:
+
+| Optional House | Filler Token |
+| --- | --- |
+| Ekwidon | Trader |
+| Geistoid | Minion |
+| Skyborn | Corsair |
+| Redemption | Sentinel |
+| Ironyx Rebels* | Minutemartian |
+| Elders* | Researcher |
+
+\* Ironyx Rebels and Elders are special-event houses, not part of the main or expanded
+preset. Their mappings exist only for optional custom/event cubes.
 
 > This is an experimental fan-made drafting variant, not official KeyForge rules.
 
@@ -80,9 +99,15 @@ python cubeforge.py \
   --seed 42
 ```
 
-- `--house-enhancements RATE_OR_COUNT`: assigns House Enhancement icons onto eligible
-  non-token cards of a different house (e.g. `0.05` = 5% of pool, or `25` = 25 icons).
-  Defaults to `0.05` for `expanded` and `0` for `full` / `enhancement-test`.
+- `--house-enhancements RATE_OR_COUNT`: assigns at most one House Enhancement icon to
+  an eligible non-token card from a different house (e.g. `0.05` = 5% of pool, or `25`
+  icons). House pips are assigned/rendered before standard icons and count toward the
+  five-icon ceiling. Printed Æmber pips also use that ceiling; for example, a card with
+  3 printed Æmber can receive at most 2 additional icons total.
+- Standard enhancement icons include Æmber, Capture, Draw, Damage, Discard, and the
+  Draconian Measures **+1 Power Counter** icon. Power Counter pips are assigned only to
+  creatures. The bundled `cards/cards.json` predates Draconian Measures; refresh or
+  supply updated metadata to generate those pips from real card data.
 - `--linked-cards path/to/linked.json`: extends or overrides the built-in Special/Linked
   card package registry (`mechanics.DEFAULT_LINKED_CARDS`).
 - `--download-images`: fetches missing card artwork from DoK URLs (bundled artwork is
@@ -131,7 +156,7 @@ Bots evaluate candidate card copies using:
 
 - AERC shortfall goals (`TARGET_STATS`) plus Efficiency & Recursion
 - Two-way trait/synergy matching (`house`, `outOfHouse`, `anyHouse`)
-- Per-copy enhancement symbols (`Enh.Amber`, `Enh.Capture`, `Enh.Draw`, `Enh.Damage`, `Enh.Discard`) and cross-house `Enh.House` flexibility
+- Per-copy enhancement symbols (`Enh.Amber`, `Enh.Capture`, `Enh.Draw`, `Enh.Damage`, `Enh.Discard`, `Enh.Power`) and cross-house `Enh.House` flexibility
 - Gigantic (2-slot) and Linked-package value & slot budgets
 - Smooth three-house commitment ramping from Pack 1 exploration to late-draft lock-in
 

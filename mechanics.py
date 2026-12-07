@@ -17,7 +17,7 @@ TOKEN_NAMES: dict[str, str] = {
     'Sanctum': 'Defender',
     'Shadows': 'Prowler',
     'Untamed': 'Twilight Pixie',
-    # Expanded KeyForge houses (Worlds Collide through Prophetic Visions)
+    # Optional houses for custom / multi-set cubes; not part of the 7-house base preset.
     'Saurian': 'Senator',
     'StarAlliance': 'Cadet',
     'Unfathomable': 'Cultist',
@@ -25,6 +25,7 @@ TOKEN_NAMES: dict[str, str] = {
     'Geistoid': 'Minion',
     'Skyborn': 'Corsair',
     'Redemption': 'Sentinel',
+    # Special-event houses: available to custom cubes, excluded from shipped presets.
     'IronyxRebels': 'Minutemartian',
     'Elders': 'Researcher',
 }
@@ -60,6 +61,7 @@ ENHANCEMENT_KEYS: tuple[str, ...] = (
     'Enh.Draw',
     'Enh.Damage',
     'Enh.Discard',
+    'Enh.Power',  # Draconian Measures +1 Power Counter bonus icon
 )
 HOUSE_ENHANCEMENT_KEY = 'Enh.House'
 

@@ -106,6 +106,7 @@ def load_dataframe_from_cube(
             'Enh.Draw': int(card.get('Enh.Draw', 0) or 0),
             'Enh.Damage': int(card.get('Enh.Damage', 0) or 0),
             'Enh.Discard': int(card.get('Enh.Discard', 0) or 0),
+            'Enh.Power': int(card.get('Enh.Power', 0) or 0),
             HOUSE_ENHANCEMENT_KEY: (card.get(HOUSE_ENHANCEMENT_KEY) or '').strip(),
             'IsGigantic': is_gigantic_card(card),
             'LinkedCount': len(card.get('LinkedCards') or []),

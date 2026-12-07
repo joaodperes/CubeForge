@@ -51,6 +51,7 @@ ENH_ORDER = [
     ('Enh.Draw', 'draw.png'),
     ('Enh.Damage', 'damage.png'),
     ('Enh.Discard', 'discard.png'),
+    ('Enh.Power', 'power.png'),
 ]
 
 
@@ -73,8 +74,22 @@ def render_house_badge(house: str, size: int = 16, houses_dir: str | Path = HOUS
     draw = ImageDraw.Draw(badge)
     color = HOUSE_COLORS.get(house, (90, 90, 110))
     draw.ellipse((0, 0, size - 1, size - 1), fill=(*color, 245), outline=(255, 255, 255, 230), width=1)
-    label = (house[:2] if len(house) >= 2 else house or '?').upper()
-    draw.text((max(1, size // 5), max(0, size // 5)), label, fill=(255, 255, 255, 255))
+    # For houses without a bundled logo, use a text-free geometric fallback.
+    cx = cy = size / 2
+    diamond = [
+        (cx, size * 0.22),
+        (size * 0.76, cy),
+        (cx, size * 0.78),
+        (size * 0.24, cy),
+    ]
+    draw.polygon(diamond, fill=(255, 255, 255, 245))
+    inner = [
+        (cx, size * 0.34),
+        (size * 0.64, cy),
+        (cx, size * 0.66),
+        (size * 0.36, cy),
+    ]
+    draw.polygon(inner, fill=(*color, 255))
     return badge
 
 
@@ -166,15 +181,7 @@ def overlay_enhancements_and_badges(
             img.paste(pip_img, (x_pos, y_offset), pip_img)
             y_offset += icon_size + 2
 
-    # Amber enhancements first, then remaining 4 enhancement symbols
-    for enh_key, icon_file in ENH_ORDER:
-        count = enh_counts.get(enh_key, 0)
-        if count > 0:
-            pip = get_icon(icon_file)
-            for _ in range(count):
-                paste_pip(pip)
-
-    # House Enhancement pip
+    # House Enhancement is the first added pip (after the card's printed Æmber icons).
     if enh_house:
         hkey = ('house', enh_house, icon_size)
         if icon_cache is not None and hkey in icon_cache:
@@ -184,6 +191,14 @@ def overlay_enhancements_and_badges(
             if icon_cache is not None:
                 icon_cache[hkey] = hbadge
         paste_pip(hbadge)
+
+    # Then render the standard enhancement icons, including the +1 Power Counter pip.
+    for enh_key, icon_file in ENH_ORDER:
+        count = enh_counts.get(enh_key, 0)
+        if count > 0:
+            pip = get_icon(icon_file)
+            for _ in range(count):
+                paste_pip(pip)
 
     # Corner badges for Gigantic & Linked packages (readable at both pack & thumbnail scale)
     draw = ImageDraw.Draw(img)
