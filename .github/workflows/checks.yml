@@ -13,7 +13,9 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
       - name: Compile Python files
-        run: python -m py_compile mechanics.py cubeforge.py cube_generator.py draft_simulator.py draft_ui.py deckbuilding.py stats/cube_stats.py
+        run: python -m py_compile cubeforge.py scripts/*.py scripts/stats/*.py
+      - name: Check browser app JavaScript syntax
+        run: node --check web/app.js
       - name: Run headless tests
         run: python -m unittest discover -s tests -v
       - name: Prepare shipped cube presets and run stats & simulation smoke checks

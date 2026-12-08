@@ -7,7 +7,8 @@ from pathlib import Path
 import re
 import unicodedata
 
-# Filler tokens for every playable KeyForge house present in cards.json.
+# Selected filler tokens used by the deckbuilder. Ouboros is intentionally not mapped
+# yet: it is present in the updated card database, but its filler token is still pending.
 TOKEN_NAMES: dict[str, str] = {
     # Original 7 CotA/AoA houses
     'Brobnar': 'Warrior',
@@ -33,6 +34,15 @@ TOKEN_NAMES: dict[str, str] = {
 HOUSE_DISPLAY_NAMES: dict[str, str] = {
     'StarAlliance': 'Star Alliance',
     'IronyxRebels': 'Ironyx Rebels',
+    'Ouboros': 'Ouboros',
+}
+
+# Actual filenames in the bundled house-icon pack are not always the API house key.
+HOUSE_ICON_FILENAMES: dict[str, str] = {
+    'StarAlliance': 'star-alliance.png',
+    'IronyxRebels': 'rebels.png',
+    'Ouboros': 'ouboros.png',
+    'Keyraken': 'keyraken.png',
 }
 
 # Accent colors (RGB) for UI badges, placeholder cards, and charts.
@@ -53,6 +63,7 @@ HOUSE_COLORS: dict[str, tuple[int, int, int]] = {
     'Redemption': (164, 52, 74),
     'IronyxRebels': (138, 86, 52),
     'Elders': (112, 92, 148),
+    'Ouboros': (126, 52, 150),
 }
 
 ENHANCEMENT_KEYS: tuple[str, ...] = (
@@ -65,7 +76,7 @@ ENHANCEMENT_KEYS: tuple[str, ...] = (
 )
 HOUSE_ENHANCEMENT_KEY = 'Enh.House'
 
-# Authentic KeyForge Special / Linked card packages verified against cards/cards.json.
+# Authentic KeyForge Special / Linked card packages verified against data/cards.json.
 # Drafting the trigger card grants its linked companions as a package during deckbuilding.
 DEFAULT_LINKED_CARDS: dict[str, list[str]] = {
     'Horseman of Pestilence': [
@@ -205,12 +216,16 @@ def resolve_card_image_path(
 
 
 def resolve_house_icon_path(houses_dir: str | Path, house: str) -> Path | None:
-    """Resolve a house icon PNG case-insensitively (e.g. Logos.png or logos.png)."""
+    """Resolve a bundled house icon by house name, including known filename aliases."""
     if not house:
         return None
     directory = Path(houses_dir)
-    for stem in (house.lower(), house, house.replace(' ', '').lower()):
-        matched = _case_insensitive_lookup(directory, f'{stem}.png')
+    candidates = []
+    if house in HOUSE_ICON_FILENAMES:
+        candidates.append(HOUSE_ICON_FILENAMES[house])
+    candidates.extend((f'{house.lower()}.png', f'{house}.png', f'{house.replace(" ", "").lower()}.png'))
+    for filename in dict.fromkeys(candidates):
+        matched = _case_insensitive_lookup(directory, filename)
         if matched is not None:
             return matched
     return None

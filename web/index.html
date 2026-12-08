@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101218">
+  <meta name="description" content="A free, static browser mode for CubeForge drafting and deckbuilding.">
+  <title>CubeForge — Browser Draft Lab</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <main class="app-shell">
+    <header class="masthead">
+      <div>
+        <p class="eyebrow">KEYFORGE CUBE DRAFT</p>
+        <h1>CubeForge <span>Browser Lab</span></h1>
+        <p class="subtitle">Draft with bots. Compare houses. Build a 36-card deck.</p>
+      </div>
+      <div class="privacy-card" role="note">
+        <span class="privacy-icon" aria-hidden="true">◈</span>
+        <span><strong>Static · in-memory</strong><br>No account or draft server. Picks stay in this tab; files are only created when you download them.</span>
+      </div>
+    </header>
+
+    <section id="load-status" class="notice" aria-live="polite">
+      Loading bundled CubeForge card pools…
+    </section>
+
+    <section class="control-bar panel" aria-label="Draft settings">
+      <label class="control-field">
+        <span>Cube preset</span>
+        <select id="preset-select">
+          <option value="expanded">Expanded · 10 houses</option>
+          <option value="full">Classic · 7 houses</option>
+        </select>
+      </label>
+      <label class="control-field">
+        <span>Players, including you</span>
+        <select id="players-select">
+          <option value="2">2 players</option>
+          <option value="3">3 players</option>
+          <option value="4" selected>4 players</option>
+          <option value="5">5 players</option>
+          <option value="6">6 players</option>
+          <option value="7">7 players</option>
+          <option value="8">8 players</option>
+          <option value="9">9 players</option>
+          <option value="10">10 players</option>
+        </select>
+      </label>
+      <label class="control-field seed-field">
+        <span>Draft seed <small>(optional)</small></span>
+        <input id="seed-input" type="number" inputmode="numeric" placeholder="Random each run">
+      </label>
+      <button id="start-draft" class="button button-primary" type="button" disabled>Start a draft</button>
+    </section>
+
+    <nav class="tabbar" aria-label="Workflows">
+      <button class="tab active" type="button" data-tab="draft-view" aria-selected="true">01 · Draft</button>
+      <button class="tab" type="button" data-tab="deck-view" aria-selected="false">02 · Deckbuilder</button>
+    </nav>
+
+    <section id="draft-view" class="workflow-view active" aria-labelledby="draft-title">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">THE TABLE</p>
+          <h2 id="draft-title">Your draft</h2>
+        </div>
+        <p id="draft-progress" class="progress-label">Start a draft to open your first pack.</p>
+      </div>
+      <div class="draft-layout">
+        <section class="panel pack-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">CURRENT PACK</p>
+              <h3 id="pack-title">No draft in progress</h3>
+            </div>
+            <span id="pack-count" class="count-chip">—</span>
+          </div>
+          <div id="pack-grid" class="pack-grid"></div>
+          <div id="pack-empty" class="empty-state">
+            <span class="empty-mark">✦</span>
+            <p>Choose a preset and start a draft. Pick one card from each pack; the bot seats pick automatically.</p>
+          </div>
+        </section>
+        <aside class="panel picks-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">YOUR POOL</p>
+              <h3>Your picks</h3>
+            </div>
+            <span id="pick-total" class="count-chip">0 / 60</span>
+          </div>
+          <div id="pick-summary" class="pick-summary empty-copy">Your drafted cards will appear here, grouped by house.</div>
+          <div class="side-actions">
+            <button id="open-deckbuilder" class="button button-secondary" type="button" disabled>Build a deck</button>
+          </div>
+        </aside>
+      </div>
+      <div id="draft-exports" class="export-row" hidden>
+        <div>
+          <strong>Draft complete.</strong>
+          <span>Files are created only when you choose a download.</span>
+        </div>
+        <button id="download-draft" class="button button-secondary" type="button">Download draft JSON</button>
+        <button id="download-bot-picks" class="button button-secondary" type="button">Download bot picks</button>
+      </div>
+    </section>
+
+    <section id="deck-view" class="workflow-view" aria-labelledby="deck-title">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">36-CARD BUILD</p>
+          <h2 id="deck-title">Compare house pools</h2>
+        </div>
+        <p id="deck-house-count" class="progress-label">Select exactly three houses to export a deck.</p>
+      </div>
+      <div class="panel house-picker-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">HOUSE COMPARISON</p>
+            <h3>Choose candidate houses</h3>
+          </div>
+          <span class="helper-text">Select more than three to compare; scroll sideways through every selected pool.</span>
+        </div>
+        <div id="house-choices" class="house-choices empty-copy">Complete a draft to populate house pools.</div>
+      </div>
+      <div id="deck-status" class="notice" aria-live="polite">Your drafted cards will appear here after a draft.</div>
+      <div id="comparison-board" class="comparison-board" aria-label="Selected house card pools"></div>
+      <div class="deck-export-bar">
+        <div class="export-explainer">Gigantics use two deck slots. Linked companions are added with their trigger. House tokens fill each selected house to twelve.</div>
+        <button id="download-deck" class="button button-primary" type="button" disabled>Download legal deck JSON</button>
+      </div>
+    </section>
+
+    <footer class="site-footer">
+      <span>CubeForge is an unofficial fan-made KeyForge drafting tool.</span>
+      <span>Draft results are not uploaded. Downloads happen only after a button click.</span>
+    </footer>
+  </main>
+  <div id="card-preview" class="card-preview" hidden aria-hidden="true">
+    <img id="preview-image" alt="">
+    <div id="preview-caption"></div>
+  </div>
+</body>
+</html>

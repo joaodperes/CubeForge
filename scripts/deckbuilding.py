@@ -1,7 +1,7 @@
 """Pure KeyForge CubeForge deckbuilding, expansion mechanics, and card export helpers."""
 from __future__ import annotations
 
-from mechanics import (
+from .mechanics import (
     ENHANCEMENT_KEYS,
     HOUSE_ENHANCEMENT_KEY,
     TOKEN_NAMES,

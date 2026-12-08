@@ -4,23 +4,34 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 import json
 import os
+from pathlib import Path
 import random
+from uuid import uuid4
 
-from deckbuilding import auto_build_best_deck
-from mechanics import (
+from .deckbuilding import auto_build_best_deck
+from .mechanics import (
     ENHANCEMENT_KEYS,
     HOUSE_ENHANCEMENT_KEY,
     card_deck_slots,
     is_gigantic_card,
     parse_linked_cards_field,
 )
+from .paths import (
+    CARD_DATA_PATH,
+    DEFAULT_CUBE_OUTPUT,
+    GENERATED_BOT_PICKS_DIR,
+    ensure_runtime_dirs,
+    load_local_env,
+)
+
+load_local_env()
 
 # Configuration
 PACK_SIZE = 10
 NUM_ROUNDS = 6
 DEFAULT_NUM_PLAYERS = 3
-CUBE_MD_PATH = os.environ.get('CUBEFORGE_CUBE_PATH', 'cards/cube.md')
-CARDS_JSON_PATH = os.environ.get('CUBEFORGE_CARDS_JSON', 'cards/cards.json')
+CUBE_MD_PATH = Path(os.environ.get('CUBEFORGE_CUBE_PATH', str(DEFAULT_CUBE_OUTPUT)))
+CARDS_JSON_PATH = Path(os.environ.get('CUBEFORGE_CARDS_JSON', str(CARD_DATA_PATH)))
 _BOT_LOGS: list[list[dict]] = []
 
 # Draft goals (used for evaluating picks)
@@ -650,7 +661,12 @@ if __name__ == '__main__':
         players = run_draft(card_pool, house_map, stats, num_players)
         display_drafts(players, house_map)
 
-        with open('bot_logs.json', 'w', encoding='utf-8') as f:
+        ensure_runtime_dirs()
+        with open(
+            GENERATED_BOT_PICKS_DIR / f'bot_picks_{uuid4().hex[:8]}.json',
+            'w',
+            encoding='utf-8',
+        ) as f:
             json.dump(_BOT_LOGS, f, indent=2, ensure_ascii=False)
 
     except Exception as e:

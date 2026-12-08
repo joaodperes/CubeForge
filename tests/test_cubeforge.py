@@ -8,12 +8,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from PIL import Image
 
-from cube_generator import generate_cube
-from deckbuilding import auto_build_best_deck, build_deck, count_house_slots, export_card
-from draft_simulator import (
+from scripts.cube_generator import generate_cube
+from scripts.deckbuilding import auto_build_best_deck, build_deck, count_house_slots, export_card
+from scripts.draft_simulator import (
     _apply_house_weight,
     bot_pick,
     build_card_pool,
@@ -25,23 +26,29 @@ from draft_simulator import (
     run_draft,
     simulate_drafts,
 )
-from draft_ui import (
+from scripts.fetch_card_images import fetch_card_images
+from scripts.draft_ui import (
+    calculate_window_size,
     format_card_inspector_text,
     overlay_enhancements_and_badges,
     render_card_placeholder,
+    render_enhanced_amber_icon,
     render_house_badge,
 )
-from mechanics import (
+from scripts.mechanics import (
     DEFAULT_LINKED_CARDS,
     ENHANCEMENT_KEYS,
     HOUSE_ENHANCEMENT_KEY,
     TOKEN_NAMES,
     card_deck_slots,
+    normalized_title,
     resolve_card_image_path,
     resolve_house_icon_path,
     sanitize_filename,
 )
-from stats.cube_stats import generate_cube_stats_report
+from scripts.paths import CUBE_LISTS, GENERATED_BOT_PICKS_DIR, GENERATED_DECKS_DIR
+from scripts.sample_cards import build_sample_previews
+from scripts.stats.cube_stats import generate_cube_stats_report
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -49,6 +56,38 @@ ROOT = Path(__file__).resolve().parents[1]
 class DraftAndMechanicsTests(unittest.TestCase):
     def setUp(self):
         initialize_bot_logs(2)
+
+    def test_shipped_presets_keep_base_seven_and_separate_expanded_houses(self):
+        records = json.loads((ROOT / 'data' / 'cards.json').read_text(encoding='utf-8'))
+        by_title = {}
+        for record in records:
+            title = record.get('cardTitle')
+            if title:
+                by_title.setdefault(normalized_title(title), record)
+
+        def houses_for(preset):
+            titles = [
+                line.strip()
+                for line in CUBE_LISTS[preset].read_text(encoding='utf-8').splitlines()
+                if line.strip() and not line.lstrip().startswith('#')
+            ]
+            houses = set()
+            for title in titles:
+                record = by_title.get(normalized_title(title))
+                if record:
+                    record_houses = record.get('houses') or []
+                    if isinstance(record_houses, list) and record_houses:
+                        houses.add(record_houses[0])
+                    elif isinstance(record_houses, str) and record_houses:
+                        houses.add(record_houses)
+            return houses
+
+        base_houses = {'Brobnar', 'Dis', 'Logos', 'Mars', 'Sanctum', 'Shadows', 'Untamed'}
+        expanded_houses = base_houses | {'Saurian', 'StarAlliance', 'Unfathomable'}
+        self.assertEqual(houses_for('full'), base_houses)
+        self.assertEqual(houses_for('expanded'), expanded_houses)
+        for event_house in ('IronyxRebels', 'Elders', 'Ouboros'):
+            self.assertNotIn(event_house, base_houses | expanded_houses)
 
     def test_enhancements_make_identical_card_copies_distinct(self):
         plain = {'House': 'Dis', 'CardTitle': 'Vapor Imp', 'CopyId': '1'}
@@ -263,6 +302,11 @@ class DraftAndMechanicsTests(unittest.TestCase):
             self.assertEqual(diag1['house_enh_assigned'], 2)
 
             all_rows = load_cube_md(cube)
+            deusillus = next(card for card in all_rows if card['CardTitle'] == 'Deusillus')
+            self.assertEqual(
+                (cube.parent / deusillus['ImageLink']).resolve(),
+                (ROOT / 'assets' / 'cards' / 'Saurian' / 'Deusillus.png').resolve(),
+            )
             tokens = [c for c in all_rows if c['IsToken']]
             self.assertEqual(len(tokens), 1)
             self.assertEqual(tokens[0]['Enh.House'], '')
@@ -366,9 +410,29 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertEqual(sanitize_filename('PYR*0'), 'PYR0')
         self.assertEqual(sanitize_filename('"Borrow"'), 'Borrow')
         # Verify real repo assets resolve cleanly on case-sensitive filesystems
-        self.assertIsNotNone(resolve_card_image_path(ROOT / 'cards', 'Brobnar', 'Warrior'))
-        self.assertIsNotNone(resolve_house_icon_path(ROOT / 'houses', 'Logos'))
-        self.assertIsNotNone(resolve_house_icon_path(ROOT / 'houses', 'brobnar'))
+        self.assertIsNotNone(resolve_card_image_path(ROOT / 'assets' / 'cards', 'Brobnar', 'Warrior'))
+        self.assertIsNotNone(resolve_house_icon_path(ROOT / 'assets' / 'houses', 'Logos'))
+        self.assertIsNotNone(resolve_house_icon_path(ROOT / 'assets' / 'houses', 'brobnar'))
+
+    def test_image_fetcher_skips_a_valid_existing_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            metadata = root / 'cards.json'
+            image_path = root / 'assets' / 'Dis' / 'Stay_Put.png'
+            image_path.parent.mkdir(parents=True)
+            Image.new('RGB', (4, 4), 'navy').save(image_path)
+            metadata.write_text(json.dumps([{
+                'cardTitle': 'Stay Put',
+                'houses': ['Dis'],
+                'cardTitleUrl': 'https://example.invalid/stay-put.png',
+            }]), encoding='utf-8')
+            with patch('scripts.fetch_card_images.requests.get') as get:
+                report = fetch_card_images(metadata, root / 'assets', titles=['Stay Put'])
+                get.assert_not_called()
+            self.assertEqual(report['considered'], 1)
+            self.assertEqual(report['skipped_existing'], 1)
+            self.assertEqual(report['downloaded'], 0)
+            self.assertEqual(report['failed'], 0)
 
     def test_ui_headless_rendering_helpers(self):
         placeholder = render_card_placeholder(
@@ -376,8 +440,17 @@ class DraftAndMechanicsTests(unittest.TestCase):
             profile={'cardType': 'Creature', 'amber': 0, 'power': 20, 'cardText': 'Play: Capture all amber.'},
         )
         self.assertEqual(placeholder.size, (165, 231))
-        badge = render_house_badge('Saurian', size=16, houses_dir=ROOT / 'houses')
+        badge = render_house_badge('Saurian', size=16, houses_dir=ROOT / 'assets' / 'houses')
         self.assertEqual(badge.size, (16, 16))
+        amber_path = ROOT / 'assets' / 'enhancements' / 'amber.png'
+        regular_amber = Image.open(amber_path).convert('RGBA').resize((28, 28))
+        electric_amber = render_enhanced_amber_icon(regular_amber)
+        self.assertEqual(
+            electric_amber.getchannel('A').tobytes(),
+            regular_amber.getchannel('A').tobytes(),
+            'enhanced amber must keep the exact bundled icon silhouette',
+        )
+        self.assertNotEqual(electric_amber.tobytes(), regular_amber.tobytes())
         card_data = {
             'House': 'Saurian', 'CardTitle': 'Deusillus', 'Amber': 0,
             'Enh.Amber': 1, 'Enh.Draw': 1, 'Enh.Power': 1, HOUSE_ENHANCEMENT_KEY: 'Logos',
@@ -386,10 +459,18 @@ class DraftAndMechanicsTests(unittest.TestCase):
         cache = {}
         overlaid = overlay_enhancements_and_badges(
             placeholder, card_data, icon_size=14,
-            icons_dir=ROOT / 'icons', houses_dir=ROOT / 'houses', icon_cache=cache,
+            icons_dir=ROOT / 'assets' / 'enhancements', houses_dir=ROOT / 'assets' / 'houses', icon_cache=cache,
         )
         self.assertEqual(overlaid.size, (165, 231))
+        self.assertEqual(overlaid.getchannel('A').tobytes(), placeholder.getchannel('A').tobytes())
         self.assertGreater(len(cache), 0)
+        # The House Enhancement keeps its flare to the left; the enhanced amber
+        # itself is lightning-treated inside the regular amber silhouette.
+        marker_region = (2, 44, 11, 62)
+        self.assertNotEqual(
+            overlaid.crop(marker_region).tobytes(),
+            placeholder.crop(marker_region).tobytes(),
+        )
         cache_keys = list(cache)
         self.assertEqual(cache_keys[0], ('house', 'Logos', 14))
         self.assertIn(('icon', 'power.png', 14), cache)
@@ -398,6 +479,51 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertIn('House:Logos', text)
         self.assertIn('Power×1', text)
         self.assertIn('Linked package', text)
+
+    def test_deck_and_bot_pick_exports_have_separate_output_folders(self):
+        self.assertEqual(GENERATED_DECKS_DIR, ROOT / 'output' / 'decks')
+        self.assertEqual(GENERATED_BOT_PICKS_DIR, ROOT / 'output' / 'bot-picks')
+        self.assertNotEqual(GENERATED_DECKS_DIR, GENERATED_BOT_PICKS_DIR)
+
+    def test_static_browser_mode_keeps_results_in_memory_until_download(self):
+        app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
+        self.assertNotIn('localStorage', app_js)
+        self.assertNotIn('sessionStorage', app_js)
+        self.assertNotIn('indexedDB', app_js)
+        self.assertIn('URL.createObjectURL(blob)', app_js)
+        self.assertIn("elements.downloadDeck.addEventListener('click', exportDeck)", app_js)
+        self.assertIn('activeHouses.length > 3', app_js)
+        self.assertIn('showPreview(card, event)', app_js)
+
+    def test_draft_window_size_adapts_to_screen(self):
+        self.assertEqual(calculate_window_size(1920, 1080), (1400, 820))
+        self.assertEqual(calculate_window_size(1024, 768), (984, 688))
+        self.assertEqual(calculate_window_size(800, 600), (760, 520))
+
+    def test_sample_card_gallery_includes_gigantic_linked_power_and_house_examples(self):
+        samples = build_sample_previews(card_size=(165, 231))
+        captions = [caption for caption, _image in samples]
+        self.assertEqual(len(samples), 4)
+        self.assertIn('Gigantic', captions[0])
+        self.assertIn('Linked', captions[1])
+        self.assertIn('Power Counter', captions[2])
+        self.assertIn('Skyborn House Enhancement', captions[3])
+        self.assertTrue(all(image.size == (165, 231) for _caption, image in samples))
+
+    def test_metadata_refresh_requires_key_and_has_clear_error(self):
+        env = os.environ.copy()
+        env['DOK_API_KEY'] = ''
+        result = subprocess.run(
+            [sys.executable, str(ROOT / 'cubeforge.py'), '--refresh-cards', '--prepare-only'],
+            cwd=ROOT,
+            env=env,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('DOK_API_KEY is missing', result.stderr)
+        self.assertNotIn('Traceback', result.stderr)
 
     def test_expanded_preset_generation_simulation_and_cubestats_report(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -408,11 +534,11 @@ class DraftAndMechanicsTests(unittest.TestCase):
             stats_dir = base / 'stats_out'
 
             diag = generate_cube(
-                cards_txt=ROOT / 'presets' / 'expanded.txt',
-                cards_json=ROOT / 'cards' / 'cards.json',
+                cards_txt=ROOT / 'data' / 'cubes' / 'expanded-10-house.txt',
+                cards_json=ROOT / 'data' / 'cards.json',
                 output_md=cube_md,
                 log_file=log_file,
-                cards_dir=ROOT / 'cards',
+                cards_dir=ROOT / 'assets' / 'cards',
                 stats_csv=csv_file,
                 enable_enhancements=True,
                 house_enhancements=0.05,
@@ -426,7 +552,7 @@ class DraftAndMechanicsTests(unittest.TestCase):
 
             pool, _ = build_card_pool(load_cube_md(cube_md))
             self.assertEqual(len(pool), 600)
-            stats_data, house_map = load_card_stats_from_json(ROOT / 'cards' / 'cards.json')
+            stats_data, house_map = load_card_stats_from_json(ROOT / 'data' / 'cards.json')
 
             # Verify run_draft does NOT mutate caller's pool
             pool_len_before = len(pool)
@@ -438,7 +564,7 @@ class DraftAndMechanicsTests(unittest.TestCase):
             report = generate_cube_stats_report(
                 out_dir=stats_dir,
                 cube_md=cube_md,
-                cards_json=ROOT / 'cards' / 'cards.json',
+                cards_json=ROOT / 'data' / 'cards.json',
                 simulation_results=sim,
             )
             self.assertTrue(Path(report['markdown_report']).is_file())

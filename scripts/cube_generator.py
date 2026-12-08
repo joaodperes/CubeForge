@@ -9,12 +9,21 @@ from pathlib import Path
 import random
 import requests
 
-from mechanics import (
+from .mechanics import (
     HOUSE_ENHANCEMENT_KEY,
     load_linked_cards,
     normalized_title,
     resolve_card_image_path,
     sanitize_filename,
+)
+from .paths import (
+    CARD_DATA_PATH,
+    CARD_IMAGES_DIR,
+    CUBE_LISTS,
+    DEFAULT_CUBE_OUTPUT,
+    GENERATED_CUBES_DIR,
+    LOG_DIR,
+    load_local_env,
 )
 
 # ----- Enhancement keys & friendly labels -----
@@ -114,12 +123,12 @@ def _resolve_house_enhancement_count(spec, eligible_count: int) -> int:
 
 
 def generate_cube(
-    cards_txt: str | Path = os.path.join('cards', 'cards.txt'),
-    cards_json: str | Path = os.path.join('cards', 'cards.json'),
-    output_md: str | Path = os.path.join('cards', 'cube.md'),
-    log_file: str | Path = os.path.join('cards', 'cube.log'),
-    cards_dir: str | Path = 'cards',
-    stats_csv: str | Path | None = None,
+    cards_txt: str | Path = CUBE_LISTS['full'],
+    cards_json: str | Path = CARD_DATA_PATH,
+    output_md: str | Path = DEFAULT_CUBE_OUTPUT,
+    log_file: str | Path = LOG_DIR / 'cube-generator.log',
+    cards_dir: str | Path = CARD_IMAGES_DIR,
+    stats_csv: str | Path | None = GENERATED_CUBES_DIR / 'classic-7-house-enhanced.csv',
     enable_enhancements: bool = True,
     house_enhancements: float | int = 0,
     linked_cards_path: str | Path | None = None,
@@ -139,11 +148,11 @@ def generate_cube(
 
     if not cards_txt.is_file():
         raise FileNotFoundError(
-            f"Missing {cards_txt} - put cards.txt (one title per line) in the '{cards_dir}' folder."
+            f'Missing cube definition: {cards_txt}. Use a list in data/cubes/ or pass a custom list path.'
         )
     if not cards_json.is_file():
         raise FileNotFoundError(
-            f"Missing {cards_json} - put cards.json in the '{cards_dir}' folder."
+            f'Missing card metadata: {cards_json}. The bundled database is data/cards.json.'
         )
 
     output_md.parent.mkdir(parents=True, exist_ok=True)
@@ -382,8 +391,16 @@ def generate_cube(
     with open(output_md, 'w', encoding='utf-8') as md:
         md.write('| ' + ' | '.join(headers) + ' |\n')
         md.write('| ' + ' | '.join(['---'] * len(headers)) + ' |\n')
+        cube_output_dir = output_md.resolve().parent
         for p in pool:
-            img_md = f"[{p['img_name']}]({p['img_path']})"
+            image_target = (cards_dir / p['img_path']).resolve()
+            try:
+                markdown_image_path = Path(os.path.relpath(image_target, start=cube_output_dir)).as_posix()
+            except ValueError:
+                # Windows cannot make a relative path across drives; keep the portable
+                # card-root-relative path as a fallback for the parser/UI.
+                markdown_image_path = p['img_path']
+            img_md = f"[{p['img_name']}]({markdown_image_path})"
             row_vals = [
                 p['house'],
                 p['title'],
@@ -401,7 +418,7 @@ def generate_cube(
             safe_row = [str(v).replace('|', '\\|') for v in row_vals]
             md.write('| ' + ' | '.join(safe_row) + ' |\n')
 
-    # Write optional CubeStats CSV (compatible with stats/cube_stats.py)
+    # Write optional CubeStats CSV (compatible with scripts/stats/cube_stats.py)
     if stats_csv_path is not None:
         with open(stats_csv_path, 'w', encoding='utf-8', newline='') as fh:
             writer = csv.writer(fh, delimiter=';')
@@ -461,12 +478,13 @@ def generate_cube(
 
 
 def main():
-    cards_dir = 'cards'
-    cards_txt = os.environ.get('CUBEFORGE_CARD_LIST', os.path.join(cards_dir, 'cards.txt'))
-    cards_json = os.environ.get('CUBEFORGE_CARDS_JSON', os.path.join(cards_dir, 'cards.json'))
-    output_md = os.environ.get('CUBEFORGE_CUBE_OUTPUT', os.path.join(cards_dir, 'cube.md'))
-    log_file = os.environ.get('CUBEFORGE_LOG_OUTPUT', os.path.join(cards_dir, 'cube.log'))
-    stats_csv = os.environ.get('CUBEFORGE_STATS_CSV')
+    load_local_env()
+    cards_dir = os.environ.get('CUBEFORGE_CARDS_DIR', str(CARD_IMAGES_DIR))
+    cards_txt = os.environ.get('CUBEFORGE_CARD_LIST', str(CUBE_LISTS['full']))
+    cards_json = os.environ.get('CUBEFORGE_CARDS_JSON', str(CARD_DATA_PATH))
+    output_md = os.environ.get('CUBEFORGE_CUBE_OUTPUT', str(DEFAULT_CUBE_OUTPUT))
+    log_file = os.environ.get('CUBEFORGE_LOG_OUTPUT', str(LOG_DIR / 'cube-generator.log'))
+    stats_csv = os.environ.get('CUBEFORGE_STATS_CSV', str(GENERATED_CUBES_DIR / 'classic-7-house-enhanced.csv'))
     enable_enhancements = os.environ.get('CUBEFORGE_ENABLE_ENHANCEMENTS', '1') == '1'
     house_enhancements = os.environ.get('CUBEFORGE_HOUSE_ENHANCEMENTS', '0')
     linked_cards_path = os.environ.get('CUBEFORGE_LINKED_CARDS')

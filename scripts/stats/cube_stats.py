@@ -12,9 +12,9 @@ import json
 from pathlib import Path
 import sys
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+from ..paths import CARD_DATA_PATH, DEFAULT_CUBE_OUTPUT, GENERATED_REPORTS_DIR, PROJECT_ROOT
+
+ROOT = PROJECT_ROOT
 
 import matplotlib
 matplotlib.use('Agg')
@@ -22,8 +22,8 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import seaborn as sns
 
-from draft_simulator import load_card_stats_from_json, load_cube_md
-from mechanics import ENHANCEMENT_KEYS, HOUSE_ENHANCEMENT_KEY, is_gigantic_card
+from ..draft_simulator import load_card_stats_from_json, load_cube_md
+from ..mechanics import ENHANCEMENT_KEYS, HOUSE_ENHANCEMENT_KEY, is_gigantic_card
 
 NUMERIC_COLS = [
     'AmberControl',
@@ -79,7 +79,7 @@ def load_dataframe_from_csv(csv_path: str | Path) -> pd.DataFrame:
 
 def load_dataframe_from_cube(
     cube_md: str | Path,
-    cards_json: str | Path = ROOT / 'cards' / 'cards.json',
+    cards_json: str | Path = CARD_DATA_PATH,
 ) -> pd.DataFrame:
     cards = load_cube_md(cube_md)
     stats, _ = load_card_stats_from_json(cards_json)
@@ -119,7 +119,7 @@ def generate_cube_stats_report(
     out_dir: str | Path,
     cube_md: str | Path | None = None,
     csv_path: str | Path | None = None,
-    cards_json: str | Path = ROOT / 'cards' / 'cards.json',
+    cards_json: str | Path = CARD_DATA_PATH,
     simulation_results: dict | None = None,
 ) -> dict:
     """Generate PNG charts plus balance_report.json and balance_report.md."""
@@ -359,16 +359,18 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description='Generate CubeStats charts and balance reports.')
     parser.add_argument('--cube', type=Path, help='Path to generated cube.md')
     parser.add_argument('--csv', type=Path, help='Path to CubeStats CSV (semicolon-separated)')
-    parser.add_argument('--cards-json', type=Path, default=ROOT / 'cards' / 'cards.json')
-    parser.add_argument('--out-dir', type=Path, default=ROOT / 'stats' / 'generated')
+    parser.add_argument('--cards-json', type=Path, default=CARD_DATA_PATH)
+    parser.add_argument('--out-dir', type=Path, default=GENERATED_REPORTS_DIR)
     args = parser.parse_args(argv)
 
     if not args.cube and not args.csv:
-        default_cube = ROOT / 'cards' / 'generated' / 'full-enhanced.md'
-        if default_cube.is_file():
-            args.cube = default_cube
+        if DEFAULT_CUBE_OUTPUT.is_file():
+            args.cube = DEFAULT_CUBE_OUTPUT
         else:
-            args.cube = ROOT / 'cards' / 'cube.md'
+            parser.error(
+                f'No generated cube found at {DEFAULT_CUBE_OUTPUT}. '
+                'Run `python cubeforge.py --prepare-only` first or pass --cube/--csv.'
+            )
 
     report = generate_cube_stats_report(
         out_dir=args.out_dir,

@@ -14,8 +14,8 @@ from uuid import uuid4
 
 from PIL import Image, ImageDraw, ImageFont, ImageTk
 
-from deckbuilding import build_deck, count_house_slots, export_card as serialize_card
-from draft_simulator import (
+from .deckbuilding import build_deck, count_house_slots, export_card as serialize_card
+from .draft_simulator import (
     CARDS_JSON_PATH,
     CUBE_MD_PATH,
     DEFAULT_NUM_PLAYERS,
@@ -29,7 +29,7 @@ from draft_simulator import (
     load_card_stats_from_json,
     load_cube_md,
 )
-from mechanics import (
+from .mechanics import (
     HOUSE_COLORS,
     HOUSE_ENHANCEMENT_KEY,
     TOKEN_NAMES,
@@ -40,10 +40,22 @@ from mechanics import (
     resolve_card_image_path,
     resolve_house_icon_path,
 )
+from .paths import (
+    CARD_IMAGES_DIR,
+    ENHANCEMENT_ICONS_DIR,
+    GENERATED_BOT_PICKS_DIR,
+    GENERATED_DECKS_DIR,
+    GENERATED_DRAFTS_DIR,
+    HOUSE_ICONS_DIR,
+    PROJECT_ROOT,
+    ensure_runtime_dirs,
+    load_local_env,
+)
 
-CARD_IMAGE_PATH = 'cards'
-ICONS_PATH = 'icons'
-HOUSES_PATH = 'houses'
+load_local_env()
+CARD_IMAGE_PATH = Path(os.environ.get('CUBEFORGE_CARDS_DIR', str(CARD_IMAGES_DIR)))
+ICONS_PATH = Path(os.environ.get('CUBEFORGE_ICONS_DIR', str(ENHANCEMENT_ICONS_DIR)))
+HOUSES_PATH = Path(os.environ.get('CUBEFORGE_HOUSES_DIR', str(HOUSE_ICONS_DIR)))
 
 ENH_ORDER = [
     ('Enh.Amber', 'amber.png'),
@@ -55,6 +67,13 @@ ENH_ORDER = [
 ]
 
 
+def calculate_window_size(screen_width: int, screen_height: int) -> tuple[int, int]:
+    """Fit a draft window to the available display while keeping a usable minimum."""
+    width = max(700, min(1400, int(screen_width) - 40))
+    height = max(520, min(820, int(screen_height) - 80))
+    return width, height
+
+
 def _safe_int(val, default: int = 0) -> int:
     try:
         return int(val)
@@ -63,7 +82,7 @@ def _safe_int(val, default: int = 0) -> int:
 
 
 def render_house_badge(house: str, size: int = 16, houses_dir: str | Path = HOUSES_PATH) -> Image.Image:
-    """Load a house icon PNG or synthesize a crisp colored house monogram badge."""
+    """Load a bundled house icon or make a text-free geometric fallback badge."""
     icon_path = resolve_house_icon_path(houses_dir, house)
     if icon_path is not None:
         try:
@@ -142,6 +161,118 @@ def render_card_placeholder(
     return img
 
 
+def render_enhanced_amber_icon(amber_icon: Image.Image) -> Image.Image:
+    """Add an electric treatment while preserving the bundled amber pip silhouette.
+
+    The project amber asset supplies the exact alpha mask and outline. Its orange fill
+    is recolored to an electric blue, with a small lightning bolt clipped to that same
+    mask, so the enhanced pip never changes the regular amber icon's shape.
+    """
+    icon = amber_icon.convert('RGBA').copy()
+    alpha = icon.getchannel('A')
+    width, height = icon.size
+    pixels = icon.load()
+
+    for py in range(height):
+        for px in range(width):
+            r, g, b, a = pixels[px, py]
+            if not a:
+                continue
+            luminance = (r + g + b) / 3
+            if luminance < 62:
+                # Preserve the dark outline and separators between the amber facets.
+                pixels[px, py] = (9, 18, 31, a)
+            else:
+                strength = min(1.0, max(0.0, (luminance - 62) / 193))
+                pixels[px, py] = (
+                    int(18 + 39 * strength),
+                    int(104 + 106 * strength),
+                    int(190 + 62 * strength),
+                    a,
+                )
+
+    bolt_layer = Image.new('RGBA', icon.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(bolt_layer)
+    bolt = [
+        (width * 0.62, height * 0.05),
+        (width * 0.31, height * 0.51),
+        (width * 0.49, height * 0.51),
+        (width * 0.38, height * 0.95),
+        (width * 0.74, height * 0.40),
+        (width * 0.55, height * 0.40),
+    ]
+    draw.polygon(bolt, fill=(255, 246, 176, 255))
+    clipped_bolt = Image.new('RGBA', icon.size, (0, 0, 0, 0))
+    clipped_bolt.paste(bolt_layer, (0, 0), alpha)
+    icon = Image.alpha_composite(icon, clipped_bolt)
+    icon.putalpha(alpha)
+    return icon
+
+
+def _draw_enhancement_marker(img: Image.Image, x: int, y: int, size: int) -> None:
+    """Draw the blue-white flare used beside added House and non-amber pips.
+
+    Enhanced Æmber uses :func:`render_enhanced_amber_icon` instead, preserving the
+    regular amber pip's exact silhouette and adding its lightning effect inside it.
+    """
+    overlay = Image.new('RGBA', img.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    flare_w = max(5, int(round(size * 0.65)))
+    left = x - flare_w
+    top = y - max(1, int(size * 0.08))
+    bottom = y + size + max(1, int(size * 0.08))
+    mid = y + size * 0.50
+    inner = x - max(1, int(size * 0.08))
+
+    # The left point and stepped upper/lower edges form the slanted triangular
+    # spark visible in the reference; the right edge tucks beneath the icon itself.
+    flare = [
+        (left, mid),
+        (left + size * 0.22, mid - size * 0.17),
+        (left + size * 0.12, top + size * 0.18),
+        (inner, top),
+        (x + size * 0.16, top + size * 0.10),
+        (x - size * 0.01, mid - size * 0.13),
+        (x + size * 0.22, mid),
+        (x - size * 0.01, mid + size * 0.13),
+        (x + size * 0.16, bottom - size * 0.10),
+        (inner, bottom),
+        (left + size * 0.11, bottom - size * 0.18),
+        (left + size * 0.22, mid + size * 0.17),
+    ]
+    draw.polygon(
+        flare,
+        fill=(18, 45, 76, 178),
+        outline=(218, 234, 245, 235),
+        width=max(1, size // 12),
+    )
+
+    # A translucent blue core and a narrow zig-zag glint keep the flare legible
+    # against both light and dark card art, even at thumbnail scale.
+    draw.polygon(
+        [
+            (left + size * 0.12, mid),
+            (left + size * 0.34, mid - size * 0.11),
+            (inner, mid - size * 0.03),
+            (left + size * 0.35, mid + size * 0.11),
+        ],
+        fill=(75, 133, 177, 92),
+    )
+    draw.line(
+        [
+            (left + size * 0.10, mid - size * 0.14),
+            (left + size * 0.31, mid - size * 0.05),
+            (left + size * 0.20, mid),
+            (left + size * 0.34, mid + size * 0.06),
+            (left + size * 0.12, mid + size * 0.15),
+        ],
+        fill=(231, 243, 250, 220),
+        width=max(1, size // 11),
+        joint='curve',
+    )
+    img.alpha_composite(overlay)
+
+
 def overlay_enhancements_and_badges(
     card_img: Image.Image,
     card_data: dict,
@@ -151,7 +282,7 @@ def overlay_enhancements_and_badges(
     icon_cache: dict | None = None,
 ) -> Image.Image:
     """Overlay enhancement pips, House Enhancement icon, and Gigantic/Linked badges."""
-    img = card_img.copy()
+    img = card_img.convert('RGBA').copy()
     card_width, card_height = img.size
     x_pos = int(card_width * 0.067)
     y_start = int(card_height * 0.198)
@@ -175,10 +306,18 @@ def overlay_enhancements_and_badges(
             icon_cache[key] = loaded
         return loaded
 
-    def paste_pip(pip_img: Image.Image):
+    def paste_pip(
+        pip_img: Image.Image,
+        enhanced: bool = False,
+        amber_lightning: bool = False,
+    ) -> None:
         nonlocal y_offset
         if y_offset + icon_size <= card_height - 4:
-            img.paste(pip_img, (x_pos, y_offset), pip_img)
+            if amber_lightning:
+                pip_img = render_enhanced_amber_icon(pip_img)
+            elif enhanced:
+                _draw_enhancement_marker(img, x_pos, y_offset, icon_size)
+            img.alpha_composite(pip_img, dest=(x_pos, y_offset))
             y_offset += icon_size + 2
 
     # House Enhancement is the first added pip (after the card's printed Æmber icons).
@@ -190,7 +329,7 @@ def overlay_enhancements_and_badges(
             hbadge = render_house_badge(enh_house, size=icon_size, houses_dir=houses_dir)
             if icon_cache is not None:
                 icon_cache[hkey] = hbadge
-        paste_pip(hbadge)
+        paste_pip(hbadge, enhanced=True)
 
     # Then render the standard enhancement icons, including the +1 Power Counter pip.
     for enh_key, icon_file in ENH_ORDER:
@@ -198,10 +337,15 @@ def overlay_enhancements_and_badges(
         if count > 0:
             pip = get_icon(icon_file)
             for _ in range(count):
-                paste_pip(pip)
+                paste_pip(
+                    pip,
+                    enhanced=True,
+                    amber_lightning=(enh_key == 'Enh.Amber'),
+                )
 
     # Corner badges for Gigantic & Linked packages (readable at both pack & thumbnail scale)
-    draw = ImageDraw.Draw(img)
+    badge_layer = Image.new('RGBA', img.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(badge_layer)
     font = ImageFont.load_default()
     badge_y = 4
     if is_gigantic_card(card_data):
@@ -218,6 +362,7 @@ def overlay_enhancements_and_badges(
         draw.rectangle((card_width - bw - 4, badge_y, card_width - 4, badge_y + 15), fill=(36, 152, 188, 235))
         draw.text((card_width - bw, badge_y + 2), text, fill=(255, 255, 255, 255), font=font)
 
+    img.alpha_composite(badge_layer)
     return img
 
 
@@ -260,8 +405,23 @@ def format_card_inspector_text(card: dict, profile: dict | None = None) -> str:
 
 class DraftUI:
     def __init__(self, root: tk.Tk):
+        load_local_env()
+        ensure_runtime_dirs()
         self.root = root
         self.root.title('CubeForge Draft Simulator')
+        self.window_width, self.window_height = calculate_window_size(
+            self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        )
+        self.root.geometry(f'{self.window_width}x{self.window_height}')
+        self.root.minsize(min(760, self.window_width), min(580, self.window_height))
+        self.pack_columns = 5 if self.window_width >= 1280 else 4 if self.window_width >= 960 else 3
+        self.right_panel_width = max(245, min(330, int(self.window_width * 0.24)))
+        usable_pack_width = self.window_width - self.right_panel_width - 70 - (self.pack_columns - 1) * 12
+        max_card_width_by_height = int((self.window_height - 220) / 2 / 1.4)
+        card_width = max(100, min(165, usable_pack_width // self.pack_columns, max_card_width_by_height))
+        self.pack_card_size = (card_width, round(card_width * 1.4))
+        thumb_width = max(70, round(card_width * 0.545))
+        self.pick_thumb_size = (thumb_width, round(thumb_width * 1.4))
         self.exported = False
         self.bot_log_written = False
         self.draft_uid = uuid4().hex[:8]
@@ -360,7 +520,8 @@ class DraftUI:
         self.left_panel = tk.Frame(self.root)
         self.left_panel.pack(side=tk.LEFT, padx=10, pady=10, fill='both', expand=True)
 
-        self.right_panel = tk.Frame(self.root, width=330)
+        self.right_panel = tk.Frame(self.root, width=self.right_panel_width)
+        self.right_panel.pack_propagate(False)
         self.right_panel.pack(side=tk.RIGHT, padx=10, pady=10, fill='y', expand=False)
 
         self.title_label = tk.Label(
@@ -381,7 +542,7 @@ class DraftUI:
             font=('Arial', 10),
             anchor='w',
             justify='left',
-            wraplength=920,
+            wraplength=max(300, self.window_width - self.right_panel_width - 80),
             relief=tk.GROOVE,
             padx=8,
             pady=6,
@@ -394,7 +555,11 @@ class DraftUI:
         container = tk.Frame(self.right_panel)
         container.pack(fill='both', expand=True)
 
-        canvas = tk.Canvas(container, width=305, height=560)
+        canvas = tk.Canvas(
+            container,
+            width=max(210, self.right_panel_width - 25),
+            height=max(300, self.window_height - 250),
+        )
         scrollbar = tk.Scrollbar(container, orient='vertical', command=canvas.yview)
         self.picks_frame = tk.Frame(canvas)
 
@@ -407,28 +572,39 @@ class DraftUI:
         canvas.pack(side='left', fill='both', expand=True)
         scrollbar.pack(side='right', fill='y')
 
-        def _on_mousewheel(event):
-            if getattr(event, 'num', None) == 4:
-                canvas.yview_scroll(-1, 'units')
-            elif getattr(event, 'num', None) == 5:
-                canvas.yview_scroll(1, 'units')
-            elif getattr(event, 'delta', 0):
-                step = -1 if event.delta > 0 else 1
-                canvas.yview_scroll(step, 'units')
-
-        def _bind_scroll(_event):
-            canvas.bind_all('<MouseWheel>', _on_mousewheel)
-            canvas.bind_all('<Button-4>', _on_mousewheel)
-            canvas.bind_all('<Button-5>', _on_mousewheel)
-
-        def _unbind_scroll(_event):
-            canvas.unbind_all('<MouseWheel>')
-            canvas.unbind_all('<Button-4>')
-            canvas.unbind_all('<Button-5>')
-
-        self.picks_frame.bind('<Enter>', _bind_scroll)
-        self.picks_frame.bind('<Leave>', _unbind_scroll)
         self.picks_canvas = canvas
+        self._scroll_bindtag = f'CubeForgePickScroll_{id(self)}'
+        self.root.bind_class(self._scroll_bindtag, '<MouseWheel>', self._on_pick_mousewheel)
+        self.root.bind_class(self._scroll_bindtag, '<Button-4>', self._on_pick_mousewheel)
+        self.root.bind_class(self._scroll_bindtag, '<Button-5>', self._on_pick_mousewheel)
+        self._bind_pick_scroll_widget(canvas)
+        self._bind_pick_scroll_widget(self.picks_frame)
+
+    def _on_pick_mousewheel(self, event):
+        if getattr(event, 'num', None) == 4:
+            step = -1
+        elif getattr(event, 'num', None) == 5:
+            step = 1
+        else:
+            delta = getattr(event, 'delta', 0)
+            if not delta:
+                return 'break'
+            step = -1 if delta > 0 else 1
+        self.picks_canvas.yview_scroll(step, 'units')
+        return 'break'
+
+    def _bind_pick_scroll_widget(self, widget):
+        """Attach the picks-only wheel handler to a canvas widget or its child."""
+        if not hasattr(self, '_scroll_bindtag'):
+            return
+        tags = widget.bindtags()
+        if self._scroll_bindtag not in tags:
+            widget.bindtags((self._scroll_bindtag, *tags))
+
+    def _bind_pick_scroll_descendants(self, widget):
+        self._bind_pick_scroll_widget(widget)
+        for child in widget.winfo_children():
+            self._bind_pick_scroll_descendants(child)
 
     def _card_house(self, card) -> str:
         if isinstance(card, dict):
@@ -503,7 +679,7 @@ class DraftUI:
         for widget in self.pack_frame.winfo_children():
             widget.destroy()
 
-        cols = 5
+        cols = self.pack_columns
         for idx, card in enumerate(self.current_pack):
             if isinstance(card, dict):
                 title = card.get('CardTitle', '')
@@ -513,7 +689,13 @@ class DraftUI:
                 house = self._card_house(card)
                 card = {'CardTitle': title, 'House': house}
 
-            photo = self.get_card_image_with_icons(house, title, card, size=(165, 231), icon_size=14)
+            photo = self.get_card_image_with_icons(
+                house,
+                title,
+                card,
+                size=self.pack_card_size,
+                icon_size=max(9, round(self.pack_card_size[0] * 0.085)),
+            )
             frame = tk.Frame(self.pack_frame)
             frame.grid(row=idx // cols, column=idx % cols, padx=6, pady=6)
 
@@ -562,25 +744,35 @@ class DraftUI:
             tk.Label(self.picks_frame, text=label_text, font=('Arial', 11, 'bold')).pack(anchor='w', pady=(4, 0))
             row_frame = tk.Frame(self.picks_frame)
             row_frame.pack(anchor='w', fill='x')
-            max_per_row = 3
+            max_per_row = max(1, min(3, (self.right_panel_width - 24) // (self.pick_thumb_size[0] + 4)))
             for i in range(0, len(cards), max_per_row):
                 row = tk.Frame(row_frame)
                 row.pack(anchor='w')
                 for c in cards[i:i + max_per_row]:
                     title = c.get('CardTitle') if isinstance(c, dict) else str(c)
-                    photo = self.get_card_image_with_icons(house, title, c, size=(90, 126), icon_size=7)
+                    photo = self.get_card_image_with_icons(
+                        house,
+                        title,
+                        c,
+                        size=self.pick_thumb_size,
+                        icon_size=max(5, round(self.pick_thumb_size[0] * 0.078)),
+                    )
                     lbl = tk.Label(row, image=photo)
                     lbl.image = photo
                     lbl.bind('<Enter>', lambda _e, card_obj=c: self._inspect_card(card_obj))
                     lbl.pack(side=tk.LEFT, padx=2, pady=1)
                     self.pick_images.append(photo)
 
+        # The mouse may be over any nested label/frame in the canvas window, so
+        # attach the wheel handler to every rendered descendant after each refresh.
+        self._bind_pick_scroll_descendants(self.picks_frame)
+
     @staticmethod
     def export_card(card, index: int) -> dict:
         return serialize_card(card, index)
 
     def open_deckbuilder(self):
-        """Choose three houses and 6–12 effective card slots per house; tokens fill to 12."""
+        """Compare house pools and select three houses with 6–12 slots each."""
         by_house: dict[str, list[dict]] = {}
         for copy in self.players[0]:
             house = self._card_house(copy)
@@ -604,114 +796,239 @@ class DraftUI:
         dialog.geometry('1160x720')
         tk.Label(
             dialog,
-            text='Select exactly three houses, then 6–12 card slots per house (Gigantics = 2 slots, Linked triggers bring companions). Tokens fill each house to 12.',
+            text='Compare any number of houses, then select exactly three for the deck. Choose 6–12 card slots per house; Gigantics use 2 slots and linked companions are added automatically. Tokens fill each house to 12.',
             font=('Arial', 11),
             wraplength=1100,
         ).pack(pady=8)
 
-        houses_frame = tk.Frame(dialog)
-        houses_frame.pack(fill='x', padx=10)
-        choices = {h: tk.BooleanVar(value=(h in eligible[:3])) for h in eligible}
-        cards_frame = tk.Frame(dialog)
-        cards_frame.pack(fill='both', expand=True, padx=10, pady=10)
+        houses_frame = tk.LabelFrame(dialog, text='House pools to compare')
+        houses_frame.pack(fill='x', padx=10, pady=(0, 4))
+        choices = {house: tk.BooleanVar(value=(house in eligible[:3])) for house in eligible}
+
+        comparison_area = tk.Frame(dialog)
+        comparison_area.pack(fill='both', expand=True, padx=10, pady=6)
+        comparison_area.rowconfigure(0, weight=1)
+        comparison_area.columnconfigure(0, weight=1)
+        cards_canvas = tk.Canvas(comparison_area, highlightthickness=0)
+        cards_canvas.grid(row=0, column=0, sticky='nsew')
+        horizontal_scroll = tk.Scrollbar(
+            comparison_area,
+            orient='horizontal',
+            command=cards_canvas.xview,
+        )
+        horizontal_scroll.grid(row=1, column=0, sticky='ew')
+        cards_canvas.configure(xscrollcommand=horizontal_scroll.set)
+        cards_frame = tk.Frame(cards_canvas)
+        cards_window = cards_canvas.create_window((0, 0), window=cards_frame, anchor='nw')
+        cards_frame.bind(
+            '<Configure>',
+            lambda _event: cards_canvas.configure(scrollregion=cards_canvas.bbox('all')),
+        )
+        cards_canvas.bind(
+            '<Configure>',
+            lambda event: cards_canvas.itemconfigure(cards_window, height=event.height),
+        )
+
         status = tk.Label(dialog, text='', font=('Arial', 11, 'bold'))
         status.pack(pady=4)
         listboxes: dict[str, tk.Listbox] = {}
         slot_labels: dict[str, tk.Label] = {}
 
+        def default_indexes(house: str) -> list[int]:
+            indexes: list[int] = []
+            slots_used = 0
+            reserved_linked: set[str] = set()
+            for idx, card in enumerate(by_house[house]):
+                title = card.get('CardTitle', '') if isinstance(card, dict) else str(card)
+                if title in reserved_linked:
+                    continue
+                slots = card_deck_slots(card)
+                if slots_used + slots <= 12:
+                    indexes.append(idx)
+                    slots_used += slots
+                    if isinstance(card, dict):
+                        reserved_linked.update(
+                            parse_linked_cards_field(
+                                card.get('LinkedCards', card.get('linked_cards'))
+                            )
+                        )
+            return indexes
+
+        # Preserve a useful legal starting selection for every candidate house.
+        selected_indexes = {house: default_indexes(house) for house in eligible}
+        hover_preview: dict[str, object] = {'window': None, 'label': None, 'photo': None}
+        preview_images: dict[str, ImageTk.PhotoImage] = {}
+
+        def hide_hover_preview(_event=None):
+            window = hover_preview['window']
+            if window is not None and window.winfo_exists():
+                window.withdraw()
+
+        def show_hover_preview(event, house: str):
+            listbox = event.widget
+            index = listbox.nearest(event.y)
+            if index < 0 or index >= len(by_house[house]):
+                hide_hover_preview()
+                return
+            card = by_house[house][index]
+            card_data = card if isinstance(card, dict) else {'CardTitle': str(card), 'House': house}
+            title = card_data.get('CardTitle', str(card))
+            cache_key = str(card_data.get('CopyId') or f'{house}:{index}:{title}')
+            photo = preview_images.get(cache_key)
+            if photo is None:
+                photo = self.get_card_image_with_icons(
+                    house,
+                    title,
+                    card_data,
+                    size=(165, 231),
+                    icon_size=14,
+                )
+                preview_images[cache_key] = photo
+
+            window = hover_preview['window']
+            if window is None or not window.winfo_exists():
+                window = tk.Toplevel(dialog)
+                window.overrideredirect(True)
+                window.withdraw()
+                label = tk.Label(window, bd=1, relief=tk.SOLID, background='#161a22')
+                label.pack()
+                hover_preview['window'] = window
+                hover_preview['label'] = label
+            label = hover_preview['label']
+            label.configure(image=photo)
+            hover_preview['photo'] = photo
+
+            x = event.x_root + 18
+            y = event.y_root + 18
+            if x + 175 > dialog.winfo_screenwidth():
+                x = max(0, event.x_root - 180)
+            if y + 240 > dialog.winfo_screenheight():
+                y = max(0, event.y_root - 245)
+            window.geometry(f'+{x}+{y}')
+            window.deiconify()
+            window.lift()
+
         def selected_houses() -> list[str]:
-            return [h for h in eligible if choices[h].get()]
+            return [house for house in eligible if choices[house].get()]
 
         def update_slot_status(_event=None):
             active = selected_houses()
-            if len(active) != 3:
-                status.config(text=f'Select exactly three houses ({len(active)} selected).')
-                return
             all_valid = True
-            for h in active:
-                lb = listboxes.get(h)
-                sel = [by_house[h][i] for i in lb.curselection()] if lb else []
-                slots = count_house_slots(sel)
-                toks = max(0, 12 - slots)
-                ok = 6 <= slots <= 12
-                if not ok:
-                    all_valid = False
-                slot_labels[h].config(
-                    text=f'Selected: {slots}/12 slots (+{toks} {TOKEN_NAMES[h]} tokens)'
-                    if ok
-                    else f'Selected: {slots}/12 slots (must be 6–12!)',
-                    fg='#1f7a1f' if ok else '#b32424',
-                )
+            for house in active:
+                listbox = listboxes.get(house)
+                indexes = [int(index) for index in listbox.curselection()] if listbox else []
+                if listbox:
+                    selected_indexes[house] = indexes
+                selected_cards = [by_house[house][index] for index in indexes]
+                slots = count_house_slots(selected_cards)
+                valid = 6 <= slots <= 12
+                all_valid = all_valid and valid
+                label = slot_labels.get(house)
+                if label is not None and label.winfo_exists():
+                    filler = max(0, 12 - slots)
+                    label.config(
+                        text=f'Selected: {slots}/12 slots  ·  +{filler} {TOKEN_NAMES[house]} tokens'
+                        if valid
+                        else f'Selected: {slots}/12 slots (must be 6–12)',
+                        fg='#1f7a1f' if valid else '#b32424',
+                    )
+
+            if len(active) != 3:
+                if active:
+                    status.config(
+                        text=f'{len(active)} houses selected for comparison. Select exactly three to export; all selected card lists remain visible.'
+                    )
+                else:
+                    status.config(text='Select one or more houses to compare their drafted cards.')
+                return
             status.config(
-                text='Deck is legal (36 cards ready to export).' if all_valid else 'Adjust house selections to 6–12 slots each.'
+                text='Deck is legal (36 cards ready to export).'
+                if all_valid
+                else 'Adjust each house selection to 6–12 effective card slots.'
             )
 
         def refresh():
+            # Save visible selections before rebuilding the horizontally scrollable columns.
+            for house, listbox in listboxes.items():
+                if listbox.winfo_exists():
+                    selected_indexes[house] = [int(index) for index in listbox.curselection()]
+            hide_hover_preview()
             for child in cards_frame.winfo_children():
                 child.destroy()
             listboxes.clear()
             slot_labels.clear()
+
             active = selected_houses()
-            if len(active) != 3:
-                status.config(text=f'Select exactly three houses ({len(active)} selected).')
+            if not active:
+                tk.Label(cards_frame, text='Select houses above to compare card options.').pack(anchor='w', padx=12, pady=12)
+                update_slot_status()
                 return
+
             for house in active:
                 frame = tk.LabelFrame(
                     cards_frame,
                     text=f'{house_display_name(house)} ({len(by_house[house])} drafted)',
                 )
-                frame.pack(side='left', fill='both', expand=True, padx=4)
-                slbl = tk.Label(frame, text='', font=('Arial', 10))
-                slbl.pack(anchor='w', padx=4, pady=(2, 4))
-                slot_labels[house] = slbl
+                frame.configure(width=350)
+                frame.pack(side='left', fill='y', padx=4, pady=4)
+                frame.pack_propagate(False)
 
-                scroll = tk.Scrollbar(frame)
-                scroll.pack(side='right', fill='y')
-                lb = tk.Listbox(
+                slot_label = tk.Label(frame, text='', font=('Arial', 10), anchor='w')
+                slot_label.pack(anchor='w', fill='x', padx=4, pady=(3, 4))
+                slot_labels[house] = slot_label
+
+                scrollbar = tk.Scrollbar(frame)
+                scrollbar.pack(side='right', fill='y')
+                listbox = tk.Listbox(
                     frame,
                     selectmode=tk.MULTIPLE,
                     exportselection=False,
                     width=36,
                     height=22,
-                    yscrollcommand=scroll.set,
+                    yscrollcommand=scrollbar.set,
                 )
-                lb.pack(side='left', fill='both', expand=True)
-                scroll.config(command=lb.yview)
+                listbox.pack(side='left', fill='both', expand=True)
+                scrollbar.config(command=listbox.yview)
 
-                used = 0
-                for idx, copy in enumerate(by_house[house]):
+                saved = set(selected_indexes.get(house, default_indexes(house)))
+                for index, copy in enumerate(by_house[house]):
                     title = copy.get('CardTitle') if isinstance(copy, dict) else str(copy)
                     tags = []
                     if isinstance(copy, dict):
-                        for key, _ in ENH_ORDER:
+                        for key, _icon in ENH_ORDER:
                             if _safe_int(copy.get(key, 0)) > 0:
                                 tags.append(f'{key[4:]}:{copy.get(key)}')
                         if (copy.get(HOUSE_ENHANCEMENT_KEY) or '').strip():
                             tags.append(f"House:{copy[HOUSE_ENHANCEMENT_KEY]}")
                         if is_gigantic_card(copy):
                             tags.append('GIGANTIC:2')
-                        linked = parse_linked_cards_field(copy.get('LinkedCards'))
+                        linked = parse_linked_cards_field(
+                            copy.get('LinkedCards', copy.get('linked_cards'))
+                        )
                         if linked:
                             tags.append(f'+{len(linked)} Linked')
                     suffix = f" [{' | '.join(tags)}]" if tags else ''
-                    lb.insert(tk.END, title + suffix)
-                    slots = card_deck_slots(copy)
-                    if used + slots <= 12:
-                        lb.selection_set(idx)
-                        used += slots
+                    listbox.insert(tk.END, title + suffix)
+                    if index in saved:
+                        listbox.selection_set(index)
 
-                lb.bind('<<ListboxSelect>>', update_slot_status)
-                listboxes[house] = lb
+                listbox.bind('<<ListboxSelect>>', update_slot_status)
+                listbox.bind('<Motion>', lambda event, h=house: show_hover_preview(event, h))
+                listbox.bind('<Leave>', hide_hover_preview)
+                listboxes[house] = listbox
+
             update_slot_status()
 
-        for house in eligible:
+        columns = min(5, max(1, len(eligible)))
+        for index, house in enumerate(eligible):
             slots = count_house_slots(by_house[house])
-            tk.Checkbutton(
+            checkbox = tk.Checkbutton(
                 houses_frame,
                 text=f'{house_display_name(house)} ({slots} slots)',
                 variable=choices[house],
                 command=refresh,
-            ).pack(side='left', padx=6)
+            )
+            checkbox.grid(row=index // columns, column=index % columns, sticky='w', padx=6, pady=2)
 
         def export_deck():
             active = selected_houses()
@@ -720,16 +1037,16 @@ class DraftUI:
                 return
             chosen = {}
             for house in active:
-                lb = listboxes.get(house)
-                indexes = lb.curselection() if lb else ()
-                chosen[house] = [by_house[house][i] for i in indexes]
+                listbox = listboxes.get(house)
+                indexes = listbox.curselection() if listbox else ()
+                chosen[house] = [by_house[house][int(index)] for index in indexes]
             try:
                 result = build_deck(chosen)
             except ValueError as exc:
                 messagebox.showerror('Invalid deck', str(exc), parent=dialog)
                 return
             result['sideboard_count'] = len(self.players[0]) - sum(len(cards) for cards in chosen.values())
-            path = f'deck_{uuid4().hex[:8]}.json'
+            path = GENERATED_DECKS_DIR / f'deck_{uuid4().hex[:8]}.json'
             with open(path, 'w', encoding='utf-8') as handle:
                 json.dump(result, handle, indent=2, ensure_ascii=False)
             messagebox.showinfo('Deck exported', f'36 cards saved to {path}', parent=dialog)
@@ -745,7 +1062,7 @@ class DraftUI:
             return
 
         if not self.bot_log_written:
-            with open(f'bot_picks_log_{self.draft_uid}.json', 'w', encoding='utf-8') as f:
+            with open(GENERATED_BOT_PICKS_DIR / f'bot_picks_{self.draft_uid}.json', 'w', encoding='utf-8') as f:
                 json.dump(get_bot_logs(), f, indent=2, ensure_ascii=False)
             self.bot_log_written = True
 
@@ -758,7 +1075,7 @@ class DraftUI:
         def export_json():
             if self.exported:
                 return
-            filename = f'draft_results_{self.draft_uid}.json'
+            filename = GENERATED_DRAFTS_DIR / f'draft_results_{self.draft_uid}.json'
             with open(filename, 'w', encoding='utf-8') as f:
                 json.dump(
                     {
@@ -774,8 +1091,13 @@ class DraftUI:
             messagebox.showinfo('Exported', f'Draft results saved to {filename}', parent=self.end_window)
 
         def restart():
+            env = os.environ.copy()
             self.root.destroy()
-            subprocess.Popen([sys.executable, __file__], env=os.environ.copy())
+            subprocess.Popen(
+                [sys.executable, '-m', 'scripts.draft_ui'],
+                cwd=PROJECT_ROOT,
+                env=env,
+            )
 
         export_btn.config(command=export_json)
         if self.exported:
@@ -788,6 +1110,5 @@ class DraftUI:
 
 if __name__ == '__main__':
     root = tk.Tk()
-    root.geometry('1400x820')
     app = DraftUI(root)
     root.mainloop()

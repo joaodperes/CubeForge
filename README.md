@@ -1,180 +1,259 @@
 # CubeForge — KeyForge Draft Cube
 
-CubeForge is an unofficial KeyForge draft simulator with AI opponents, a graphical
-draft interface and 36-card deckbuilder, per-copy randomized enhancements (including
-House Enhancements), Gigantics, Special/Linked card packages, CubeStats balance
-analytics, and headless multi-draft simulation.
-
-## Rules
-
-- Each player drafts **6 packs of 10 cards** (60 total picks).
-- Build a **36-card deck** with **exactly 3 houses**, 12 card slots per house.
-- To include a house, select at least **6 effective card slots** from that house (up to 12).
-  - Standard card = **1 slot**
-  - **Gigantic** creature = **2 slots** (expands into Top Half + Bottom Half)
-  - **Special / Linked** trigger card = **1 + companion slots** (automatically adds its linked companions, e.g. The Four Horsemen, Timetraveller + Help from Future Self, Master of 1/2/3)
-- Any remaining slots in a house (up to 12) are filled automatically with its designated filler token.
-- Other KeyForge Alliance deckbuilding restrictions still apply.
-
-### Houses & Filler Tokens
-
-The **base `full` preset intentionally uses the standard seven houses** found in the
-classic KeyForge set structure:
-
-| Base House | Filler Token |
-| --- | --- |
-| Brobnar | Warrior |
-| Dis | Snare |
-| Logos | Chronicler |
-| Mars | Rebel |
-| Sanctum | Defender |
-| Shadows | Prowler |
-| Untamed | Twilight Pixie |
-
-The **`expanded` preset is a separate 10-house multi-set variant**. It keeps those
-seven and adds Saurian (Senator), Star Alliance (Cadet), and Unfathomable (Cultist).
-
-Other house/token mappings are available for custom cubes, but are **not included in
-either shipped preset**:
-
-| Optional House | Filler Token |
-| --- | --- |
-| Ekwidon | Trader |
-| Geistoid | Minion |
-| Skyborn | Corsair |
-| Redemption | Sentinel |
-| Ironyx Rebels* | Minutemartian |
-| Elders* | Researcher |
-
-\* Ironyx Rebels and Elders are special-event houses, not part of the main or expanded
-preset. Their mappings exist only for optional custom/event cubes.
-
-> This is an experimental fan-made drafting variant, not official KeyForge rules.
+CubeForge is an unofficial KeyForge drafting tool with bot opponents, a graphical
+36-card deckbuilder, per-copy enhancements, Gigantics, linked-card packages, and
+CubeStats analysis. **Start with `python cubeforge.py`** to open CubeForge Studio;
+normal use does not require a terminal or an API key after installation.
 
 ## Quick Start
 
-Requires Python 3.10+ with Tkinter available on your system.
+Python 3.10+ and Tkinter are required. From the project root:
 
 ```sh
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 python cubeforge.py
 ```
 
-The launcher automatically prepares the selected cube, opens the graphical draft UI,
-and configures bot opponents. Hover over any card to inspect its AERC stats,
-enhancements, Gigantic status, or linked companions. At the end of the draft, export
-all 60 picks (with per-copy enhancements) or open **Build 36-Card Deck**.
+CubeForge Studio lets you choose a cube, generate it, start a draft, make balance
+reports, run bot simulations, update metadata, and fetch missing card art. Click **View
+sample cards** to preview Deusillus (Gigantic), Horseman of Pestilence (linked), Remmi
+Hound (Power Counter and lightning-treated Æmber), and Chromatic Guardian with a
+**Skyborn House Enhancement**.
+The draft window is opened from Studio. The command-line options remain available for
+contributors and automation.
 
-### Shipped Presets
+## Drafting Rules
+
+- Each player drafts **6 packs of 10 cards** (60 picks).
+- A deck has **36 cards from exactly 3 houses**, with 12 slots per house.
+- Each chosen house must contribute **6–12 effective slots**:
+  - Standard card: **1 slot**
+  - Gigantic creature: **2 slots** (exported as top and bottom halves)
+  - Linked trigger: **1 slot plus its companions**, which are added automatically
+- The house's filler token completes any remaining slots up to 12.
+- Other Alliance deckbuilding restrictions still apply. This is a fan-made draft
+  variant, not official KeyForge rules.
+
+## Houses and Filler-Token Cards
+
+The base cube intentionally uses the **standard seven houses**. The `expanded` cube is
+a separate multi-set variant; it does not redefine the main seven-house set. Token
+art below is embedded from files in `assets/cards/`, as in the original project README.
+
+| Use in CubeForge | House | Filler token | Token card image |
+| --- | --- | --- | --- |
+| Base `full` cube | <img alt="Brobnar" src="assets/houses/brobnar.png" width="30"> Brobnar | Warrior | <img alt="Warrior" src="assets/cards/Brobnar/Warrior.png" width="78"> |
+| Base `full` cube | <img alt="Dis" src="assets/houses/dis.png" width="30"> Dis | Snare | <img alt="Snare" src="assets/cards/Dis/Snare.png" width="78"> |
+| Base `full` cube | <img alt="Logos" src="assets/houses/logos.png" width="30"> Logos | Chronicler | <img alt="Chronicler" src="assets/cards/Logos/Chronicler.png" width="78"> |
+| Base `full` cube | <img alt="Mars" src="assets/houses/mars.png" width="30"> Mars | Rebel | <img alt="Rebel" src="assets/cards/Mars/Rebel.png" width="78"> |
+| Base `full` cube | <img alt="Sanctum" src="assets/houses/sanctum.png" width="30"> Sanctum | Defender | <img alt="Defender" src="assets/cards/Sanctum/Defender.png" width="78"> |
+| Base `full` cube | <img alt="Shadows" src="assets/houses/shadows.png" width="30"> Shadows | Prowler | <img alt="Prowler" src="assets/cards/Shadows/Prowler.png" width="78"> |
+| Base `full` cube | <img alt="Untamed" src="assets/houses/untamed.png" width="30"> Untamed | Twilight Pixie | <img alt="Twilight Pixie" src="assets/cards/Untamed/Twilight_Pixie.png" width="78"> |
+| `expanded` cube | <img alt="Saurian" src="assets/houses/saurian.png" width="30"> Saurian | Senator | <img alt="Senator" src="assets/cards/Saurian/Senator.png" width="78"> |
+| `expanded` cube | <img alt="Star Alliance" src="assets/houses/star-alliance.png" width="30"> Star Alliance | Cadet | <img alt="Cadet" src="assets/cards/StarAlliance/Cadet.png" width="78"> |
+| `expanded` cube | <img alt="Unfathomable" src="assets/houses/unfathomable.png" width="30"> Unfathomable | Cultist | <img alt="Cultist" src="assets/cards/Unfathomable/Cultist.png" width="78"> |
+| Optional custom cube | <img alt="Ekwidon" src="assets/houses/ekwidon.png" width="30"> Ekwidon | Trader | <img alt="Trader" src="assets/cards/Ekwidon/Trader.png" width="78"> |
+| Optional custom cube | <img alt="Geistoid" src="assets/houses/geistoid.png" width="30"> Geistoid | Minion | <img alt="Minion" src="assets/cards/Geistoid/Minion.png" width="78"> |
+| Optional custom cube | <img alt="Skyborn" src="assets/houses/skyborn.png" width="30"> Skyborn | Corsair | <img alt="Corsair" src="assets/cards/Skyborn/Corsair.png" width="78"> |
+| Optional custom cube | <img alt="Redemption" src="assets/houses/redemption.png" width="30"> Redemption | Sentinel | <img alt="Sentinel" src="assets/cards/Redemption/Sentinel.png" width="78"> |
+| Special-event only | <img alt="Ironyx Rebels" src="assets/houses/rebels.png" width="30"> Ironyx Rebels | Minutemartian | <img alt="Minutemartian" src="assets/cards/IronyxRebels/Minutemartian.png" width="78"> |
+| Special-event only | Elders (house logo not bundled) | Researcher | <img alt="Researcher" src="assets/cards/Mars/Researcher.png" width="78"> |
+
+**Ouboros** card metadata and its house icon are now present in the updated card base.
+Its filler token has not been selected yet, so Ouboros is deliberately not enabled as a
+deck-building house until that mapping is supplied. `Ironyx Rebels` and `Elders` remain
+special-event houses; neither is part of the base or expanded preset.
+
+## Cube Definitions: One Source of Truth
+
+Editable cube recipes live in `data/cubes/`; each file is one title per line, repeated
+titles mean repeated copies, and lines beginning with `#` are comments:
+
+| CLI preset | Definition file | Purpose |
+| --- | --- | --- |
+| `full` | `data/cubes/classic-7-house.txt` | Base classic seven-house cube |
+| `expanded` | `data/cubes/expanded-10-house.txt` | Separate 10-house multi-set cube |
+| `enhancement-test` | `data/cubes/enhancement-test.txt` | Regression/stress-test fixture, not a normal play list |
+
+There is **no second `cards.txt` source list**. `data/cards.json` is the metadata database,
+not a cube recipe. Generated `cube.md` tables and CSV files are build outputs; CubeForge
+writes them under `output/cubes/` and does not treat them as source lists. For example,
+`output/cubes/classic-7-house-enhanced.md` is generated from the classic definition and
+`data/cards.json`; do not edit it by hand. Runtime logs go under `logs/` and are ignored
+by Git.
+
+The main `full` definition stays at seven houses because that is the intended base
+cube. `expanded` is a separate optional preset. The enhancement-test definition is kept
+only for tests and feature checks. Custom lists can be supplied with `--preset custom`.
+
+## Enhancements and Card Mechanics
+
+- **Standard enhancements:** Æmber, Capture, Draw, Damage, Discard, and the Draconian
+  Measures **+1 Power Counter** icon. Power Counter pips are only assigned to creatures.
+- **House Enhancements:** one at most per card, placed before standard enhancement pips.
+  It adds a different house and is preserved in the exports.
+- **Five-icon ceiling:** printed Æmber icons plus every enhancement icon—including the
+  House Enhancement—must not exceed five. Thus a card with three printed Æmber icons can
+  receive at most two additional icons total.
+- Enhanced pips use project artwork in `assets/enhancements/`. The enhanced Æmber pip
+  keeps the exact silhouette of `amber.png`, with an electric-blue fill and lightning
+  effect clipped inside that shape. House and non-Æmber added pips use the blue-white
+  accent beside the icon; regular printed icons remain part of the card art.
+- The generator reads the enhancement counts from the current `data/cards.json` and
+  distributes those pips across eligible copies, respecting the five-icon limit. A
+  random seed makes placement reproducible.
+- House icons are loaded from `assets/houses/`; missing house-icon art uses a small
+  text-free geometric fallback.
+
+**Image fetching:** CubeForge Studio can fetch missing art for the selected cube or for
+all card records. It uses image URLs already present in `data/cards.json`, skips valid
+files already in `assets/cards/`, and does not require a DoK API key. From a terminal:
 
 ```sh
-# Classic 7-house CotA/AoA cube (580 draftable copies, up to 9 players)
-python cubeforge.py --preset full --players 3
+# Fetch only art needed by the expanded preset
+python -m scripts.fetch_card_images --preset expanded
 
-# Expanded 10-house multi-set cube (600 draftable copies, up to 10 players)
-# Includes natural enhancements, House Enhancements, Gigantics & Linked packages
-python cubeforge.py --preset expanded --players 4 --seed 42
-
-# Three-card enhancement stress-test fixture (288 copies, up to 4 players)
-python cubeforge.py --preset enhancement-test --players 3 --seed 42
-
-# Repeatable draft without enhancements
-python cubeforge.py --preset full --seed 42 --no-enhancements
-
-# Generate & validate without opening the GUI
-python cubeforge.py --preset expanded --prepare-only
+# Or check every card record in data/cards.json (may download many files)
+python -m scripts.fetch_card_images --all
 ```
 
-### Custom Cubes & Optional Mechanics
+## CubeForge Studio, Metadata, and API Keys
 
-Create a plain-text file with one card title per line (lines starting with `#` are
-ignored; repeated names represent multiple copies):
+`data/cards.json` is bundled with the project and is the default source for generation,
+drafting, and stats. **A key is not needed for ordinary use.** The DoK key is only used
+if you explicitly choose **Update card metadata** in Studio or run the refresh command.
 
-```sh
-python cubeforge.py \
-  --preset custom \
-  --card-list my_cube.txt \
-  --house-enhancements 0.05 \
-  --players 4 \
-  --seed 42
+To configure that optional operation, copy `.env.example` to `.env` and add your key:
+
+```text
+DOK_API_KEY=your_decks_of_keyforge_api_key
 ```
 
-- `--house-enhancements RATE_OR_COUNT`: assigns at most one House Enhancement icon to
-  an eligible non-token card from a different house (e.g. `0.05` = 5% of pool, or `25`
-  icons). House pips are assigned/rendered before standard icons and count toward the
-  five-icon ceiling. Printed Æmber pips also use that ceiling; for example, a card with
-  3 printed Æmber can receive at most 2 additional icons total.
-- Standard enhancement icons include Æmber, Capture, Draw, Damage, Discard, and the
-  Draconian Measures **+1 Power Counter** icon. Power Counter pips are assigned only to
-  creatures. The bundled `cards/cards.json` predates Draconian Measures; refresh or
-  supply updated metadata to generate those pips from real card data.
-- `--linked-cards path/to/linked.json`: extends or overrides the built-in Special/Linked
-  card package registry (`mechanics.DEFAULT_LINKED_CARDS`).
-- `--download-images`: fetches missing card artwork from DoK URLs (bundled artwork is
-  reused offline by default, and missing artwork renders house-themed card placeholders).
+The `.env` file is ignored by Git. If the key is absent, the metadata refresh action
+shows an error instead of silently proceeding; all other app functions continue using
+the bundled database.
 
-## CubeStats & Automated Bot Simulation
-
-CubeStats (merged from the `CubeStats` branch and expanded) generates per-house AERC
-charts, enhancement distribution charts, card-type/Æmber curves, and Markdown/JSON
-balance reports:
+You can use the same maintenance operations from the CLI:
 
 ```sh
-# Generate CubeStats charts and balance report for the classic cube
-python cubeforge.py --preset full --seed 42 --prepare-only --stats
-
-# Run 10 headless all-bot drafts and generate full balance + simulation charts
-python cubeforge.py --preset expanded --seed 42 --players 4 --simulate 10 --prepare-only
-
-# Or run CubeStats directly against any cube.md or legacy cube_stats.csv
-python stats/cube_stats.py --cube cards/generated/expanded-enhanced.md --out-dir stats/generated/custom
-```
-
-Outputs are written to `cards/generated/` and `stats/generated/` (both Git-ignored).
-
-## Refresh Card Metadata
-
-`cards/cards.json` is bundled for offline use. To update from the Decks of KeyForge
-public API, set `DOK_API_KEY` in your environment:
-
-```sh
-# macOS / Linux:
-export DOK_API_KEY="your-api-key"
 python cubeforge.py --refresh-cards --prepare-only
-
-# PowerShell:
-$env:DOK_API_KEY = "your-api-key"
-python cubeforge.py --refresh-cards --prepare-only
+python -m scripts.fetch_card_images --preset full
 ```
 
-Use `--card-data path/to/cards.json` to test an alternate metadata file without
-overwriting the checked-in database.
-
-## Draft AI
-
-Bots evaluate candidate card copies using:
-
-- AERC shortfall goals (`TARGET_STATS`) plus Efficiency & Recursion
-- Two-way trait/synergy matching (`house`, `outOfHouse`, `anyHouse`)
-- Per-copy enhancement symbols (`Enh.Amber`, `Enh.Capture`, `Enh.Draw`, `Enh.Damage`, `Enh.Discard`, `Enh.Power`) and cross-house `Enh.House` flexibility
-- Gigantic (2-slot) and Linked-package value & slot budgets
-- Smooth three-house commitment ramping from Pack 1 exploration to late-draft lock-in
-
-## Project Structure
-
-- `cubeforge.py` — Unified CLI launcher for generation, stats, simulation, and GUI play
-- `mechanics.py` — Shared houses, filler tokens, linked packages, slot math, and cross-platform asset resolution
-- `cube_generator.py` — Seeded cube builder (enhancements, House Enhancements, Gigantics, Linked cards, CubeStats CSV)
-- `draft_simulator.py` — Cube parser, bot AI, draft engine, and headless multi-draft simulator
-- `deckbuilding.py` — 36-card deck validator, Gigantic two-half & linked expansion, and auto-deckbuilder
-- `draft_ui.py` — Tkinter draft interface, hover card inspector, cached icon/badge overlays, and deckbuilder dialog
-- `stats/cube_stats.py` — Headless CubeStats charts and Markdown/JSON balance reports
-- `presets/` — Shipped cube lists (`full.txt`, `expanded.txt`, `enhancement-test.txt`)
-- `tests/test_cubeforge.py` — Headless unit and integration regression suite
-
-## Development
+## Command-Line Examples
 
 ```sh
-python -m py_compile mechanics.py cubeforge.py cube_generator.py draft_simulator.py draft_ui.py deckbuilding.py stats/cube_stats.py
+# Open the all-in-one desktop control center
+python cubeforge.py
+
+# Generate a reproducible classic cube without opening the draft UI
+python cubeforge.py --preset full --seed 42 --prepare-only
+
+# Generate the expanded cube, run 10 bot drafts, and write reports
+python cubeforge.py --preset expanded --players 4 --seed 42 --simulate 10 --prepare-only
+
+# Generate house/enhancement charts without simulation
+python cubeforge.py --preset full --stats --prepare-only
+
+# Build a custom cube definition
+python cubeforge.py --preset custom --card-list my-own-cube.txt --house-enhancements 0.05 --prepare-only
+
+# Generate stats directly from a previously built cube table or semicolon CSV
+python -m scripts.stats.cube_stats --cube output/cubes/expanded-10-house-enhanced.md
+```
+
+Generated cubes and reports go under `output/cubes/` and `output/reports/`. Desktop
+exports are separated into `output/decks/`, `output/drafts/`, and `output/bot-picks/`;
+runtime logs stay under `logs/`. These local outputs are Git-ignored.
+
+## Static Browser Mode (GitHub Pages)
+
+CubeForge also has a separate, browser-only mode for free static hosting. It supports
+bot-assisted drafting with the `full` and `expanded` presets, deckbuilding with more
+than three house pools visible for comparison, card-art hover previews, and explicit
+JSON downloads for draft results, bot picks, and a validated 36-card deck. It does not
+include the desktop control center, metadata refresh, cube generation, or stats tooling;
+the local Python/Tkinter app remains the fully featured version.
+
+The browser app is built from the canonical `data/cubes/*.txt` definitions and bundled
+`data/cards.json`. The build writes compact preset data and only the used local images to
+a static output directory:
+
+```sh
+python scripts/build_static_site.py --output output/site
+python -m http.server 8000 --directory output/site
+```
+
+Open `http://localhost:8000` to try it. On GitHub, set **Settings → Pages → Build and
+deployment → Source** to **GitHub Actions**. After this branch is merged to `main`, the
+Pages workflow builds and deploys the static app when its source files change. The
+browser app keeps picks in tab memory and only creates a file after a download button is
+clicked; it never automatically stores draft, deck, or bot-pick outputs. GitHub Pages
+still logs visitor IP addresses for security ([Pages privacy note](https://docs.github.com/en/github/working-with-github-pages/about-github-pages)), but this app does not transmit draft data. The current built site is about 211 MB. GitHub Pages is free for public repositories, has a 1 GB published-site ceiling and a soft 100 GB/month bandwidth limit, so keep image growth and traffic in mind ([Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)). The site build is a deterministic snapshot (seed 42); subsequent user drafts can use their own seed.
+
+## Project Layout
+
+```text
+assets/
+  cards/<House>/*.png          Card and token images
+  enhancements/*.png           Standard enhancement icon art
+  houses/*.png                 House symbols used in UI and README
+.env.example                   Optional local API-key template (copy to .env)
+data/
+  cards.json                   Bundled current card metadata
+  cubes/*.txt                  The three documented cube definitions
+scripts/
+  app.py                       CubeForge Studio home/control center
+  sample_cards.py              Rendered mechanic examples used by the UI gallery
+  cubeforge.py                 Shared workflows and CLI coordinator
+  cube_generator.py            Cube table, enhancements, and CSV generator
+  build_static_site.py         Prebuild the browser-only static app
+  fetch_card_images.py         Skip-existing image download utility
+  draft_simulator.py           Bot AI and headless draft simulation
+  draft_ui.py                  Draft window and 36-card deckbuilder
+  deckbuilding.py              Deck validation/export rules
+  mechanics.py                 Houses, tokens, linked cards, shared rules
+  stats/cube_stats.py          Charts and balance reports
+web/
+  index.html, app.js, styles.css Static browser drafting/deckbuilding UI
+logs/                          Local runtime logs; ignored
+output/
+  cubes/ reports/               Generated cube tables and balance reports; ignored
+  drafts/ decks/ bot-picks/     Desktop exports kept in separate subfolders
+tests/                          Headless regression and integration tests
+```
+
+## Roadmap & Expansion Coverage
+
+The integration roadmap keeps game rules, card metadata, images, presets, and reports in
+step as the cube grows:
+
+- **Additional houses and multi-set presets:** the shipped presets are the seven-house
+  `full` cube and separate ten-house `expanded` cube. Future curated presets can add
+  more houses once card coverage, house icons, filler-token mappings, and balance data
+  are verified. Ironyx Rebels and Elders remain event-only; Ouboros needs a confirmed
+  filler-token mapping before deckbuilding support.
+- **House Enhancements:** supported now, limited to one per card, rendered before
+  standard added pips, preserved in exports, and included in the five-icon ceiling.
+  Future tuning should keep assignment rates explicit and deterministic when seeded.
+- **Gigantics:** drafted as one card entry and charged two deck slots; the deck export
+  expands that pick into its Top and Bottom halves. The roadmap excludes split-half
+  drafting or support-card unlock requirements.
+- **Linked cards:** supported as a trigger plus its companion package. Companions are
+  added automatically during deckbuilding and count toward that house's 12-card limit.
+  Additional linked packages should be verified against metadata before being added.
+- **Balance reports:** CubeStats emits composition, house, enhancement, and simulation
+  reports. Future presets should be evaluated with those reports before being promoted
+  as recommended formats.
+- **Headless simulation:** the CLI can run seeded bot drafts without opening Tkinter and
+  feed legality results into balance reports. Future work can expand batch scenarios
+  and comparative preset summaries without changing the desktop workflow.
+
+## Development Checks
+
+```sh
+python -m py_compile cubeforge.py scripts/*.py scripts/stats/*.py
 python -m unittest discover -s tests -v
 ```
+
+GitHub Actions runs these tests and smoke-checks all three shipped cube definitions.
