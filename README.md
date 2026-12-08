@@ -57,12 +57,9 @@ art below is embedded from files in `assets/cards/`, as in the original project 
 | Optional custom cube | <img alt="Skyborn" src="assets/houses/skyborn.png" width="30"> Skyborn | Corsair | <img alt="Corsair" src="assets/cards/Skyborn/Corsair.png" width="78"> |
 | Optional custom cube | <img alt="Redemption" src="assets/houses/redemption.png" width="30"> Redemption | Sentinel | <img alt="Sentinel" src="assets/cards/Redemption/Sentinel.png" width="78"> |
 | Special-event only | <img alt="Ironyx Rebels" src="assets/houses/rebels.png" width="30"> Ironyx Rebels | Minutemartian | <img alt="Minutemartian" src="assets/cards/IronyxRebels/Minutemartian.png" width="78"> |
-| Special-event only | Elders (house logo not bundled) | Researcher | <img alt="Researcher" src="assets/cards/Mars/Researcher.png" width="78"> |
-
-**Ouboros** card metadata and its house icon are now present in the updated card base.
-Its filler token has not been selected yet, so Ouboros is deliberately not enabled as a
-deck-building house until that mapping is supplied. `Ironyx Rebels` and `Elders` remain
-special-event houses; neither is part of the base or expanded preset.
+| Special-event only | <img alt="Mars Elders" src="assets/houses/mars.png" width="30"> Mars Elders | Researcher | <img alt="Researcher" src="assets/cards/Mars/Researcher.png" width="78"> |
+| TBD | <img alt="Keyraken" src="assets/houses/Keyraken.png" width="30"> Keyraken | TBD | - |
+| TBD | <img alt="Ouboros" src="assets/houses/Ouboros.png" width="30"> Ouboros | TBD | - |
 
 ## Cube Definitions: One Source of Truth
 
