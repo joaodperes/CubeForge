@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections import Counter
 from pathlib import Path
 import subprocess
 import sys
@@ -12,6 +13,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
+from scripts.build_static_site import PRESETS as STATIC_SITE_PRESETS, build_site
 from scripts.cube_generator import generate_cube
 from scripts.deckbuilding import auto_build_best_deck, build_deck, count_house_slots, export_card
 from scripts.draft_simulator import (
@@ -88,6 +90,119 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertEqual(houses_for('expanded'), expanded_houses)
         for event_house in ('IronyxRebels', 'Elders', 'Ouboros'):
             self.assertNotIn(event_house, base_houses | expanded_houses)
+
+    def test_set_based_sample_cubes_follow_rarity_dedupe_reprints_and_package_links(self):
+        records = json.loads((ROOT / 'data' / 'cards.json').read_text(encoding='utf-8'))
+        selected_sets = {
+            'old-school': {'CALL_OF_THE_ARCHONS', 'AGE_OF_ASCENSION'},
+            'aember-skies': {'AEMBER_SKIES'},
+        }
+        copies_by_rarity = {'Common': 3, 'Uncommon': 2}
+
+        for preset, expansion_names in selected_sets.items():
+            rarity_by_title = {}
+            for record in records:
+                title = record.get('cardTitle')
+                if not title:
+                    continue
+                for printing in record.get('expansions') or []:
+                    if printing.get('expansion') not in expansion_names:
+                        continue
+                    rarity = printing.get('rarity')
+                    if title in rarity_by_title:
+                        self.assertEqual(rarity_by_title[title], rarity, f'Rarity mismatch for {title}')
+                    else:
+                        rarity_by_title[title] = rarity
+            linked_companions = {
+                companion
+                for trigger, companions in DEFAULT_LINKED_CARDS.items()
+                if trigger in rarity_by_title
+                for companion in companions
+                if companion in rarity_by_title
+            }
+            expected = Counter({
+                title: copies_by_rarity.get(rarity, 1)
+                for title, rarity in rarity_by_title.items()
+                if title not in linked_companions
+            })
+            for title in expected:
+                if title.startswith('Shard of '):
+                    expected[title] = 3
+            actual = Counter(
+                line.strip()
+                for line in CUBE_LISTS[preset].read_text(encoding='utf-8').splitlines()
+                if line.strip() and not line.lstrip().startswith('#')
+            )
+            with self.subTest(preset=preset):
+                self.assertEqual(actual, expected)
+                self.assertEqual(sum(actual.values()), {'old-school': 1141, 'aember-skies': 577}[preset])
+                self.assertTrue(all(actual[title] == 3 for title in actual if title.startswith('Shard of ')))
+
+    def test_global_ship_packages_and_documented_gigantic_support(self):
+        expected_packages = {
+            'Eruption': ['Armored Spikes', 'Bigger Guns for Everyone'],
+            'Helichopper': ['Banshee Suit', 'Ethereal Adaptor'],
+            'Saucer 149': ['Gamma Blaster', 'Stealth Modifications'],
+            'Talon of Invidius': ['Pendra’s Box', 'Tomb of Agony'],
+            'Nautilus': ['Holo-Camo', 'Reallocation Accessory', 'Void Shields'],
+            'Nantucket': ['Efficient Æmber Burner', 'Lateral Thrusters', 'Torpefying Harpoon'],
+            'Æmberwind': ['Requisition Writ', 'Suggestion Box'],
+        }
+        for trigger, companions in expected_packages.items():
+            self.assertEqual(DEFAULT_LINKED_CARDS[trigger], companions)
+        for gigantic in ('Deusillus', 'Niffle Kong', 'Ultra Gravitron'):
+            self.assertEqual(DEFAULT_LINKED_CARDS[gigantic], ['It’s Coming...'])
+
+        records = json.loads((ROOT / 'data' / 'cards.json').read_text(encoding='utf-8'))
+        by_title = {record.get('cardTitle'): record for record in records if record.get('cardTitle')}
+        self.assertEqual(by_title['Æmberwind']['cardTitle'], 'Æmberwind')
+        self.assertEqual(by_title['Efficient Æmber Burner']['cardTitle'], 'Efficient Æmber Burner')
+        self.assertEqual(by_title['Pendra’s Box']['cardTitle'], 'Pendra’s Box')
+        self.assertEqual(by_title['It’s Coming...']['cardTitle'], 'It’s Coming...')
+        self.assertEqual(len(by_title['Tomes Gigantica']['houses']), 13)
+        self.assertFalse(by_title['Tomes Gigantica']['big'])
+        self.assertTrue(by_title['The Golden Queen']['big'])
+        self.assertNotIn('Tomes Gigantica', DEFAULT_LINKED_CARDS)
+
+    def test_flexible_house_copies_are_assigned_once_reproducibly_and_balanced(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            recipe = base / 'cube.txt'
+            metadata = base / 'cards.json'
+            recipe.write_text(
+                'Brobnar Base\n'
+                + 'Dis Base\n' * 3
+                + 'Flexible Card\n' * 4,
+                encoding='utf-8',
+            )
+            metadata.write_text(json.dumps([
+                {'cardTitle': 'Brobnar Base', 'houses': ['Brobnar'], 'token': False},
+                {'cardTitle': 'Dis Base', 'houses': ['Dis'], 'token': False},
+                {'cardTitle': 'Flexible Card', 'houses': ['Brobnar', 'Dis'], 'token': False},
+            ]), encoding='utf-8')
+
+            def generate(suffix):
+                return generate_cube(
+                    cards_txt=recipe,
+                    cards_json=metadata,
+                    output_md=base / f'{suffix}.md',
+                    log_file=base / f'{suffix}.log',
+                    stats_csv=None,
+                    seed=4242,
+                    skip_images=True,
+                )['pool']
+
+            first = generate('first')
+            second = generate('second')
+            flexible_first = [row for row in first if row['title'] == 'Flexible Card']
+            flexible_second = [row for row in second if row['title'] == 'Flexible Card']
+            self.assertEqual(
+                [(row['copy_id'], row['house']) for row in flexible_first],
+                [(row['copy_id'], row['house']) for row in flexible_second],
+            )
+            self.assertEqual(len({row['copy_id'] for row in flexible_first}), 4)
+            self.assertTrue(all(row['house'] in {'Brobnar', 'Dis'} for row in flexible_first))
+            self.assertEqual(Counter(row['house'] for row in first), {'Brobnar': 4, 'Dis': 4})
 
     def test_enhancements_make_identical_card_copies_distinct(self):
         plain = {'House': 'Dis', 'CardTitle': 'Vapor Imp', 'CopyId': '1'}
@@ -495,6 +610,122 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertIn('activeHouses.length > 3', app_js)
         self.assertIn('showPreview(card, event)', app_js)
 
+    def test_browser_site_bundles_sample_presets_and_enhancement_icons(self):
+        self.assertEqual(STATIC_SITE_PRESETS, ('full', 'expanded', 'old-school', 'aember-skies'))
+        output_root = ROOT / 'output'
+        output_root.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix='cubeforge-site-test-', dir=output_root) as temp_dir:
+            site = build_site(Path(temp_dir) / 'site')
+            for preset in STATIC_SITE_PRESETS:
+                bundle = json.loads((site / 'data' / f'{preset}.json').read_text(encoding='utf-8'))
+                self.assertEqual(bundle['preset'], preset)
+                self.assertTrue(bundle['cards'])
+            index_html = (site / 'index.html').read_text(encoding='utf-8')
+            self.assertIn('data-tab="info-view"', index_html)
+            self.assertIn('id="info-view"', index_html)
+            for guide_topic in (
+                'Six rounds, sixty picks', 'House filler tokens',
+                'One copy, one house', 'Draft the trigger; its companions come with it',
+                'Three copies of each; no Shard links', 'Old School', 'Æmber Skies',
+                'House tokens fill each selected house to twelve',
+            ):
+                self.assertIn(guide_topic, index_html)
+            expanded = json.loads((site / 'data' / 'expanded.json').read_text(encoding='utf-8'))
+            expanded_titles = {card['title'] for card in expanded['cards']}
+            self.assertNotIn('It’s Coming...', expanded_titles)
+            self.assertEqual(sum(not card['isToken'] for card in expanded['cards']), 599)
+            self.assertEqual(sum(card['isToken'] for card in expanded['cards']), 10)
+            expanded_house_counts = Counter(
+                card['house'] for card in expanded['cards'] if not card['isToken']
+            )
+            self.assertEqual(set(expanded_house_counts), {
+                'Brobnar', 'Dis', 'Logos', 'Mars', 'Sanctum', 'Shadows', 'Untamed',
+                'Saurian', 'StarAlliance', 'Unfathomable',
+            })
+            self.assertEqual(sorted(expanded_house_counts.values()), [59] + [60] * 9)
+            for gigantic in ('Deusillus', 'Niffle Kong', 'Ultra Gravitron'):
+                giant_copy = next(card for card in expanded['cards'] if card['title'] == gigantic)
+                self.assertEqual(giant_copy['linkedCards'], ['It’s Coming...'])
+            self.assertTrue(any(
+                card.get('houseEnhancement')
+                or any(int(count) > 0 for count in (card.get('enhancements') or {}).values())
+                for card in expanded['cards']
+            ))
+            tomes = next(card for card in expanded['cards'] if card['title'] == 'Tomes Gigantica')
+            self.assertTrue(tomes['house'])
+            self.assertIsNotNone(resolve_house_icon_path(site / 'assets' / 'houses', tomes['house']))
+            old_school = json.loads((site / 'data' / 'old-school.json').read_text(encoding='utf-8'))['cards']
+            old_titles = {card['title'] for card in old_school}
+            old_counts = Counter(card['title'] for card in old_school if not card['isToken'])
+            self.assertTrue(all(
+                old_counts[title] == 3 for title in old_titles if title.startswith('Shard of ')
+            ))
+            self.assertEqual(sum(not card['isToken'] for card in old_school), 1141)
+            self.assertEqual(sum(card['isToken'] for card in old_school), 0)
+            self.assertEqual({card['house'] for card in old_school if not card['isToken']}, {
+                'Brobnar', 'Dis', 'Logos', 'Mars', 'Sanctum', 'Shadows', 'Untamed',
+            })
+            horsemen = next(card for card in old_school if card['title'] == 'Horseman of Pestilence')
+            self.assertEqual(horsemen['linkedCards'], [
+                'Horseman of Famine', 'Horseman of War', 'Horseman of Death',
+            ])
+            self.assertTrue(old_titles.isdisjoint({
+                'Horseman of Famine', 'Horseman of War', 'Horseman of Death',
+                'Help from Future Self', 'Ortannus Binding',
+            }))
+            self.assertTrue({'Master of 1', 'Master of 2', 'Master of 3'}.issubset(old_titles))
+            self.assertEqual(DEFAULT_LINKED_CARDS.get('Master of 1'), None)
+            for title in ('Master of 1', 'Master of 2', 'Master of 3'):
+                master = next(card for card in old_school if card['title'] == title)
+                self.assertEqual(master['linkedCards'], [], title)
+            aember_skies = json.loads((site / 'data' / 'aember-skies.json').read_text(encoding='utf-8'))['cards']
+            aember_titles = {card['title'] for card in aember_skies}
+            aember_counts = Counter(card['title'] for card in aember_skies if not card['isToken'])
+            linked_triggers = {card['title']: card['linkedCards'] for card in aember_skies if card['linkedCards']}
+            self.assertEqual(linked_triggers['Timetraveller'], ['Help from Future Self'])
+            self.assertEqual(linked_triggers['Shadys'], ['Purse-a-phone'])
+            self.assertTrue(aember_titles.isdisjoint({'Help from Future Self', 'Purse-a-phone'}))
+            ship_packages = {
+                'Eruption': ['Armored Spikes', 'Bigger Guns for Everyone'],
+                'Helichopper': ['Banshee Suit', 'Ethereal Adaptor'],
+                'Saucer 149': ['Gamma Blaster', 'Stealth Modifications'],
+                'Talon of Invidius': ['Pendra’s Box', 'Tomb of Agony'],
+                'Nautilus': ['Holo-Camo', 'Reallocation Accessory', 'Void Shields'],
+                'Nantucket': ['Efficient Æmber Burner', 'Lateral Thrusters', 'Torpefying Harpoon'],
+                'Æmberwind': ['Requisition Writ', 'Suggestion Box'],
+            }
+            for trigger, companions in ship_packages.items():
+                self.assertEqual(linked_triggers[trigger], companions)
+                self.assertTrue(set(companions).isdisjoint(aember_titles))
+            self.assertEqual(sum(not card['isToken'] for card in aember_skies), 577)
+            self.assertEqual(sum(card['isToken'] for card in aember_skies), 0)
+            self.assertEqual({card['house'] for card in aember_skies if not card['isToken']}, {
+                'Brobnar', 'Dis', 'Ekwidon', 'Geistoid', 'Logos', 'Mars', 'Skyborn',
+            })
+            self.assertEqual(sorted(
+                aember_counts[title] for title in aember_counts if title.startswith('Shard of ')
+            ), [3] * 7)
+            for icon in ('amber.png', 'capture.png', 'draw.png', 'damage.png', 'discard.png', 'power.png'):
+                self.assertTrue((site / 'assets' / 'enhancements' / icon).is_file())
+            app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
+            self.assertIn('./assets/enhancements/', app_js)
+            self.assertIn('card-enhancement-stack', app_js)
+            self.assertIn('card-house-badge', app_js)
+            self.assertIn("houseIcon.src = houseIconPath(card.house);", app_js)
+            self.assertIn('./assets/houses/', app_js)
+            for token_mapping in (
+                "Ekwidon: 'Trader'", "Geistoid: 'Minion'", "Skyborn: 'Corsair'",
+                "IronyxRebels: 'Minutemartian'",
+            ):
+                self.assertIn(token_mapping, app_js)
+            self.assertIn("IronyxRebels: 'rebels.png'", app_js)
+            self.assertIn('function displayText(value)', app_js)
+            self.assertNotIn('Standard copy', app_js)
+            self.assertIn('preview-linked-list', (ROOT / 'web' / 'index.html').read_text(encoding='utf-8'))
+            styles = (ROOT / 'web' / 'styles.css').read_text(encoding='utf-8')
+            self.assertIn('.card-house-badge {', styles)
+            self.assertIn('grid-template-columns: repeat(5, minmax(0, 1fr))', styles)
+
     def test_draft_window_size_adapts_to_screen(self):
         self.assertEqual(calculate_window_size(1920, 1080), (1400, 820))
         self.assertEqual(calculate_window_size(1024, 768), (984, 688))
@@ -551,7 +782,7 @@ class DraftAndMechanicsTests(unittest.TestCase):
             self.assertGreater(diag['house_enh_assigned'], 0)
 
             pool, _ = build_card_pool(load_cube_md(cube_md))
-            self.assertEqual(len(pool), 600)
+            self.assertEqual(len(pool), 599)
             stats_data, house_map = load_card_stats_from_json(ROOT / 'data' / 'cards.json')
 
             # Verify run_draft does NOT mutate caller's pool

@@ -213,7 +213,7 @@ def prepare_cube(
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description='Prepare, analyze, simulate, and play CubeForge.')
-    p.add_argument('--preset', choices=['full', 'expanded', 'enhancement-test', 'custom'], default='full')
+    p.add_argument('--preset', choices=[*PRESETS, 'custom'], default='full')
     p.add_argument('--card-list', type=Path, help='One title per line; only for --preset custom')
     p.add_argument('--card-data', type=Path, default=CARD_DATA_PATH, help='Optional alternate card metadata JSON')
     p.add_argument('--linked-cards', type=Path, help='Optional JSON mapping linked trigger cards to companions')

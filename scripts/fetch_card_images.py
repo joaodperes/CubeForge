@@ -16,7 +16,7 @@ from PIL import Image
 import requests
 
 from .mechanics import normalized_title, resolve_card_image_path, sanitize_filename
-from .paths import CARD_DATA_PATH, CARD_IMAGES_DIR, CUBE_DEFINITIONS_DIR
+from .paths import CARD_DATA_PATH, CARD_IMAGES_DIR, CUBE_LISTS
 
 
 def _read_list_titles(path: str | Path) -> list[str]:
@@ -163,17 +163,12 @@ def main(argv=None) -> int:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument('--all', action='store_true', help='Check every unique house/card title in cards.json')
     group.add_argument('--list', type=Path, help='Check titles from one cube definition text file')
-    group.add_argument('--preset', choices=['full', 'expanded', 'enhancement-test'])
+    group.add_argument('--preset', choices=list(CUBE_LISTS))
     args = parser.parse_args(argv)
 
     title_list = _read_list_titles(args.list) if args.list else None
     if args.preset:
-        preset_paths = {
-            'full': CUBE_DEFINITIONS_DIR / 'classic-7-house.txt',
-            'expanded': CUBE_DEFINITIONS_DIR / 'expanded-10-house.txt',
-            'enhancement-test': CUBE_DEFINITIONS_DIR / 'enhancement-test.txt',
-        }
-        title_list = _read_list_titles(preset_paths[args.preset])
+        title_list = _read_list_titles(CUBE_LISTS[args.preset])
 
     report = fetch_card_images(args.cards_json, args.output_dir, titles=title_list)
     print(

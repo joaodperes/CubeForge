@@ -22,7 +22,7 @@ from scripts.cube_generator import ENH_KEYS, generate_cube
 from scripts.paths import CARD_DATA_PATH, CARD_IMAGES_DIR, CUBE_LISTS, HOUSE_ICONS_DIR, ENHANCEMENT_ICONS_DIR
 
 
-PRESETS = ('full', 'expanded')
+PRESETS = ('full', 'expanded', 'old-school', 'aember-skies')
 
 
 def _safe_image_url(value: str) -> str:

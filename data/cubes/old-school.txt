@@ -1,0 +1,1151 @@
+# Old School — Call of the Archons (CotA) + Age of Ascension (AoA)
+# Per unique standalone title: 3 copies of each Common, 2 of each Uncommon, 1 of every other rarity.
+# Each of the seven included Shards is boosted to 3 copies; Shards are not linked to each other.
+# Reprints shared by CotA and AoA count once; linked companions are omitted as standalone picks.
+# 1141 standalone draftable copies (linked companions are added by triggers).
+# Linked companions omitted: Help from Future Self; Horseman of Death; Horseman of Famine; Horseman of War; Ortannus Binding
+# --- Call of the Archons (CotA) ---
+Anger
+Anger
+Anger
+Barehanded
+Blood Money
+Blood Money
+Brothers in Battle
+Burn the Stockpile
+Burn the Stockpile
+Champions Challenge
+Cowards End
+Cowards End
+Cowards End
+Follow the Leader
+Follow the Leader
+Lava Ball
+Loot the Bodies
+Loot the Bodies
+Loot the Bodies
+Take that, Smartypants
+Punch
+Punch
+Punch
+Relentless Assault
+Relentless Assault
+Smith
+Smith
+Sound the Horns
+Sound the Horns
+Tremor
+Tremor
+Tremor
+Unguarded Camp
+Unguarded Camp
+Warsong
+Warsong
+Warsong
+Autocannon
+Banner of Battle
+Cannon
+Cannon
+Gauntlet of Command
+Gauntlet of Command
+Gauntlet of Command
+Iron Obelisk
+Mighty Javelin
+Mighty Javelin
+Pile of Skulls
+Screechbomb
+Screechbomb
+The Warchest
+The Warchest
+Bilgum Avalanche
+Valdr
+Valdr
+Valdr
+Bumpsy
+Bumpsy
+Bumpsy
+Earthshaker
+Earthshaker
+Firespitter
+Firespitter
+Firespitter
+Ganger Chieftain
+Ganger Chieftain
+Ganger Chieftain
+Grenade Snib
+Grenade Snib
+Headhunter
+Headhunter
+Headhunter
+Hebe the Huge
+Hebe the Huge
+Kelifi Dragon
+King of the Crag
+Krump
+Krump
+Krump
+Lomir Flamefist
+Lomir Flamefist
+Looter Goblin
+Mugwump
+Pingle Who Annoys
+Rock-Hurling Giant
+Rogue Ogre
+Smaaash
+Smaaash
+Smaaash
+Tireless Crocag
+Troll
+Troll
+Troll
+Wardrummer
+Wardrummer
+Wardrummer
+Blood of Titans
+Blood of Titans
+Phoenix Heart
+Yo Mama Mastery
+A Fair Game
+Arise!
+Arise!
+Arise!
+Control the Weak
+Control the Weak
+Control the Weak
+Creeping Oblivion
+Dance of Doom
+Fear
+Fear
+Fear
+Gateway to Dis
+Gateway to Dis
+Gateway to Dis
+Gongoozle
+Gongoozle
+Guilty Hearts
+Hand of Dis
+Hand of Dis
+Hand of Dis
+Hecatomb
+Tendrils of Pain
+Tendrils of Pain
+Hysteria
+Hysteria
+Key Hammer
+Key Hammer
+Mind Barb
+Mind Barb
+Mind Barb
+Pandemonium
+Pandemonium
+Poltergeist
+Poltergeist
+Red-Hot Armor
+Three Fates
+Three Fates
+Annihilation Ritual
+Dominator Bauble
+Dominator Bauble
+Dominator Bauble
+Key to Dis
+Lash of Broken Dreams
+Lash of Broken Dreams
+Lash of Broken Dreams
+Library of the Damned
+Library of the Damned
+Lifeward
+Lifeward
+Sacrificial Altar
+Screaming Cave
+Soul Snatcher
+Charette
+Charette
+Charette
+Drumble
+Drumble
+Dust Imp
+Dust Imp
+Dust Imp
+Eater of the Dead
+Ember Imp
+Ember Imp
+Ember Imp
+Gabos Longarms
+Overlord Greking
+Guardian Demon
+Guardian Demon
+Master of 1
+Master of 2
+Master of 3
+Pit Demon
+Pit Demon
+Pit Demon
+Pitlord
+Restringuntus
+Shaffles
+Shaffles
+Shooler
+Shooler
+Shooler
+Snudge
+Snudge
+Stealer of Souls
+Stealer of Souls
+Succubus
+Succubus
+Succubus
+Tentacus
+Tentacus
+The Terror
+The Terror
+The Terror
+Tocsin
+Tocsin
+Tocsin
+Tolas
+Truebaru
+Collar of Subordination
+Flame-Wreathed
+Flame-Wreathed
+Bouncing Deathquark
+Bouncing Deathquark
+Dimension Door
+Dimension Door
+Effervescent Principle
+Effervescent Principle
+Effervescent Principle
+Foggify
+Foggify
+Foggify
+Interdimensional Graft
+Interdimensional Graft
+Knowledge is Power
+Labwork
+Labwork
+Labwork
+Library Access
+Library Access
+Library Access
+Neuro Syphon
+Neuro Syphon
+Phase Shift
+Phase Shift
+Phase Shift
+Positron Bolt
+Positron Bolt
+Random Access Archives
+Remote Access
+Remote Access
+Reverse Time
+Scrambler Storm
+Scrambler Storm
+Sloppy Labwork
+Sloppy Labwork
+Twin Bolt Emission
+Twin Bolt Emission
+Twin Bolt Emission
+Wild Wormhole
+Wild Wormhole
+Wild Wormhole
+Anomaly Exploiter
+Anomaly Exploiter
+Chaos Portal
+Crazy Killing Machine
+Library of Babble
+Library of Babble
+Library of Babble
+Mobius Scroll
+Pocket Universe
+Spangler Box
+Spectral Tunneler
+Spectral Tunneler
+Strange Gizmo
+The Howling Pit
+Batdrone
+Batdrone
+Batdrone
+Brain Eater
+Brain Eater
+Dextre
+Dextre
+Dextre
+Doc Bookton
+Doc Bookton
+Doc Bookton
+Dr. Escotera
+Dr. Escotera
+Dr. Escotera
+Dysania
+Ganymede Archivist
+Ganymede Archivist
+Ganymede Archivist
+Harland Mindlock
+Quixo the Adventurer
+Quixo the Adventurer
+Quixo the Adventurer
+Mother
+Mother
+Mother
+Neutron Shark
+Novu Archaeologist
+Novu Archaeologist
+Ozmo, Martianologist
+Psychic Bug
+Replicator
+Research Smoko
+Research Smoko
+Skippy Timehog
+Timetraveller
+Titan Mechanic
+Titan Mechanic
+Titan Mechanic
+Vespilon Theorist
+Veylan Analyst
+Veylan Analyst
+Experimental Therapy
+Experimental Therapy
+Rocket Boots
+Rocket Boots
+Transposition Sandals
+Ammonia Clouds
+Ammonia Clouds
+Ammonia Clouds
+Battle Fleet
+Battle Fleet
+Deep Probe
+Deep Probe
+EMP Blast
+EMP Blast
+Hypnotic Command
+Irradiated mber
+Key Abduction
+Key Abduction
+Martian Hounds
+Martians Make Bad Allies
+Mass Abduction
+Mating Season
+Mothership Support
+Mothership Support
+Orbital Bombardment
+Orbital Bombardment
+Phosphorus Stars
+Phosphorus Stars
+Phosphorus Stars
+Psychic Network
+Psychic Network
+Sample Collection
+Sample Collection
+Shatter Storm
+Soft Landing
+Soft Landing
+Soft Landing
+Squawker
+Squawker
+Squawker
+Total Recall
+Combat Pheromones
+Combat Pheromones
+Commpod
+Crystal Hive
+Crystal Hive
+Custom Virus
+Feeding Pit
+Invasion Portal
+Incubation Chamber
+Mothergun
+Mothergun
+Mothergun
+Sniffer
+Swap Widget
+Blypyp
+Blypyp
+Chuff Ape
+Ether Spider
+Ether Spider
+Grabber Jammer
+Grabber Jammer
+Grabber Jammer
+Grommid
+John Smyth
+John Smyth
+John Smyth
+Mindwarper
+Mindwarper
+Mindwarper
+Phylyx the Disintegrator
+Qyxxlyx Plague Master
+Tunk
+Tunk
+Tunk
+Ulyq Megamouth
+Ulyq Megamouth
+Ulyq Megamouth
+Uxlyx the Zookeeper
+Uxlyx the Zookeeper
+Vezyma Thinkdrone
+Vezyma Thinkdrone
+Vezyma Thinkdrone
+Yxili Marauder
+Yxili Marauder
+Yxili Marauder
+Yxilo Bolter
+Yxilo Bolter
+Yxilo Bolter
+Yxilx Dominator
+Yxilx Dominator
+Yxilx Dominator
+Zorg
+Zorg
+Zyzzix the Many
+Zyzzix the Many
+Zyzzix the Many
+Biomatrix Backup
+Biomatrix Backup
+Biomatrix Backup
+Brain Stem Antenna
+Jammer Pack
+Jammer Pack
+Red Planet Ray Gun
+Red Planet Ray Gun
+Begone!
+Blinding Light
+Blinding Light
+Blinding Light
+Charge!
+Cleansing Wave
+Cleansing Wave
+Cleansing Wave
+Clear Mind
+Doorstep to Heaven
+Doorstep to Heaven
+Glorious Few
+Glorious Few
+Honorable Claim
+Inspiration
+Inspiration
+Inspiration
+Mighty Lance
+Oath of Poverty
+One Stood Against Many
+Radiant Truth
+Radiant Truth
+Shield of Justice
+Shield of Justice
+Shield of Justice
+Take Hostages
+Take Hostages
+Take Hostages
+Terms of Redress
+Terms of Redress
+Terms of Redress
+The Harder They Come
+The Harder They Come
+The Spirits Way
+The Spirits Way
+Virtuous Works
+Virtuous Works
+Epic Quest
+Gorm of Omm
+Gorm of Omm
+Hallowed Blaster
+Hallowed Blaster
+Hallowed Blaster
+Potion of Invulnerability
+Potion of Invulnerability
+Round Table
+Sigil of Brotherhood
+Sigil of Brotherhood
+Whispering Reliquary
+Whispering Reliquary
+Bulwark
+Bulwark
+Bulwark
+Champion Anaphiel
+Champion Anaphiel
+Champion Anaphiel
+Champion Tabris
+Champion Tabris
+Commander Remiel
+Commander Remiel
+Commander Remiel
+Duma the Martyr
+Francus
+Francus
+Grey Monk
+Grey Monk
+Hayyel the Merchant
+Horseman of Pestilence
+Jehu the Bureaucrat
+Lady Maxena
+Lady Maxena
+Lord Golgotha
+Numquid the Fair
+Protectrix
+Protectrix
+Protectrix
+Raiding Knight
+Raiding Knight
+Raiding Knight
+Sanctum Guardian
+Sequis
+Sequis
+Sequis
+Sergeant Zakiel
+Sergeant Zakiel
+Sergeant Zakiel
+Staunch Knight
+Staunch Knight
+Staunch Knight
+Gatekeeper
+Gatekeeper
+The Vaultkeeper
+Veemos Lightbringer
+Armageddon Cloak
+Mantle of the Zealot
+Protect the Weak
+Protect the Weak
+Protect the Weak
+Shoulder Armor
+Shoulder Armor
+Bait and Switch
+Bait and Switch
+Bait and Switch
+Booby Trap
+Booby Trap
+Finishing Blow
+Ghostly Hand
+Ghostly Hand
+Ghostly Hand
+Hidden Stash
+Hidden Stash
+Imperial Traitor
+Key of Darkness
+Lights Out
+Lights Out
+Miasma
+Miasma
+Miasma
+Nerve Blast
+Nerve Blast
+Nerve Blast
+One Last Job
+Oubliette
+Oubliette
+Pawn Sacrifice
+Pawn Sacrifice
+Pawn Sacrifice
+Poison Wave
+Poison Wave
+Poison Wave
+Relentless Whispers
+Relentless Whispers
+Relentless Whispers
+Routine Job
+Too Much to Protect
+Too Much to Protect
+Treasure Map
+Customs Office
+Evasion Sigil
+Longfused Mines
+Masterplan
+Safe Place
+Seeker Needle
+Seeker Needle
+Seeker Needle
+Skeleton Key
+Skeleton Key
+Special Delivery
+Special Delivery
+Speed Sigil
+Speed Sigil
+Subtle Maul
+Subtle Maul
+The Sting
+Bad Penny
+Bad Penny
+Bad Penny
+Bulleteye
+Carlo Phantom
+Carlo Phantom
+Deipno Spymaster
+Faygin
+Macis Asp
+Macis Asp
+Mack the Knife
+Magda the Rat
+Magda the Rat
+Mooncurser
+Mooncurser
+Nexus
+Nexus
+Nexus
+Noddy the Thief
+Noddy the Thief
+Noddy the Thief
+Old Bruno
+Old Bruno
+Dodger
+Dodger
+Dodger
+Selwyn the Fence
+Shadow Self
+Shadow Self
+Shadow Self
+Silvertooth
+Silvertooth
+Silvertooth
+Smiling Ruth
+Sneklifter
+Umbra
+Umbra
+Umbra
+Urchin
+Urchin
+Urchin
+Duskrunner
+Duskrunner
+Ring of Invisibility
+Silent Dagger
+Silent Dagger
+Cooperative Hunting
+Cooperative Hunting
+Cooperative Hunting
+Curiosity
+Fertility Chant
+Fogbank
+Fogbank
+Full Moon
+Full Moon
+Full Moon
+Grasping Vines
+Grasping Vines
+Key Charge
+Key Charge
+Key Charge
+Lifeweb
+Lifeweb
+Lost in the Woods
+Lost in the Woods
+Lost in the Woods
+Mimicry
+Mimicry
+Natures Call
+Natures Call
+Nocturnal Maneuver
+Nocturnal Maneuver
+Nocturnal Maneuver
+Perilous Wild
+Regrowth
+Regrowth
+Regrowth
+Save the Pack
+Save the Pack
+Save the Pack
+Scout
+Stampede
+The Common Cold
+Troop Call
+Troop Call
+Vigor
+Vigor
+Vigor
+Word of Returning
+Bear Flute
+Nepenthe Seed
+Nepenthe Seed
+Ritual of Balance
+Ritual of Balance
+Ritual of the Hunt
+World Tree
+Ancient Bear
+Ancient Bear
+Ancient Bear
+Bigtwig
+Bigtwig
+Witch of the Wilds
+Briar Grubbling
+Chota Hazri
+Chota Hazri
+Dew Faerie
+Dew Faerie
+Dew Faerie
+Dust Pixie
+Dust Pixie
+Dust Pixie
+Flaxia
+Flaxia
+Fuzzy Gruen
+Giant Sloth
+Halacor
+Halacor
+Inka the Spider
+Kindrith Longshot
+Snufflegator
+Snufflegator
+Snufflegator
+Lupo the Scarred
+Mighty Tiger
+Murmook
+Murmook
+Murmook
+Mushroom Man
+Mushroom Man
+Niffle Ape
+Niffle Ape
+Niffle Ape
+Niffle Queen
+Niffle Queen
+Piranha Monkeys
+Teliga
+Hunting Witch
+Hunting Witch
+Hunting Witch
+Witch of the Eye
+Witch of the Eye
+Witch of the Eye
+Way of the Bear
+Way of the Bear
+Way of the Wolf
+Way of the Wolf
+# 366 standalone titles -> 702 card copies
+# --- Age of Ascension (AoA unique titles) ---
+1-2 Punch
+1-2 Punch
+1-2 Punch
+Bingle Bangbang
+Bingle Bangbang
+Bingle Bangbang
+Brammo
+Brammo
+Brammo
+Cowfyne
+Cowfyne
+Cowfyne
+Drummernaut
+Drummernaut
+Drummernaut
+First Blood
+First Blood
+First Blood
+Foozle
+Foozle
+Foozle
+Groggins
+Groggins
+Groggins
+Groke
+Groke
+Groke
+Into the Fray
+Into the Fray
+Into the Fray
+Lollop the Titanic
+Lollop the Titanic
+Lollop the Titanic
+Pound
+Pound
+Pound
+Culf the Quiet
+Culf the Quiet
+Flamethrower
+Flamethrower
+Flamewake Shaman
+Flamewake Shaman
+Gargantes Scrapper
+Gargantes Scrapper
+Grump Buggy
+Grump Buggy
+Little Rapscal
+Little Rapscal
+Ogopogo
+Ogopogo
+The Flex
+The Flex
+Bellowing Patrizate
+Cybergiant Rig
+Forgemaster Og
+Grumpus Tamer
+Might Makes Right
+Shard of Strength
+Shard of Strength
+Shard of Strength
+Signal Fire
+War Grumpus
+mber Imp
+mber Imp
+mber Imp
+Banish
+Banish
+Banish
+Binding Irons
+Binding Irons
+Binding Irons
+Cull the Weak
+Cull the Weak
+Cull the Weak
+Exhume
+Exhume
+Exhume
+Gub
+Gub
+Gub
+Misery Exploit
+Misery Exploit
+Misery Exploit
+Not Finished with You
+Not Finished with You
+Not Finished with You
+Streke
+Streke
+Streke
+Tezmal
+Tezmal
+Tezmal
+Unlocked Gateway
+Unlocked Gateway
+Unlocked Gateway
+Yurk
+Yurk
+Yurk
+Angwish
+Angwish
+Bloodshard Imp
+Bloodshard Imp
+Bronze Key Imp
+Gold Key Imp
+Old Yurk
+Old Yurk
+Pain Reaction
+Pain Reaction
+Silver Key Imp
+Skullion
+Skullion
+Soulkeeper
+Soulkeeper
+Spyyyder
+Spyyyder
+Ancient Yurk
+Neffru
+Onyx Knight
+Orb of Invidius
+Ortannu the Chained
+Shadow of Dis
+Shard of Pain
+Shard of Pain
+Shard of Pain
+Wretched Doll
+Archimedes
+Archimedes
+Archimedes
+Binate Rupture
+Binate Rupture
+Binate Rupture
+Cutthroat Research
+Cutthroat Research
+Cutthroat Research
+Eyegor
+Eyegor
+Eyegor
+Helper Bot
+Helper Bot
+Helper Bot
+Hexpion
+Hexpion
+Hexpion
+Pip Pip
+Pip Pip
+Pip Pip
+Poke
+Poke
+Poke
+Professor Sutterkin
+Professor Sutterkin
+Professor Sutterkin
+Standardized Testing
+Standardized Testing
+Standardized Testing
+Titan Librarian
+Titan Librarian
+Titan Librarian
+Z.Y.X. Researcher
+Z.Y.X. Researcher
+Z.Y.X. Researcher
+Backup Copy
+Backup Copy
+Director of Z.Y.X.
+Director of Z.Y.X.
+Eureka!
+Eureka!
+Fila the Researcher
+Fila the Researcher
+Jargogle
+Jargogle
+Memory Chip
+Memory Chip
+Quantum Fingertrap
+Quantum Fingertrap
+Seismo-entangler
+Seismo-entangler
+[REDACTED]
+Entropic Swirl
+Fetchdrones
+Master the Theory
+Project Z.Y.X.
+Scientifical Hack
+Shard of Knowledge
+Shard of Knowledge
+Shard of Knowledge
+The Curator
+Agent Hoo-man
+Agent Hoo-man
+Agent Hoo-man
+Carpet Phloxem
+Carpet Phloxem
+Carpet Phloxem
+Collector Worm
+Collector Worm
+Collector Worm
+Glyxl Proliferator
+Glyxl Proliferator
+Glyxl Proliferator
+Ixxyxli Fixfinger
+Ixxyxli Fixfinger
+Ixxyxli Fixfinger
+Mars First
+Mars First
+Mars First
+Mars Needs mber
+Mars Needs mber
+Mars Needs mber
+Mindworm
+Mindworm
+Mindworm
+Skybooster Squadron
+Skybooster Squadron
+Skybooster Squadron
+Tyxl Beambuckler
+Tyxl Beambuckler
+Tyxl Beambuckler
+Xanthyx Harvester
+Xanthyx Harvester
+Xanthyx Harvester
+Zysysyx Shockworm
+Zysysyx Shockworm
+Zysysyx Shockworm
+mber Conduction Unit
+mber Conduction Unit
+Containment Field
+Containment Field
+Destroy Them All!
+Destroy Them All!
+Exterminate! Exterminate!
+Exterminate! Exterminate!
+Hypnobeam
+Hypnobeam
+Nyzyk Resonator
+Nyzyk Resonator
+Phloxem Spike
+Phloxem Spike
+Storm Crawler
+Storm Crawler
+Destructive Analysis
+Entropic Manipulator
+Extinction
+Killzord Mk. 9001
+Martian Generosity
+Shard of Hate
+Shard of Hate
+Shard of Hate
+Yxlyx Stimrager
+Yzphyz Knowdrone
+Lion Bautrem
+Lion Bautrem
+Lion Bautrem
+Abond the Armorsmith
+Abond the Armorsmith
+Abond the Armorsmith
+Aubade the Grim
+Aubade the Grim
+Aubade the Grim
+Bordan the Redeemed
+Bordan the Redeemed
+Bordan the Redeemed
+Challe the Safeguard
+Challe the Safeguard
+Challe the Safeguard
+Golden Aura
+Golden Aura
+Golden Aura
+Hallowed Shield
+Hallowed Shield
+Hallowed Shield
+Healing Blast
+Healing Blast
+Healing Blast
+Maruck the Marked
+Maruck the Marked
+Maruck the Marked
+Sir Marrows
+Sir Marrows
+Sir Marrows
+Smite
+Smite
+Smite
+The Grey Rider
+The Grey Rider
+The Grey Rider
+Baron Mengevin
+Baron Mengevin
+Barrister Joya
+Barrister Joya
+Brobnar Ambassador
+Dis Ambassador
+Equalize
+Equalize
+Free Markets
+Free Markets
+Haedroths Wall
+Haedroths Wall
+Logos Ambassador
+Mars Ambassador
+Prince Derric, Unifier
+Prince Derric, Unifier
+Rothais the Fierce
+Rothais the Fierce
+Shadows Ambassador
+Untamed Ambassador
+Anahita the Trader
+Eye of Judgment
+Martyrs End
+Mother Northelle
+Opal Knight
+Proclamation 346E
+Seraphic Armor
+Shard of Hope
+Shard of Hope
+Shard of Hope
+Dusk Chronicles
+Dusk Chronicles
+Dusk Chronicles
+Furtive Investors
+Furtive Investors
+Furtive Investors
+Gamgee
+Gamgee
+Gamgee
+Knuckles Bolton
+Knuckles Bolton
+Knuckles Bolton
+Lamindra
+Lamindra
+Lamindra
+Life for a Life
+Life for a Life
+Life for a Life
+Ronnie Wristclocks
+Ronnie Wristclocks
+Ronnie Wristclocks
+Sucker Punch
+Sucker Punch
+Sucker Punch
+Swindle
+Swindle
+Swindle
+Throwing Stars
+Throwing Stars
+Throwing Stars
+Whistling Darts
+Whistling Darts
+Whistling Darts
+Yantzee Gang
+Yantzee Gang
+Yantzee Gang
+Bonerot Venom
+Bonerot Venom
+Brend the Fanatic
+Brend the Fanatic
+Hideaway Hole
+Hideaway Hole
+Little Niff
+Little Niff
+Murkens
+Murkens
+Nightforge
+Nightforge
+Perplexing Sophistry
+Perplexing Sophistry
+Redlock
+Redlock
+Guard Disguise
+Heist Night
+Lethal Distraction
+Plague Rat
+Rigged Lottery
+Sack of Coins
+Scowly Caper
+Shard of Greed
+Shard of Greed
+Shard of Greed
+Dharna
+Dharna
+Dharna
+Duskwitch
+Duskwitch
+Duskwitch
+Fanghouse
+Fanghouse
+Fanghouse
+Glimmer
+Glimmer
+Glimmer
+Grovekeeper
+Grovekeeper
+Grovekeeper
+Knoxx
+Knoxx
+Knoxx
+Marmo Swarm
+Marmo Swarm
+Marmo Swarm
+Persistence Hunting
+Persistence Hunting
+Persistence Hunting
+Rustgnawer
+Rustgnawer
+Rustgnawer
+Song of Spring
+Song of Spring
+Song of Spring
+Tantadlin
+Tantadlin
+Tantadlin
+Theyre Everywhere!
+Theyre Everywhere!
+Theyre Everywhere!
+mberspine Mongrel
+mberspine Mongrel
+Bumblebird
+Bumblebird
+Camouflage
+Camouflage
+Niffle Grounds
+Niffle Grounds
+Panpaca, Anga
+Panpaca, Anga
+Panpaca, Jaga
+Panpaca, Jaga
+Soldiers to Flowers
+Soldiers to Flowers
+Way of the Porcupine
+Way of the Porcupine
+Earthbind
+Gravid Cycle
+Heart of the Forest
+Pos Pixies
+Punctuated Equilibrium
+Quicksand
+Roxador
+Shard of Life
+Shard of Life
+Shard of Life
+# 203 standalone titles -> 439 card copies

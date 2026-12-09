@@ -122,6 +122,102 @@ def _resolve_house_enhancement_count(spec, eligible_count: int) -> int:
     return int(round(val))
 
 
+def _candidate_houses(card: dict) -> list[str]:
+    """Return a card's distinct metadata house options in their original order."""
+    raw = card.get('houses') or card.get('house') or []
+    if isinstance(raw, str):
+        raw = [raw]
+    if not isinstance(raw, (list, tuple)):
+        return []
+    return list(dict.fromkeys(
+        str(house).strip() for house in raw if str(house).strip()
+    ))
+
+
+def _assign_copy_houses(
+    title_counter: Counter,
+    json_map: dict,
+    seed: int | None,
+) -> tuple[dict[str, list[str]], list[str], Counter]:
+    """Assign each physical card copy to one house, balancing flexible copies.
+
+    Houses represented by single-house cards define the pool's active houses. A
+    multi-house card can be assigned only to an active house listed in its metadata;
+    this prevents a set-based recipe from accidentally gaining a house just because a
+    reused title has another printing in that house. If a recipe contains only flexible
+    cards, the metadata union is used as the active-house fallback.
+    """
+    ordered_titles = list(title_counter)
+    candidates_by_title: dict[str, list[str]] = {}
+    houses_in_cube: list[str] = []
+    house_load: Counter = Counter()
+
+    for title in ordered_titles:
+        card = json_map.get(title)
+        if not card:
+            continue
+        candidates = _candidate_houses(card) or ['Unknown']
+        candidates_by_title[title] = candidates
+        if len(candidates) == 1 and candidates[0] != 'Unknown' and not card.get('token', False):
+            house = candidates[0]
+            if house not in houses_in_cube:
+                houses_in_cube.append(house)
+
+    if not houses_in_cube:
+        for title in ordered_titles:
+            card = json_map.get(title)
+            if not card or card.get('token', False):
+                continue
+            for house in candidates_by_title.get(title, []):
+                if house != 'Unknown' and house not in houses_in_cube:
+                    houses_in_cube.append(house)
+
+    active_houses = set(houses_in_cube)
+    assignments: dict[str, list[str]] = {}
+    flexible: list[tuple[int, str, int, list[str]]] = []
+
+    for title_index, title in enumerate(ordered_titles):
+        card = json_map.get(title)
+        if not card:
+            continue
+        candidates = candidates_by_title.get(title, ['Unknown'])
+        eligible = [house for house in candidates if house in active_houses]
+        if not eligible:
+            # This is only expected for unusual custom lists whose flexible cards do
+            # not share a house with any fixed-house card. Preserve their metadata
+            # options rather than silently assigning a nonexistent house.
+            eligible = [house for house in candidates if house != 'Unknown'] or ['Unknown']
+            for house in eligible:
+                if house != 'Unknown' and house not in active_houses:
+                    active_houses.add(house)
+                    houses_in_cube.append(house)
+
+        copies = title_counter[title]
+        if len(eligible) == 1:
+            assignments[title] = [eligible[0]] * copies
+            if eligible[0] != 'Unknown' and not card.get('token', False):
+                house_load[eligible[0]] += copies
+        else:
+            flexible.append((len(eligible), title, title_index, eligible))
+
+    assignment_rng = random.Random(int(seed) if seed is not None else None)
+    for _option_count, title, _title_index, eligible in sorted(
+        flexible, key=lambda item: (item[0], item[2])
+    ):
+        card = json_map[title]
+        assigned: list[str] = []
+        for _copy_index in range(title_counter[title]):
+            least_loaded = min(house_load[house] for house in eligible)
+            balanced_options = [house for house in eligible if house_load[house] == least_loaded]
+            house = assignment_rng.choice(balanced_options)
+            assigned.append(house)
+            if house != 'Unknown' and not card.get('token', False):
+                house_load[house] += 1
+        assignments[title] = assigned
+
+    return assignments, houses_in_cube, house_load
+
+
 def generate_cube(
     cards_txt: str | Path = CUBE_LISTS['full'],
     cards_json: str | Path = CARD_DATA_PATH,
@@ -193,6 +289,9 @@ def generate_cube(
                 missing_titles.append(requested + (' (ambiguous match)' if candidates else ''))
 
     linked_registry = load_linked_cards(linked_cards_path)
+    copy_houses, houses_in_cube, assigned_house_counts = _assign_copy_houses(
+        title_counter, json_map, seed,
+    )
 
     log_lines = ['=== CUBE GENERATION LOG ===']
     if missing_titles:
@@ -205,39 +304,11 @@ def generate_cube(
     pool = []
     enh_totals = defaultdict(int)
     missing_images = []
-    houses_in_cube = []
 
     for title, copies in title_counter.items():
         card = json_map.get(title)
         if not card:
             continue
-
-        houses = card.get('houses') or card.get('house') or []
-        if isinstance(houses, list) and houses:
-            house = houses[0]
-        elif isinstance(houses, str) and houses:
-            house = houses
-        else:
-            house = 'Unknown'
-
-        if house not in houses_in_cube and house != 'Unknown' and not card.get('token', False):
-            houses_in_cube.append(house)
-
-        # Prefer an existing image on disk (preserving compatibility with existing art),
-        # otherwise use a cross-platform safe filename.
-        existing_img = resolve_card_image_path(cards_dir, house, title)
-        if existing_img is not None:
-            try:
-                relative_img_path = existing_img.relative_to(cards_dir).as_posix()
-                img_name = existing_img.name
-            except ValueError:
-                safe_name = sanitize_filename(title)
-                img_name = f'{safe_name}.png'
-                relative_img_path = f'{house}/{img_name}'
-        else:
-            safe_name = sanitize_filename(title)
-            img_name = f'{safe_name}.png'
-            relative_img_path = f'{house}/{img_name}'
 
         amber_val = safe_int(card.get('amber', 0), 0)
         is_token = bool(card.get('token', False))
@@ -255,7 +326,20 @@ def generate_cube(
             enh_totals[ek] += enh_count * copies if enable_enhancements else 0
 
         copy_stem = sanitize_filename(title)
-        for i in range(copies):
+        assigned_houses = copy_houses.get(title, ['Unknown'] * copies)
+        for i, house in enumerate(assigned_houses):
+            # Resolve art against the one house assigned to this physical copy.
+            safe_name = sanitize_filename(title)
+            img_name = f'{safe_name}.png'
+            relative_img_path = f'{house}/{img_name}'
+            existing_img = resolve_card_image_path(cards_dir, house, title)
+            if existing_img is not None:
+                try:
+                    relative_img_path = existing_img.relative_to(cards_dir).as_posix()
+                    img_name = existing_img.name
+                except ValueError:
+                    pass
+
             # Printed Æmber icons count toward the five-icon enhancement ceiling.
             max_enh = max(0, 5 - amber_val)
             entry = {
@@ -286,6 +370,11 @@ def generate_cube(
             pool.append(entry)
 
     log_lines.append(f'Built pool with {len(pool)} copies (one per card copy).')
+    if houses_in_cube:
+        log_lines.append(
+            'Assigned non-token copies by house: '
+            + ', '.join(f'{house}={assigned_house_counts[house]}' for house in houses_in_cube)
+        )
     log_lines.append('Total enhancements read from JSON (units to assign):')
     for ek, _ in ENH_KEYS:
         log_lines.append(f' - {ek}: {enh_totals[ek]}')

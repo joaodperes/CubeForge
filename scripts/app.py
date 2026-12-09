@@ -28,6 +28,8 @@ from .paths import (
 PRESET_LABELS = {
     'full': 'Classic 7-house cube',
     'expanded': 'Expanded 10-house cube',
+    'old-school': 'Old School (CotA + AoA)',
+    'aember-skies': 'Aember Skies',
     'enhancement-test': 'Enhancement test fixture',
 }
 

@@ -16,11 +16,15 @@ CUBE_DEFINITIONS_DIR = DATA_DIR / 'cubes'
 CUBE_LISTS = {
     'full': CUBE_DEFINITIONS_DIR / 'classic-7-house.txt',
     'expanded': CUBE_DEFINITIONS_DIR / 'expanded-10-house.txt',
+    'old-school': CUBE_DEFINITIONS_DIR / 'old-school.txt',
+    'aember-skies': CUBE_DEFINITIONS_DIR / 'aember-skies.txt',
     'enhancement-test': CUBE_DEFINITIONS_DIR / 'enhancement-test.txt',
 }
 PRESET_OUTPUT_STEMS = {
     'full': 'classic-7-house',
     'expanded': 'expanded-10-house',
+    'old-school': 'old-school',
+    'aember-skies': 'aember-skies',
     'enhancement-test': 'enhancement-test',
 }
 

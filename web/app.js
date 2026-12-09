@@ -5,12 +5,23 @@
     Brobnar: 'Warrior', Dis: 'Snare', Logos: 'Chronicler', Mars: 'Rebel',
     Sanctum: 'Defender', Shadows: 'Prowler', Untamed: 'Twilight Pixie',
     Saurian: 'Senator', StarAlliance: 'Cadet', Unfathomable: 'Cultist',
+    Ekwidon: 'Trader', Geistoid: 'Minion', Skyborn: 'Corsair',
+    IronyxRebels: 'Minutemartian', Redemption: 'Sentinel',
   };
-  const HOUSE_LABELS = { StarAlliance: 'Star Alliance' };
+  const HOUSE_LABELS = { StarAlliance: 'Star Alliance', IronyxRebels: 'Ironyx Rebels' };
+  const HOUSE_ICON_FILENAMES = { StarAlliance: 'star-alliance.png', IronyxRebels: 'rebels.png' };
+  const PRESET_LABELS = {
+    full: 'Classic seven-house',
+    expanded: 'Expanded ten-house',
+    'old-school': 'Old School · CotA + AoA',
+    'aember-skies': 'Aember Skies',
+  };
   const HOUSE_COLORS = {
     Brobnar: '#c63826', Dis: '#782c8a', Logos: '#2a7dc2', Mars: '#58a848',
     Sanctum: '#2c6cb0', Shadows: '#484c56', Untamed: '#36803e',
     Saurian: '#ba8a24', StarAlliance: '#269aa8', Unfathomable: '#204c7a',
+    Ekwidon: '#a85c2a', Geistoid: '#5c766e', Skyborn: '#6092cc',
+    IronyxRebels: '#8a5634', Redemption: '#a4344a',
   };
   const ENHANCEMENT_KEYS = [
     'Enh.Amber', 'Enh.Capture', 'Enh.Draw', 'Enh.Damage', 'Enh.Discard', 'Enh.Power',
@@ -39,8 +50,10 @@
     comparisonBoard: $('#comparison-board'),
     downloadDeck: $('#download-deck'),
     preview: $('#card-preview'),
-    previewImage: $('#preview-image'),
+    previewImageWrap: $('#preview-image-wrap'),
     previewCaption: $('#preview-caption'),
+    previewLinked: $('#preview-linked'),
+    previewLinkedList: $('#preview-linked-list'),
   };
 
   const state = {
@@ -70,6 +83,10 @@
     return HOUSE_LABELS[house] || house || 'Unknown';
   }
 
+  function displayText(value) {
+    return String(value ?? '').replace(/[\u00c6\u00e6]/g, (char) => char === 'Æ' ? 'Ae' : 'ae');
+  }
+
   function escapeXml(value) {
     return String(value).replace(/[<>&"']/g, (char) => ({
       '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;',
@@ -78,7 +95,7 @@
 
   function placeholderSvg(card) {
     const color = HOUSE_COLORS[card.house] || '#596174';
-    const title = escapeXml(card.title || 'Card');
+    const title = escapeXml(displayText(card.title || 'Card'));
     const house = escapeXml(houseName(card.house));
     const type = escapeXml(card.cardType || (card.isGigantic ? 'Gigantic creature' : 'KeyForge card'));
     const lines = [];
@@ -101,13 +118,83 @@
   }
 
   function setImage(image, card) {
-    image.alt = `${card.title || 'Card'} — ${houseName(card.house)}`;
+    image.alt = `${displayText(card.title || 'Card')} — ${houseName(card.house)}`;
+    image.className = 'card-art';
     image.loading = 'lazy';
     image.onerror = () => {
       image.onerror = null;
       image.src = placeholderSvg(card);
     };
     image.src = card.image || card.imageUrl || placeholderSvg(card);
+  }
+
+  function houseIconPath(house) {
+    const slug = String(house || '')
+      .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+      .replace(/[^a-zA-Z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .toLowerCase();
+    const filename = HOUSE_ICON_FILENAMES[house] || `${slug}.png`;
+    return `./assets/houses/${encodeURIComponent(filename)}`;
+  }
+
+  function createCardImage(card) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'card-image-wrap';
+    const image = document.createElement('img');
+    setImage(image, card);
+    wrapper.append(image);
+
+    if (card.house) {
+      const houseBadge = document.createElement('span');
+      houseBadge.className = 'card-house-badge';
+      houseBadge.setAttribute('aria-hidden', 'true');
+      const houseIcon = document.createElement('img');
+      houseIcon.alt = '';
+      houseIcon.title = `${houseName(card.house)} house`;
+      houseIcon.draggable = false;
+      houseIcon.onerror = () => houseBadge.remove();
+      houseIcon.src = houseIconPath(card.house);
+      houseBadge.append(houseIcon);
+      wrapper.append(houseBadge);
+    }
+
+    const pips = [];
+    if (card.houseEnhancement) {
+      pips.push({
+        src: houseIconPath(card.houseEnhancement),
+        title: `House: ${houseName(card.houseEnhancement)}`,
+      });
+    }
+    for (const key of ENHANCEMENT_KEYS) {
+      const count = Math.max(0, Number(card.enhancements?.[key] || 0));
+      const label = key.slice(4);
+      for (let index = 0; index < count; index += 1) {
+        pips.push({
+          src: `./assets/enhancements/${encodeURIComponent(label.toLowerCase())}.png`,
+          title: `${label} enhancement`,
+        });
+      }
+    }
+
+    if (pips.length) {
+      const stack = document.createElement('span');
+      stack.className = 'card-enhancement-stack';
+      stack.setAttribute('aria-hidden', 'true');
+      const printedAmber = Math.max(0, Number(card.amber) || 0);
+      stack.style.top = `${19.8 + printedAmber * 7.4}%`;
+      for (const pip of pips) {
+        const icon = document.createElement('img');
+        icon.alt = '';
+        icon.title = displayText(pip.title);
+        icon.draggable = false;
+        icon.onerror = () => icon.remove();
+        icon.src = pip.src;
+        stack.append(icon);
+      }
+      wrapper.append(stack);
+    }
+    return wrapper;
   }
 
   function setNotice(node, text, tone = '') {
@@ -160,8 +247,7 @@
   }
 
   function cardSummary(card) {
-    const tags = enhancementTags(card);
-    return tags.length ? tags.join(' · ') : 'Standard copy';
+    return enhancementTags(card).join(' · ');
   }
 
   function serializedCard(card, index) {
@@ -196,7 +282,7 @@
   }
 
   function updatePlayerOptions() {
-    const maxPlayers = Math.floor(state.pool.length / 60);
+    const maxPlayers = Math.min(10, Math.floor(state.pool.length / 60));
     for (const option of elements.players.options) {
       option.disabled = Number(option.value) > maxPlayers;
     }
@@ -217,7 +303,7 @@
       state.pool = (state.data.cards || []).filter((card) => !card.isToken);
       const maxPlayers = updatePlayerOptions();
       elements.start.disabled = false;
-      const presetLabel = preset === 'full' ? 'Classic seven-house' : 'Expanded ten-house';
+      const presetLabel = PRESET_LABELS[preset] || preset;
       setNotice(
         elements.loadStatus,
         `${presetLabel} pool ready · ${state.pool.length} draftable copies · up to ${maxPlayers} seats.`,
@@ -337,16 +423,23 @@
       tile.className = 'card-tile';
       const button = document.createElement('button');
       button.type = 'button';
-      button.setAttribute('aria-label', `Pick ${card.title}, ${houseName(card.house)}`);
+      const companions = linkedCards(card);
+      const companionLabel = companions.length
+        ? `; brings linked cards: ${companions.map(displayText).join(', ')}`
+        : '';
+      button.setAttribute(
+        'aria-label',
+        `Pick ${displayText(card.title)}, ${houseName(card.house)}${companionLabel}`,
+      );
       button.addEventListener('click', () => pickCard(index));
-      const image = document.createElement('img');
-      setImage(image, card);
+      attachCardPreview(button, card);
+      const image = createCardImage(card);
       const meta = document.createElement('span');
       meta.className = 'card-meta';
       const title = document.createElement('strong');
-      title.textContent = card.title;
+      title.textContent = displayText(card.title);
       const details = document.createElement('small');
-      details.textContent = `${houseName(card.house)} · ${cardSummary(card)}`;
+      details.textContent = [houseName(card.house), cardSummary(card)].filter(Boolean).join(' · ');
       meta.append(title, details);
       button.append(image, meta);
       tile.append(button);
@@ -356,6 +449,7 @@
 
   function pickCard(index) {
     if (state.finished) return;
+    hidePreview();
     const pack = getCurrentPack();
     if (!pack || !pack[index]) return;
     const [picked] = pack.splice(index, 1);
@@ -432,7 +526,10 @@
       for (const card of cards) {
         const row = document.createElement('li');
         const title = document.createElement('span');
-        title.textContent = card.title;
+        title.className = 'pick-card-name';
+        title.tabIndex = 0;
+        title.textContent = displayText(card.title);
+        attachCardPreview(title, card);
         const tags = document.createElement('span');
         tags.textContent = card.isGigantic ? '2 slots' : (linkedCards(card).length ? `+${linkedCards(card).length}` : '');
         row.append(title, tags);
@@ -572,7 +669,7 @@
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
         checkbox.checked = selected.has(card.copyId);
-        checkbox.setAttribute('aria-label', `Select ${card.title}`);
+        checkbox.setAttribute('aria-label', `Select ${displayText(card.title)}`);
         checkbox.addEventListener('change', () => {
           if (checkbox.checked) selected.add(card.copyId);
           else selected.delete(card.copyId);
@@ -582,12 +679,8 @@
         const name = document.createElement('span');
         name.className = 'card-name';
         name.tabIndex = 0;
-        name.textContent = card.title;
-        name.addEventListener('mouseenter', (event) => showPreview(card, event));
-        name.addEventListener('mousemove', positionPreview);
-        name.addEventListener('mouseleave', hidePreview);
-        name.addEventListener('focus', (event) => showPreview(card, event));
-        name.addEventListener('blur', hidePreview);
+        name.textContent = displayText(card.title);
+        attachCardPreview(name, card);
         const tags = document.createElement('span');
         tags.className = 'card-tags';
         tags.textContent = enhancementTags(card).join(' · ');
@@ -760,9 +853,25 @@
     downloadJson({ ...state.currentDeck, sideboard_count: state.sideboardCount }, filename);
   }
 
+  function attachCardPreview(node, card) {
+    node.addEventListener('mouseenter', (event) => showPreview(card, event));
+    node.addEventListener('mousemove', positionPreview);
+    node.addEventListener('mouseleave', hidePreview);
+    node.addEventListener('focus', (event) => showPreview(card, event));
+    node.addEventListener('blur', hidePreview);
+  }
+
   function showPreview(card, event) {
-    setImage(elements.previewImage, card);
-    elements.previewCaption.textContent = `${card.title} · ${houseName(card.house)}`;
+    elements.previewImageWrap.replaceChildren(createCardImage(card));
+    elements.previewCaption.textContent = displayText(`${card.title} · ${houseName(card.house)}`);
+    elements.previewLinkedList.replaceChildren();
+    const companions = linkedCards(card);
+    elements.previewLinked.hidden = companions.length === 0;
+    for (const companion of companions) {
+      const item = document.createElement('li');
+      item.textContent = displayText(companion);
+      elements.previewLinkedList.append(item);
+    }
     elements.preview.hidden = false;
     elements.preview.setAttribute('aria-hidden', 'false');
     positionPreview(event);
@@ -770,12 +879,16 @@
 
   function positionPreview(event) {
     if (elements.preview.hidden) return;
-    const x = Number.isFinite(event.clientX) ? event.clientX : 18;
-    const y = Number.isFinite(event.clientY) ? event.clientY : 42;
-    const width = 190;
-    const height = 285;
-    elements.preview.style.left = `${x + width + 18 > window.innerWidth ? Math.max(8, x - width - 14) : x + 14}px`;
-    elements.preview.style.top = `${y + height > window.innerHeight ? Math.max(8, window.innerHeight - height - 8) : Math.max(8, y + 12)}px`;
+    const x = Number.isFinite(event?.clientX) && event.clientX > 0 ? event.clientX : 18;
+    const y = Number.isFinite(event?.clientY) && event.clientY > 0 ? event.clientY : 42;
+    const width = elements.preview.offsetWidth || 208;
+    const height = elements.preview.offsetHeight || 320;
+    const maxLeft = Math.max(8, window.innerWidth - width - 8);
+    const maxTop = Math.max(8, window.innerHeight - height - 8);
+    const preferredLeft = x + width + 18 > window.innerWidth - 8 ? x - width - 14 : x + 14;
+    const preferredTop = y + height + 12 > window.innerHeight - 8 ? y - height - 12 : y + 12;
+    elements.preview.style.left = `${Math.max(8, Math.min(preferredLeft, maxLeft))}px`;
+    elements.preview.style.top = `${Math.max(8, Math.min(preferredTop, maxTop))}px`;
   }
 
   function hidePreview() {

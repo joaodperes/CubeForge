@@ -1,0 +1,585 @@
+# Aember Skies sample cube
+# Per standalone title: 3 copies of each Common, 2 of each Uncommon, 1 of every other rarity.
+# Linked companions are omitted as standalone picks and come with their trigger.
+# Each of the seven included Shards is boosted to 3 copies; Shards are not linked to each other.
+# 577 standalone draftable copies (linked companions are added by triggers).
+# Linked companions omitted: Armored Spikes; Banshee Suit; Bigger Guns for Everyone; Efficient Æmber Burner; Ethereal Adaptor; Gamma Blaster; Help from Future Self; Holo-Camo; Lateral Thrusters; Pendra’s Box; Purse-a-phone; Reallocation Accessory; Requisition Writ; Stealth Modifications; Suggestion Box; Tomb of Agony; Torpefying Harpoon; Void Shields
+# --- Aember Skies ---
+Belcher
+Brothers in Battle
+Cybergiant Rig
+Eruption
+Final Refrain
+Fling
+Grat Tattuu
+Improvised Aviation
+Kelifi Dragon
+Lava Ball
+Looter Goblin
+Mugwump
+On the Mark
+Pile of Skulls
+Returning Champion
+Broken Axe Outpost
+Broken Axe Outpost
+Brunx and Bongle
+Brunx and Bongle
+Burn the Stockpile
+Burn the Stockpile
+Clap of Thunder
+Clap of Thunder
+Crunch
+Crunch
+Gravelguts
+Gravelguts
+Grenade Snib
+Grenade Snib
+Nagoo Yani
+Nagoo Yani
+Narplet
+Narplet
+Overrun
+Overrun
+Smith
+Smith
+Strength Within
+Strength Within
+Berserker Slam
+Berserker Slam
+Berserker Slam
+Bosch the Unyielding
+Bosch the Unyielding
+Bosch the Unyielding
+Cacophonous Riot
+Cacophonous Riot
+Cacophonous Riot
+Cirrus Mace
+Cirrus Mace
+Cirrus Mace
+D.B. Gobber
+D.B. Gobber
+D.B. Gobber
+Dreadstarr the Lone
+Dreadstarr the Lone
+Dreadstarr the Lone
+Fancy Donavon
+Fancy Donavon
+Fancy Donavon
+Incensed
+Incensed
+Incensed
+Raince Furyheart
+Raince Furyheart
+Raince Furyheart
+Raise Your Glass
+Raise Your Glass
+Raise Your Glass
+Rowdy Skald
+Rowdy Skald
+Rowdy Skald
+Terrance Surefoot
+Terrance Surefoot
+Terrance Surefoot
+Shard of Strength
+Shard of Strength
+Shard of Strength
+Dance of Doom
+Delta P
+Demonic Shelf
+Fiendish Apprentice
+Guilty Hearts
+Infernal Terran
+Lord Invidius
+Maleficorn
+Neffru
+Phantasmaquid
+Ritual of Tognath
+Shadow of Dis
+Soul Snatcher
+Talon of Invidius
+Cauterize Vitality
+Cauterize Vitality
+Chauncey
+Chauncey
+Daat
+Daat
+Double Doom
+Double Doom
+Drumble
+Drumble
+Ecstacy Siphon
+Ecstacy Siphon
+Library of the Damned
+Library of the Damned
+Poltergeist
+Poltergeist
+Snudge
+Snudge
+Soulkeeper
+Soulkeeper
+They Tell No Tales
+They Tell No Tales
+Trihard
+Trihard
+A Gift of mber
+A Gift of mber
+A Gift of mber
+Arise!
+Arise!
+Arise!
+Clipped Wings
+Clipped Wings
+Clipped Wings
+Dust Imp
+Dust Imp
+Dust Imp
+Infinity Strop
+Infinity Strop
+Infinity Strop
+Mindfire
+Mindfire
+Mindfire
+Monsquito
+Monsquito
+Monsquito
+Searine
+Searine
+Searine
+Slayer
+Slayer
+Slayer
+Suspendamander
+Suspendamander
+Suspendamander
+Vapor Imp
+Vapor Imp
+Vapor Imp
+Ven Omawk
+Ven Omawk
+Ven Omawk
+Dexus
+Sinestra
+Shard of Pain
+Shard of Pain
+Shard of Pain
+Azuretooth
+Barter and Games
+Corner the Market
+Cursed Relic
+Elenya the Charming
+Game Changer
+Grisly Exchange
+Insurance Policy
+Skreel Swarm
+Skllnbzzz
+Soul Exchange
+Talent Scout
+Three Sheets to the Wind
+Transitory Philosopher
+Æmberwind
+Change Agent
+Change Agent
+Cogg Miller
+Cogg Miller
+Fortune Reverser
+Fortune Reverser
+High Street Churn
+High Street Churn
+Moon Light Special
+Moon Light Special
+Niche Market
+Niche Market
+Outnegotiate
+Outnegotiate
+Reap the Wild Wind
+Reap the Wild Wind
+Sandwyrm
+Sandwyrm
+Scrapscrounger
+Scrapscrounger
+Shzyok Swopper
+Shzyok Swopper
+Trade Secrets
+Trade Secrets
+Ace Jonavan
+Ace Jonavan
+Ace Jonavan
+Aerial Pedlar
+Aerial Pedlar
+Aerial Pedlar
+Contract Execution
+Contract Execution
+Contract Execution
+De-escalation
+De-escalation
+De-escalation
+Distributor Jannt
+Distributor Jannt
+Distributor Jannt
+Gemcoat Vendor
+Gemcoat Vendor
+Gemcoat Vendor
+Hoist Operations
+Hoist Operations
+Hoist Operations
+Security Detail
+Security Detail
+Security Detail
+Skipper Huk
+Skipper Huk
+Skipper Huk
+Transparency Report
+Transparency Report
+Transparency Report
+Vendor Hyertula
+Vendor Hyertula
+Vendor Hyertula
+Vsted Harld
+Vsted Harld
+Vsted Harld
+Shard of Change
+Shard of Change
+Shard of Change
+A Strong Feeling
+Animating Force
+Aurascope
+Call of Need
+Empathic Malice
+Future is Past
+Ghoul-keeping
+Helichopper
+Jahneerie
+Kaspara
+P.K.E. Syphonator
+Shadys
+Shell of a Ghost
+Varad the Indulgent
+A Ghost in the Sun
+A Ghost in the Sun
+Atomic Destabilizer
+Atomic Destabilizer
+Crepuscular Rays
+Crepuscular Rays
+Doppelganger
+Doppelganger
+Echofly
+Echofly
+Energy Vampirism
+Energy Vampirism
+Paradrone
+Paradrone
+Return to Rubble
+Return to Rubble
+Thoughtcatcher
+Thoughtcatcher
+Titan Apparition
+Titan Apparition
+Tribute Collector
+Tribute Collector
+Veil of Ectoplasm
+Veil of Ectoplasm
+All Hands on Deck
+All Hands on Deck
+All Hands on Deck
+Colonel Slime
+Colonel Slime
+Colonel Slime
+Harvest Skimmer
+Harvest Skimmer
+Harvest Skimmer
+Haunting Deck
+Haunting Deck
+Haunting Deck
+In Here Somewhere
+In Here Somewhere
+In Here Somewhere
+Junk Restoration
+Junk Restoration
+Junk Restoration
+Manifestation
+Manifestation
+Manifestation
+Parabyte
+Parabyte
+Parabyte
+Portal Guardian
+Portal Guardian
+Portal Guardian
+Stratowise
+Stratowise
+Stratowise
+Summoned Counsel
+Summoned Counsel
+Summoned Counsel
+Wellstring
+Wellstring
+Wellstring
+Precocious Fragment
+Mender
+Soultender
+Shard of Resurgence
+Shard of Resurgence
+Shard of Resurgence
+Arcenomometer
+Backup Plan
+Captain Nemo
+Empyrean Charge
+Entropic Swirl
+Harland Mindlock
+Mind Over Matter
+Minerva's Wings
+Nautilus
+Neutron Shark
+Strange Gizmo
+Timetraveller
+Transposition Sandals
+Vespilon Theorist
+Weigh the Anchor
+C..N.D.L.E. Unit
+C..N.D.L.E. Unit
+Cmd. Prompt
+Cmd. Prompt
+Code Monkey
+Code Monkey
+De-Animator
+De-Animator
+De-Doss
+De-Doss
+Eureka!
+Eureka!
+Quantum Compass
+Quantum Compass
+Quantum Fingertrap
+Quantum Fingertrap
+Remote Access
+Remote Access
+Rm-Foler
+Rm-Foler
+Root Access
+Root Access
+Sloppy Labwork
+Sloppy Labwork
+Articulated Ren
+Articulated Ren
+Articulated Ren
+Brillix Ponder
+Brillix Ponder
+Brillix Ponder
+Connectome Transfer
+Connectome Transfer
+Connectome Transfer
+Daughter
+Daughter
+Daughter
+Effervescent Principle
+Effervescent Principle
+Effervescent Principle
+Ezra Paws
+Ezra Paws
+Ezra Paws
+Hologrammophone
+Hologrammophone
+Hologrammophone
+Information Exchange
+Information Exchange
+Information Exchange
+Placeholder
+Placeholder
+Placeholder
+Quantum Mouse
+Quantum Mouse
+Quantum Mouse
+Skippy the Glorious
+Skippy the Glorious
+Skippy the Glorious
+Wurm Tunnel
+Wurm Tunnel
+Wurm Tunnel
+Titan Sentry
+Shard of Knowledge
+Shard of Knowledge
+Shard of Knowledge
+Aberrant Warp Event
+Bartos the Ruiner
+Brain Stem Antenna
+Deimos Burst
+Eldest Batchminder
+Elite Disruptzord
+Entropic Manipulator
+Ilxid Avenger
+Nice to Greet You
+Saucer 149
+Swap Widget
+Tangrant
+The Body Snatchers
+Total Recall
+Yxlyx Stimrager
+Blypyp
+Blypyp
+Crystal Hive
+Crystal Hive
+Destroy Them All!
+Destroy Them All!
+Envyx Glider
+Envyx Glider
+Iyxrenu the Clever
+Iyxrenu the Clever
+Kyypax Encapsulator
+Kyypax Encapsulator
+Phloxem Spike
+Phloxem Spike
+Phosphorus Blast
+Phosphorus Blast
+Shark Bait
+Shark Bait
+Wind Shield
+Wind Shield
+Xyp the Implanter
+Xyp the Implanter
+Zizok
+Zizok
+Braindart
+Braindart
+Braindart
+Cobalt Kapulet
+Cobalt Kapulet
+Cobalt Kapulet
+Crimson Dax
+Crimson Dax
+Crimson Dax
+Donor Vox
+Donor Vox
+Donor Vox
+Dr. Xyloxxzlphrex
+Dr. Xyloxxzlphrex
+Dr. Xyloxxzlphrex
+Harmonic Pack
+Harmonic Pack
+Harmonic Pack
+Intentional Discharge
+Intentional Discharge
+Intentional Discharge
+Kaboom!
+Kaboom!
+Kaboom!
+Number 612
+Number 612
+Number 612
+Synwyx the Bold
+Synwyx the Bold
+Synwyx the Bold
+Watneys Calculation
+Watneys Calculation
+Watneys Calculation
+Yandylinx
+Yandylinx
+Yandylinx
+Shard of Hate
+Shard of Hate
+Shard of Hate
+Aero O'Fore
+Black Tempest
+Cloudburst Command
+Flip Stallard
+Han Peregrine
+Ley, Earl of Hurl
+Maqui Expedition
+Nantucket
+Nomadic Insight
+Razors Gambit
+Recreational Jettison
+Refined Adhesive
+Treasure Island
+Universal Welcome
+Viscount of Aerys
+mber Airhart
+Edge of the World
+Edge of the World
+Freedom to Be
+Freedom to Be
+Navigator Ketarr
+Navigator Ketarr
+Pirate Champion
+Pirate Champion
+Red Skies
+Red Skies
+Redline Rotation
+Redline Rotation
+Rose of Sharon
+Rose of Sharon
+Shae Cloudkicker
+Shae Cloudkicker
+Silver Linings
+Silver Linings
+The Red Baron
+The Red Baron
+Third of Cliff
+Third of Cliff
+Transmuting Lift
+Transmuting Lift
+Against All Flags
+Against All Flags
+Against All Flags
+Bomb-arang
+Bomb-arang
+Bomb-arang
+Bosun Creen
+Bosun Creen
+Bosun Creen
+Bux Bastian
+Bux Bastian
+Bux Bastian
+Chandler Anouk
+Chandler Anouk
+Chandler Anouk
+Indigo Halyard
+Indigo Halyard
+Indigo Halyard
+Prop Dusting
+Prop Dusting
+Prop Dusting
+Raiding Party
+Raiding Party
+Raiding Party
+Safe Port
+Safe Port
+Safe Port
+Scalawag Finn
+Scalawag Finn
+Scalawag Finn
+Seeker Missiles
+Seeker Missiles
+Seeker Missiles
+Skulking Saboteurs
+Skulking Saboteurs
+Skulking Saboteurs
+Flint's Legend
+Flint's Map
+Flint's Stash
+Shard of Courage
+Shard of Courage
+Shard of Courage
+Akugyo
+Alien Puffer
+Anvil Crawler
+Beehemoth
+Blue mberdrake
+Colossipede
+Falcron
+Grinder Swarm
+Grizzled Wyvern
+Hungry Hippogriff
+Icarus 2.0
+Impzilla
+Lancet
+Malifi Dragon
+Naja
+Red mberdrake
+Rorqual
+Screeyan
+Sentient Cloud
+Titanarpon
+Tyrannus Aquilae
+Volax
+Yellow mberdrake
+# 311 standalone titles -> 577 card copies

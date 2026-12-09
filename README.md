@@ -31,6 +31,16 @@ contributors and automation.
   - Gigantic creature: **2 slots** (exported as top and bottom halves)
   - Linked trigger: **1 slot plus its companions**, which are added automatically
 - The house's filler token completes any remaining slots up to 12.
+- A linked trigger brings its full companion package automatically; companions are not
+  separate picks where the recipe includes the trigger, and each linked card counts as
+  one deck slot. The seven ship packages are global cube rules, not Æmber Skies-only
+  behavior. The original Mass Mutation Gigantics—Deusillus, Niffle Kong, and
+  Ultra Gravitron—also bring *It’s Coming...*.
+- Multi-house, Skybeast, and Anomaly physical copies are assigned to exactly one eligible
+  house before drafting. Seeded generation makes the assignment reproducible and balances
+  the pool where the recipe permits; a single copy is never duplicated across houses.
+- The Shards in the `old-school` and `aember-skies` samples are boosted to **three copies
+  each**. Shards remain standalone draft picks and are **not** linked to one another.
 - Other Alliance deckbuilding restrictions still apply. This is a fan-made draft
   variant, not official KeyForge rules.
 
@@ -52,11 +62,11 @@ art below is embedded from files in `assets/cards/`, as in the original project 
 | `expanded` cube | <img alt="Saurian" src="assets/houses/saurian.png" width="30"> Saurian | Senator | <img alt="Senator" src="assets/cards/Saurian/Senator.png" width="78"> |
 | `expanded` cube | <img alt="Star Alliance" src="assets/houses/star-alliance.png" width="30"> Star Alliance | Cadet | <img alt="Cadet" src="assets/cards/StarAlliance/Cadet.png" width="78"> |
 | `expanded` cube | <img alt="Unfathomable" src="assets/houses/unfathomable.png" width="30"> Unfathomable | Cultist | <img alt="Cultist" src="assets/cards/Unfathomable/Cultist.png" width="78"> |
-| Optional custom cube | <img alt="Ekwidon" src="assets/houses/ekwidon.png" width="30"> Ekwidon | Trader | <img alt="Trader" src="assets/cards/Ekwidon/Trader.png" width="78"> |
-| Optional custom cube | <img alt="Geistoid" src="assets/houses/geistoid.png" width="30"> Geistoid | Minion | <img alt="Minion" src="assets/cards/Geistoid/Minion.png" width="78"> |
-| Optional custom cube | <img alt="Skyborn" src="assets/houses/skyborn.png" width="30"> Skyborn | Corsair | <img alt="Corsair" src="assets/cards/Skyborn/Corsair.png" width="78"> |
+| `aember-skies` sample | <img alt="Ekwidon" src="assets/houses/ekwidon.png" width="30"> Ekwidon | Trader | <img alt="Trader" src="assets/cards/Ekwidon/Trader.png" width="78"> |
+| `aember-skies` sample | <img alt="Geistoid" src="assets/houses/geistoid.png" width="30"> Geistoid | Minion | <img alt="Minion" src="assets/cards/Geistoid/Minion.png" width="78"> |
+| `aember-skies` sample | <img alt="Skyborn" src="assets/houses/skyborn.png" width="30"> Skyborn | Corsair | <img alt="Corsair" src="assets/cards/Skyborn/Corsair.png" width="78"> |
 | Optional custom cube | <img alt="Redemption" src="assets/houses/redemption.png" width="30"> Redemption | Sentinel | <img alt="Sentinel" src="assets/cards/Redemption/Sentinel.png" width="78"> |
-| Special-event only | <img alt="Ironyx Rebels" src="assets/houses/rebels.png" width="30"> Ironyx Rebels | Minutemartian | <img alt="Minutemartian" src="assets/cards/IronyxRebels/Minutemartian.png" width="78"> |
+| Æmber Skies metadata option / custom pool | <img alt="Ironyx Rebels" src="assets/houses/rebels.png" width="30"> Ironyx Rebels | Minutemartian | <img alt="Minutemartian" src="assets/cards/IronyxRebels/Minutemartian.png" width="78"> |
 | Special-event only | <img alt="Mars Elders" src="assets/houses/mars.png" width="30"> Mars Elders | Researcher | <img alt="Researcher" src="assets/cards/Mars/Researcher.png" width="78"> |
 | TBD | <img alt="Keyraken" src="assets/houses/Keyraken.png" width="30"> Keyraken | TBD | - |
 | TBD | <img alt="Ouboros" src="assets/houses/Ouboros.png" width="30"> Ouboros | TBD | - |
@@ -70,7 +80,11 @@ titles mean repeated copies, and lines beginning with `#` are comments:
 | --- | --- | --- |
 | `full` | `data/cubes/classic-7-house.txt` | Base classic seven-house cube |
 | `expanded` | `data/cubes/expanded-10-house.txt` | Separate 10-house multi-set cube |
+| `old-school` | `data/cubes/old-school.txt` | CotA + AoA, with rarity-based copy counts |
+| `aember-skies` | `data/cubes/aember-skies.txt` | Aember Skies, with rarity-based copy counts |
 | `enhancement-test` | `data/cubes/enhancement-test.txt` | Regression/stress-test fixture, not a normal play list |
+
+The two set-based sample recipes use **3 copies per Common, 2 per Uncommon, and 1 per other rarity**, with every included Shard overridden to three copies. Old School deduplicates card titles across CotA and AoA; a reprint in both sets is included only once. Both sample lists omit genuine linked companions as standalone picks; the trigger carries the companion package into deckbuilding. **Master of 1, Master of 2, and Master of 3 are separate standalone cards**, not a linked package. Tomes Gigantica and Digging Up the Monster are flexible-house Gigantic tutors, not fixed companion triggers; the 13 houses in Tomes Gigantica’s metadata are house options, not 13 copies. The Golden Queen is a Gigantic, but its co-occurrence with Tomes Gigantica does not establish a fixed link.
 
 There is **no second `cards.txt` source list**. `data/cards.json` is the metadata database,
 not a cube recipe. Generated `cube.md` tables and CSV files are build outputs; CubeForge
@@ -149,6 +163,10 @@ python cubeforge.py --preset full --seed 42 --prepare-only
 # Generate the expanded cube, run 10 bot drafts, and write reports
 python cubeforge.py --preset expanded --players 4 --seed 42 --simulate 10 --prepare-only
 
+# Generate either rarity-weighted set sample
+python cubeforge.py --preset old-school --seed 42 --prepare-only
+python cubeforge.py --preset aember-skies --seed 42 --prepare-only
+
 # Generate house/enhancement charts without simulation
 python cubeforge.py --preset full --stats --prepare-only
 
@@ -166,9 +184,11 @@ runtime logs stay under `logs/`. These local outputs are Git-ignored.
 ## Static Browser Mode (GitHub Pages)
 
 CubeForge also has a separate, browser-only mode for free static hosting. It supports
-bot-assisted drafting with the `full` and `expanded` presets, deckbuilding with more
-than three house pools visible for comparison, card-art hover previews, and explicit
-JSON downloads for draft results, bot picks, and a validated 36-card deck. It does not
+bot-assisted drafting with the `full`, `expanded`, `old-school`, and `aember-skies`
+presets, deckbuilding with more than three house pools visible for comparison,
+enhancement icons and assigned-house badges on card art, hover previews with linked-card
+companions, a **Cube & Rules** guide to drafting and the available compositions, and
+explicit JSON downloads for draft results, bot picks, and a validated 36-card deck. It does not
 include the desktop control center, metadata refresh, cube generation, or stats tooling;
 the local Python/Tkinter app remains the fully featured version.
 
@@ -186,7 +206,7 @@ deployment → Source** to **GitHub Actions**. After this branch is merged to `m
 Pages workflow builds and deploys the static app when its source files change. The
 browser app keeps picks in tab memory and only creates a file after a download button is
 clicked; it never automatically stores draft, deck, or bot-pick outputs. GitHub Pages
-still logs visitor IP addresses for security ([Pages privacy note](https://docs.github.com/en/github/working-with-github-pages/about-github-pages)), but this app does not transmit draft data. The current built site is about 211 MB. GitHub Pages is free for public repositories, has a 1 GB published-site ceiling and a soft 100 GB/month bandwidth limit, so keep image growth and traffic in mind ([Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)). The site build is a deterministic snapshot (seed 42); subsequent user drafts can use their own seed.
+still logs visitor IP addresses for security ([Pages privacy note](https://docs.github.com/en/github/working-with-github-pages/about-github-pages)), but this app does not transmit draft data. The current four-preset build is about 90 MB and bundles 338 local card images. GitHub Pages is free for public repositories, has a 1 GB published-site ceiling and a soft 100 GB/month bandwidth limit, so keep image growth and traffic in mind ([Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)). The site build is a deterministic snapshot (seed 42), which fixes flexible-house assignments; each user's draft seed independently controls pack shuffling and bot picks.
 
 ## Project Layout
 
@@ -198,7 +218,7 @@ assets/
 .env.example                   Optional local API-key template (copy to .env)
 data/
   cards.json                   Bundled current card metadata
-  cubes/*.txt                  The three documented cube definitions
+  cubes/*.txt                  Cube recipes and regression fixtures
 scripts/
   app.py                       CubeForge Studio home/control center
   sample_cards.py              Rendered mechanic examples used by the UI gallery
@@ -225,10 +245,13 @@ tests/                          Headless regression and integration tests
 The integration roadmap keeps game rules, card metadata, images, presets, and reports in
 step as the cube grows:
 
-- **Additional houses and multi-set presets:** the shipped presets are the seven-house
-  `full` cube and separate ten-house `expanded` cube. Future curated presets can add
-  more houses once card coverage, house icons, filler-token mappings, and balance data
-  are verified. Ironyx Rebels and Elders remain event-only; Ouboros needs a confirmed
+- **Additional houses and multi-set presets:** the `full` and `expanded` cubes remain
+  the curated seven- and ten-house drafts; `old-school` and `aember-skies` are set-based
+  sample recipes using rarity-weighted copies. Future curated presets can add houses
+  once card coverage, house icons, filler-token mappings, and balance data are verified.
+  Some Æmber Skies records list Ironyx Rebels as a flexible metadata option; the shipped
+  sample resolves copies within its seven active houses. Its filler-token mapping remains
+  available for custom pools. Elders remains event-only, and Ouboros needs a confirmed
   filler-token mapping before deckbuilding support.
 - **House Enhancements:** supported now, limited to one per card, rendered before
   standard added pips, preserved in exports, and included in the five-icon ceiling.
@@ -253,4 +276,4 @@ python -m py_compile cubeforge.py scripts/*.py scripts/stats/*.py
 python -m unittest discover -s tests -v
 ```
 
-GitHub Actions runs these tests and smoke-checks all three shipped cube definitions.
+GitHub Actions runs these tests and smoke-checks all four playable cube presets plus the enhancement fixture.

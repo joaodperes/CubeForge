@@ -18,7 +18,7 @@ TOKEN_NAMES: dict[str, str] = {
     'Sanctum': 'Defender',
     'Shadows': 'Prowler',
     'Untamed': 'Twilight Pixie',
-    # Optional houses for custom / multi-set cubes; not part of the 7-house base preset.
+    # Multi-set and set-based sample houses; not part of the 7-house base preset.
     'Saurian': 'Senator',
     'StarAlliance': 'Cadet',
     'Unfathomable': 'Cultist',
@@ -26,7 +26,8 @@ TOKEN_NAMES: dict[str, str] = {
     'Geistoid': 'Minion',
     'Skyborn': 'Corsair',
     'Redemption': 'Sentinel',
-    # Special-event houses: available to custom cubes, excluded from shipped presets.
+    # Supported for optional/custom assignments; the shipped Aember Skies preset
+    # resolves flexible cards within its seven active houses.
     'IronyxRebels': 'Minutemartian',
     'Elders': 'Researcher',
 }
@@ -85,7 +86,6 @@ DEFAULT_LINKED_CARDS: dict[str, list[str]] = {
         'Horseman of Death',
     ],
     'Timetraveller': ['Help from Future Self'],
-    'Master of 1': ['Master of 2', 'Master of 3'],
     'Com. Officer Gross': ['Com. Officer Hings'],
     'Ortannu the Chained': ['Ortannus Binding'],
     'Igon the Terrible': ['Igon the Green'],
@@ -98,6 +98,18 @@ DEFAULT_LINKED_CARDS: dict[str, list[str]] = {
         'Reckless Experimentation',
         'Rooftop Laboratory',
     ],
+    # Ship packages: the ship trigger carries its complete upgrade loadout.
+    'Eruption': ['Armored Spikes', 'Bigger Guns for Everyone'],
+    'Helichopper': ['Banshee Suit', 'Ethereal Adaptor'],
+    'Saucer 149': ['Gamma Blaster', 'Stealth Modifications'],
+    'Talon of Invidius': ['Pendra’s Box', 'Tomb of Agony'],
+    'Nautilus': ['Holo-Camo', 'Reallocation Accessory', 'Void Shields'],
+    'Nantucket': ['Efficient Æmber Burner', 'Lateral Thrusters', 'Torpefying Harpoon'],
+    'Æmberwind': ['Requisition Writ', 'Suggestion Box'],
+    # In Mass Mutation, these three Gigantics are always accompanied by It’s Coming...
+    'Deusillus': ['It’s Coming...'],
+    'Niffle Kong': ['It’s Coming...'],
+    'Ultra Gravitron': ['It’s Coming...'],
 }
 
 _ILLEGAL_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*]')

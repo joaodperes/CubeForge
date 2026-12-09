@@ -33,6 +33,8 @@
         <select id="preset-select">
           <option value="expanded">Expanded · 10 houses</option>
           <option value="full">Classic · 7 houses</option>
+          <option value="old-school">Old School · CotA + AoA</option>
+          <option value="aember-skies">Aember Skies</option>
         </select>
       </label>
       <label class="control-field">
@@ -59,6 +61,7 @@
     <nav class="tabbar" aria-label="Workflows">
       <button class="tab active" type="button" data-tab="draft-view" aria-selected="true">01 · Draft</button>
       <button class="tab" type="button" data-tab="deck-view" aria-selected="false">02 · Deckbuilder</button>
+      <button class="tab" type="button" data-tab="info-view" aria-selected="false">03 · Cube &amp; Rules</button>
     </nav>
 
     <section id="draft-view" class="workflow-view active" aria-labelledby="draft-title">
@@ -134,14 +137,118 @@
       </div>
     </section>
 
+    <section id="info-view" class="workflow-view info-view" aria-labelledby="info-title">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">CUBEFORGE FIELD GUIDE</p>
+          <h2 id="info-title">Cube &amp; draft rules</h2>
+        </div>
+        <p class="progress-label">A quick reference for the browser draft and its four cube recipes.</p>
+      </div>
+
+      <div class="info-grid">
+        <article class="panel info-card info-card-wide">
+          <p class="eyebrow">01 · THE DRAFT</p>
+          <h3>Six rounds, sixty picks</h3>
+          <div class="info-stat-row">
+            <span class="info-stat"><strong>6</strong> rounds</span>
+            <span class="info-stat"><strong>10</strong> cards per pack</span>
+            <span class="info-stat"><strong>60</strong> picks per player</span>
+          </div>
+          <p>Each seat starts with six 10-card packs. Choose one card on each pick; the bot seats select automatically, and the pack direction alternates between rounds. The draft pool is shuffled from the selected preset. Entering a draft seed reproduces the same pack order and bot choices for the same bundled pool.</p>
+          <p class="info-note">This is a fan-made draft format layered over KeyForge—not an official deck-generation or tournament format.</p>
+        </article>
+
+        <article class="panel info-card">
+          <p class="eyebrow">02 · BUILD A DECK</p>
+          <h3>36 slots across three houses</h3>
+          <ul class="info-list">
+            <li>Choose exactly <strong>three houses</strong>, with <strong>12 slots per house</strong> in the exported deck.</li>
+            <li>Each chosen house must contribute 6–12 effective slots: a normal card is 1; a Gigantic is 2 (both halves); each linked companion is 1.</li>
+            <li>House filler tokens are added automatically to bring each chosen house up to 12. Tokens are not draft picks.</li>
+            <li>Unselected drafted cards stay in your sideboard; only the validated 36-card deck is exported.</li>
+          </ul>
+        </article>
+
+        <article class="panel info-card">
+          <p class="eyebrow">03 · HOUSE ASSIGNMENT</p>
+          <h3>One copy, one house</h3>
+          <p>Some metadata lists more than one eligible house for a card. Each physical copy—including flexible-house specials, Skybeasts, and Anomalies—is assigned to exactly one eligible house before it enters the draft pool. Copies are balanced across the active houses where their options allow; a copy is never duplicated into several house pools.</p>
+          <p class="info-note">Cube generation is seeded and reproducible. The browser bundles use seed 42 for house assignments; the draft seed controls the subsequent pack shuffle and bot picks. A House Enhancement is separate: it visibly grants a second house to a card that has that enhancement.</p>
+        </article>
+
+        <article class="panel info-card info-card-wide">
+          <p class="eyebrow">04 · LINKED PACKAGES</p>
+          <h3>Draft the trigger; its companions come with it</h3>
+          <p>When a linked trigger is drafted, its listed companion cards are added automatically during deckbuilding and count toward that house’s 12 slots. Recipes omit those companions as standalone picks when their trigger is in the recipe. These are global cube rules—not special handling limited to Æmber Skies.</p>
+          <div class="info-table-wrap">
+            <table class="info-table">
+              <thead><tr><th scope="col">Trigger</th><th scope="col">Automatically linked cards</th></tr></thead>
+              <tbody>
+                <tr><td>Horseman of Pestilence</td><td>Horseman of Famine · Horseman of War · Horseman of Death</td></tr>
+                <tr><td>Timetraveller</td><td>Help from Future Self</td></tr>
+                <tr><td>Com. Officer Gross</td><td>Com. Officer Hings</td></tr>
+                <tr><td>Ortannu the Chained</td><td>Ortannus Binding</td></tr>
+                <tr><td>Igon the Terrible</td><td>Igon the Green</td></tr>
+                <tr><td>Socraterosaurus</td><td>Platopelta · Aristotlmimus</td></tr>
+                <tr><td>Omnipus</td><td>Tentaclid</td></tr>
+                <tr><td>Thing from the Deep</td><td>Open the Seal</td></tr>
+                <tr><td>Chenille</td><td>Bombyx · Fifalde</td></tr>
+                <tr><td>Shadys</td><td>Purse-a-phone</td></tr>
+                <tr><td>Groundbreaking Discovery</td><td>Reckless Experimentation · Rooftop Laboratory</td></tr>
+                <tr><td>Eruption</td><td>Armored Spikes · Bigger Guns for Everyone</td></tr>
+                <tr><td>Helichopper</td><td>Banshee Suit · Ethereal Adaptor</td></tr>
+                <tr><td>Saucer 149</td><td>Gamma Blaster · Stealth Modifications</td></tr>
+                <tr><td>Talon of Invidius</td><td>Pendra’s Box · Tomb of Agony</td></tr>
+                <tr><td>Nautilus</td><td>Holo-Camo · Reallocation Accessory · Void Shields</td></tr>
+                <tr><td>Nantucket</td><td>Efficient Æmber Burner · Lateral Thrusters · Torpefying Harpoon</td></tr>
+                <tr><td>Æmberwind</td><td>Requisition Writ · Suggestion Box</td></tr>
+                <tr><td>Deusillus · Niffle Kong · Ultra Gravitron</td><td>It’s Coming...</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="info-note">Tomes Gigantica and Digging Up the Monster are Gigantic tutors, not fixed linked packages. Tomes Gigantica’s 13 metadata houses are options for one flexible-house copy—not 13 copies. The Golden Queen is a Gigantic, but its appearance alongside Tomes Gigantica does not create an automatic link.</p>
+        </article>
+
+        <article class="panel info-card">
+          <p class="eyebrow">05 · SHARDS</p>
+          <h3>Three copies of each; no Shard links</h3>
+          <p>Every Shard in the two set-based sample cubes appears three times to raise its draft frequency. Shards stay independent picks: drafting one never auto-adds another Shard.</p>
+          <p><strong>Old School:</strong> Greed, Hate, Hope, Knowledge, Life, Pain, Strength.</p>
+          <p><strong>Æmber Skies:</strong> Change, Courage, Hate, Knowledge, Pain, Resurgence, Strength.</p>
+        </article>
+
+        <article class="panel info-card">
+          <p class="eyebrow">06 · CUBE RECIPES</p>
+          <h3>Choose a composition</h3>
+          <div class="info-table-wrap">
+            <table class="info-table composition-table">
+              <thead><tr><th scope="col">Preset</th><th scope="col">Pool and composition</th></tr></thead>
+              <tbody>
+                <tr><td><strong>Classic</strong><br>7 houses</td><td>580 draftable copies in the curated classic seven-house cube, plus its seven filler-token types.</td></tr>
+                <tr><td><strong>Expanded</strong><br>10 houses</td><td>599 draftable copies across Brobnar, Dis, Logos, Mars, Sanctum, Shadows, Untamed, Saurian, Star Alliance, and Unfathomable. The original trio of Gigantics carries It’s Coming... as a linked card.</td></tr>
+                <tr><td><strong>Old School</strong><br>CotA + AoA</td><td>1,141 standalone draftable copies across Brobnar, Dis, Logos, Mars, Sanctum, Shadows, and Untamed. Unique titles are deduplicated across the two sets; copies follow 3 Common / 2 Uncommon / 1 other, with each Shard boosted to three.
+                <tr><td><strong>Æmber Skies</strong><br>7 houses</td><td>577 standalone draftable copies from the Æmber Skies pool: Brobnar, Dis, Ekwidon, Geistoid, Logos, Mars, and Skyborn. It uses 3 Common / 2 Uncommon / 1 other, with each Shard boosted to three and ship upgrades linked to their ship.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="info-note">Copy totals count standalone draftable cards; automatically linked companions and house filler tokens are not separate picks.</p>
+        </article>
+      </div>
+    </section>
+
     <footer class="site-footer">
       <span>CubeForge is an unofficial fan-made KeyForge drafting tool.</span>
       <span>Draft results are not stored, but you can download them after the draft.</span>
     </footer>
   </main>
   <div id="card-preview" class="card-preview" hidden aria-hidden="true">
-    <img id="preview-image" alt="">
-    <div id="preview-caption"></div>
+    <div id="preview-image-wrap"></div>
+    <div id="preview-caption" class="card-preview-caption"></div>
+    <div id="preview-linked" class="card-preview-linked" hidden>
+      <strong>Brings with it</strong>
+      <ul id="preview-linked-list"></ul>
+    </div>
   </div>
 </body>
 </html>

@@ -1,4 +1,4 @@
-# CubeForge Expanded Multi-Set Cube (10 Houses, 600 Draftable Cards + 10 Filler Tokens)
+# CubeForge Expanded Multi-Set Cube (10 Houses, 599 Draftable Cards + 10 Filler Tokens)
 # Spans Call of the Archons through Aember Skies & Prophetic Visions.
 # Includes natural enhancement-granting cards, Gigantics, and Special/Linked packages.
 # --- Brobnar (60 cards + token) ---
@@ -469,7 +469,6 @@ Thero Centurion
 Sedimentary Nap
 Saurus Rex
 Ostracize
-Its Coming...
 Enlist Numeri
 Degenerate Decor
 Axiom of Grisk
