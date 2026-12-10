@@ -3,7 +3,7 @@
 # Linked companions are omitted as standalone picks and come with their trigger.
 # Each of the seven included Shards is boosted to 3 copies; Shards are not linked to each other.
 # 573 standalone draftable copies (linked companions are added by triggers).
-# Linked companions omitted: Armored Spikes; Banshee Suit; Bigger Guns for Everyone; Empyrean Charge; Efficient Æmber Burner; Ethereal Adaptor; Flint's Legend; Flint's Stash; Gamma Blaster; Help from Future Self; Holo-Camo; Lateral Thrusters; Pendra’s Box; Purse-a-phone; Reallocation Accessory; Requisition Writ; Stealth Modifications; Suggestion Box; Tomb of Agony; Torpefying Harpoon; Treasure Island; Void Shields
+# Linked companions omitted: Armored Spikes; Banshee Suit; Bigger Guns for Everyone; Empyrean Charge; Efficient aember Burner; Ethereal Adaptor; Flint's Legend; Flint's Stash; Gamma Blaster; Help from Future Self; Holo-Camo; Lateral Thrusters; Pendra’s Box; Purse-a-phone; Reallocation Accessory; Requisition Writ; Stealth Modifications; Suggestion Box; Tomb of Agony; Torpefying Harpoon; Treasure Island; Void Shields
 # --- Aember Skies ---
 Belcher
 Brothers in Battle
@@ -176,7 +176,7 @@ Soul Exchange
 Talent Scout
 Three Sheets to the Wind
 Transitory Philosopher
-Æmberwind
+aemberwind
 Change Agent
 Change Agent
 Cogg Miller

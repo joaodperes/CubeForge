@@ -44,14 +44,13 @@ with, sponsored by, or endorsed by Decks of KeyForge or Ghost Galaxy. See
 - The house's filler token completes any remaining slots up to 12.
 - A linked trigger brings its full companion package automatically; companions are not
   separate picks where the recipe includes the trigger, and each linked card counts as
-  one deck slot. The seven ship packages are global cube rules, not Æmber Skies-only
-  behavior. The original Mass Mutation Gigantics—Deusillus, Niffle Kong, and
-  Ultra Gravitron—also bring *It’s Coming...*.
-- In Draconian Measures automatic-support mode, every physical Gigantic copy receives
-  one random support card from the set’s three-card support pool, chosen with replacement
-  at draft start. The seed makes these assignments reproducible. Manual-support mode
-  uses only explicit mappings in `data/linked_cards.json`; no DM Gigantic pairs are
-  guessed, and none are currently registered.
+  one deck slot. The seven ship packages are generic linked-card rules, not aember
+  Skies-only behavior. Gigantic supports are assigned separately in each cube recipe.
+- Each Draconian Measures Gigantic copy has a preset support assignment in
+  `data/cubes/draconian-measures.txt`. Keep the preset assignments by default, or uncheck
+  the support option to choose a support at random, with replacement, from that recipe's
+  three-card pool at draft start. The draft seed makes random assignments reproducible.
+  Gigantic supports are cube-specific recipe data, not generic linked packages.
 - Ouboros cards are draftable, but Ouboros is not yet available in deck export because
   the project has no configured Ouboros filler-token card.
 - Multi-house, Skybeast, and Anomaly physical copies are assigned to exactly one eligible
@@ -90,31 +89,44 @@ house-to-token mappings; token art is read from `assets/cards/`.
 
 ## Cube Development: One Source of Truth
 
-Editable cube recipes live in `data/cubes/`; each file is one card copy per line (optionally
-with a manual enhancement annotation), repeated titles mean repeated copies, and lines
-beginning with `#` are comments:
+Editable cube recipes live in `data/cubes/`; each file is one card copy per line. Repeated
+titles mean repeated copies, and lines beginning with `#` are comments/directives. A line
+may carry per-copy enhancement and Gigantic-support annotations:
 
 | CLI preset | Definition file | Purpose |
 | --- | --- | --- |
 | `full` | `data/cubes/full.txt` | Base classic seven-house cube |
-| `aember-skies` | `data/cubes/aember-skies.txt` | Æmber Skies, with rarity-based copy counts |
-| `draconian-measures` | `data/cubes/draconian-measures.txt` | Draconian Measures, rarity-weighted with seed-42 per-copy enhancements |
-| `enhancement-test` | `data/cubes/enhancement-test.txt` | Regression/stress-test fixture, not a normal play list |
+| `aember-skies` | `data/cubes/aember-skies.txt` | aember Skies, with rarity-based copy counts |
+| `draconian-measures` | `data/cubes/draconian-measures.txt` | Draconian Measures, rarity-weighted with seed-42 per-copy enhancements and Gigantic supports |
 
-The two set-draft recipes use **3 copies per Common, 2 per Uncommon, and 1 per Rare/Special**; titles are deduplicated across reprints, and tokens plus linked companions are omitted as standalone picks. Æmber Skies also boosts each included Shard to three copies; those Shards remain standalone picks. **Master of 1, Master of 2, and Master of 3 are separate standalone cards**, not a linked package. Draconian Measures has 527 standalone draft picks; its seven Gigantic copies receive one support each at draft start in automatic mode.
+The two set-draft recipes use **3 copies per Common, 2 per Uncommon, and 1 per Rare/Special**; titles are deduplicated across reprints, and tokens plus linked companions are omitted as standalone picks. aember Skies also boosts each included Shard to three copies; those Shards remain standalone picks. **Master of 1, Master of 2, and Master of 3 are separate standalone cards**, not a linked package. Draconian Measures has 527 standalone draft picks and seven Gigantic copies. Each Gigantic's preset support is written on its recipe line; unchecking the preset-support option rerolls from the recipe's support pool at draft start.
 
-`data/linked_cards.json` is the contributor-editable registry for linked packages: each
-object key is a trigger title and its array lists companion titles in deck-list order.
-When a recipe includes a trigger, omit its companions as standalone lines. Ordinary
-packages require an explicit mapping in this file; CubeForge does not infer them from
-card text, metadata, or set co-occurrence. The generator, Studio, Browser Lab, and Info
-page read the same registry. `data/gigantic_support_cards.json` marks companion-only
-support cards. Explicit support links are validated so a Gigantic has at most one support
-and both cards share a set. The Draconian Measures automatic mode is separate: it picks
-with replacement from that set’s three support cards for each physical Gigantic copy at
-draft start. The **Use explicit Gigantic support mappings only** setting disables that
-random assignment and uses only registered links; no DM Gigantic mappings are currently
-in `data/linked_cards.json`.
+`data/linked_cards.json` is the contributor-editable registry for generic linked
+packages: each object key is a trigger title and its array lists companion titles in
+deck-list order. When a recipe includes a trigger, omit its companions as standalone
+lines. Ordinary packages require an explicit mapping in this file; CubeForge does not
+infer them from card text, metadata, or set co-occurrence. The generator, Studio,
+CubeForge Lab, and Info page read the same registry. Gigantic-support candidates and
+per-copy assignments are instead declared in the corresponding cube recipe, keeping
+set-specific links out of the generic registry.
+
+For manual per-copy assignments, annotate recipe lines. Repeated card-title lines are
+separate copies and may have different enhancements and supports:
+
+```text
+# @gigantic-support-pool: Build Your Champion
+# @gigantic-support-pool: Digging Up the Monster
+# @gigantic-support-pool: Tomes Gigantica
+# @manual-gigantic-supports
+Gigantor | GiganticSupport=Build Your Champion
+Monster Zero | Enh.Capture=1; GiganticSupport=Digging Up the Monster
+```
+
+The support-pool directives list eligible, non-standalone companions for this cube.
+`@manual-gigantic-supports` requires one `GiganticSupport=Title` assignment for every
+physical Gigantic copy. Keep that option checked to use the recipe's exact assignments;
+uncheck it to draw a replacement support from the same pool at draft start. A draft seed
+makes the reroll reproducible.
 
 For a manually designed enhancement list, annotate each physical copy on its recipe
 line. Repeated card-title lines are separate copies and may have different assignments:
@@ -132,9 +144,9 @@ five-icon limit applies, and Power Counter pips are creature-only. Studio’s ma
 checkbox uses these recipe annotations instead of redistributing the finite inventory.
 
 The Draconian Measures recipe freezes the finite inventory with a seed-42 allocation on
-each physical copy: **Enh.Amber 10, Enh.Capture 29, Enh.Draw 3, Enh.Damage 14,
-Enh.Discard 15, and Enh.Power 45**. The linked *Open the Seal* companion contributes
-its source pips through *Thing from the Deep*; it is not a standalone draft pick.
+each physical copy: **Enh.Amber 12, Enh.Capture 29, Enh.Draw 3, Enh.Damage 14,
+Enh.Discard 19, and Enh.Power 45**. The three linked *Open the Seal* copies contribute
+their source pips through *Thing from the Deep*; they are not standalone draft picks.
 
 There is **no second `cards.txt` source list**. `data/cards.json` is the metadata database,
 not a cube recipe. Generated `cube.md` tables and CSV files are build outputs; CubeForge
@@ -145,30 +157,29 @@ by Git.
 
 The main `full` definition stays at seven houses because that is the intended base
 cube. `aember-skies` and `draconian-measures` are the available rarity-weighted set drafts.
-The `enhancement-test` definition is kept only for tests and feature checks. Custom lists
-can be supplied with `--preset custom`.
+Custom lists can be supplied with `--preset custom`.
 
 ## Enhancements and Card Mechanics
 
-- **Standard enhancements:** Æmber, Capture, Draw, Damage, Discard, and the Draconian
+- **Standard enhancements:** aember, Capture, Draw, Damage, Discard, and the Draconian
   Measures **+1 Power Counter** icon. Power Counter pips are only assigned to creatures.
-- **Finite bonus-icon inventory:** Æmber, Capture, Draw, Damage, Discard, and the
+- **Finite bonus-icon inventory:** aember, Capture, Draw, Damage, Discard, and the
   Draconian Measures **+1 Power Counter** icon are sourced from metadata on non-token
   recipe cards and their linked companions. The generator redistributes only those
   available counts across eligible cube copies; it does not invent extra icons. Power
   Counter pips are assigned only to creatures.
-- **Five-icon ceiling:** printed Æmber icons plus assigned bonus icons must not exceed
-  five. Thus a card with three printed Æmber icons can receive at most two additional
+- **Five-icon ceiling:** printed aember icons plus assigned bonus icons must not exceed
+  five. Thus a card with three printed aember icons can receive at most two additional
   icons total. Icons left over when no eligible capacity remains are reported in the
   generation diagnostics.
-- Bonus pips use project artwork in `assets/enhancements/`. The enhanced Æmber pip
+- Bonus pips use project artwork in `assets/enhancements/`. The enhanced aember pip
   keeps the exact silhouette of `amber.png`, with an electric-blue fill and lightning
-  effect clipped inside that shape. Other non-Æmber bonus pips use the blue-white accent
+  effect clipped inside that shape. Other non-aember bonus pips use the blue-white accent
   beside the icon; regular printed icons remain part of the card art.
 - In automatic enhancement mode, a draft seed makes bonus-icon placement reproducible.
   Manual mode instead reads the exact per-copy icons written in the cube recipe.
-- Draconian Measures automatic support assignment is seeded per physical Gigantic copy
-  and uses replacement; manual-support mode reads only explicit linked-card mappings.
+- Gigantic support rerolls use the recipe's cube-local candidate pool, with replacement;
+  preset mode keeps the exact per-copy support assignments written in the recipe.
 - House icons are loaded from `assets/houses/`; missing house-icon art uses a small
   text-free geometric fallback.
 
@@ -193,15 +204,16 @@ repeatable for the same recipe and metadata. Leave the seed blank for a fresh ru
 **Use manual per-card enhancement assignments** checkbox applies the `Enh.*` values
 authored on each cube-list line instead of redistributing the source-card inventory; a
 selected list must include manual annotations or the `# @manual-enhancements` directive.
-The separate **Use explicit Gigantic support mappings only** setting disables random
-Draconian Measures support assignment and reads only `data/linked_cards.json`.
+The separate **Use the preset Gigantic-support assignments from the cube recipe** setting
+keeps each Gigantic's annotated support; uncheck it to choose a random support from the
+recipe pool at draft time.
 
 Cube recipes and preset names are managed from one catalog. Edit `data/cubes/*.txt` to
 change the cards; repeated lines mean repeated copies. Add or rename a preset in
 `data/cube_presets.json`: its `name` points directly to `data/cubes/<name>.txt`, and its
 `displayName`, description, output stem, default selection, and Lab visibility are read by
 Studio, the CLI, and the static-site builder. Entries without a matching `.txt` recipe are
-omitted from the available preset lists. The Browser Lab dropdown is generated from that
+omitted from the available preset lists. The CubeForge Lab dropdown is generated from that
 same catalog at build time; there is no second preset-label map to keep in sync. A one-off
 custom recipe can be built from the CLI with `--preset custom --card-list path/to/list.txt`.
 
@@ -238,8 +250,8 @@ python cubeforge.py --preset full --seed 42 --prepare-only
 # Generate Draconian Measures, run 10 bot drafts, and write reports
 python cubeforge.py --preset draconian-measures --players 4 --seed 42 --simulate 10 --prepare-only
 
-# Use explicit Gigantic support mappings only instead of random DM support assignment
-python cubeforge.py --preset draconian-measures --seed 42 --manual-gigantic-supports --prepare-only
+# Randomize Gigantic supports from the cube recipe instead of using its preset assignments
+python cubeforge.py --preset draconian-measures --seed 42 --random-gigantic-supports --prepare-only
 
 # Generate the other rarity-weighted set draft
 python cubeforge.py --preset aember-skies --seed 42 --prepare-only
@@ -268,15 +280,15 @@ flexible-house assignments are fixed when the static site is built. The Deckbuil
 appears after the draft is complete. **Cube Contents** shows the selected preset’s cards
 grouped by house, with per-title copy counts, linked companions, and hover image previews.
 **Info & Rules** contains the drafting guide and house-token card previews. Draft results
-stay in the current tab unless you explicitly download them.
+are not stored, but you may download them at the end.
 
 If a recipe contains `# @manual-enhancements` or inline `Enh.*` assignments, the Lab
-bundle includes a **Use manual enhancement assignments** checkbox. It starts checked, so
-the draft uses the authored placements; uncheck it for normal seed-based per-run
-enhancement assignment. Draconian Measures also has a separate **Use explicit Gigantic
-support mappings only** checkbox: unchecked, it chooses one of the three set support cards
-with replacement for each physical Gigantic; checked, only explicit registry links are
-used. Ouboros remains draftable, but cannot be selected for deck export until its filler
+bundle includes a **Use preset assignments** checkbox. It starts checked, so the draft
+uses the authored placements; uncheck it for normal seed-based per-run enhancement
+assignment. Recipes with `# @manual-gigantic-supports` also expose a **Use preset
+assignments** support checkbox. Checked keeps each Gigantic's recipe annotation; uncheck
+to randomly select one support per physical Gigantic, with replacement, from that recipe's
+pool. Ouboros remains draftable, but cannot be selected for deck export until its filler
 token is configured. The Lab does not include the Studio control center, metadata refresh,
 cube generation, or stats tools; the local Python/Tkinter app remains the full-featured
 version.
@@ -308,9 +320,8 @@ assets/
 data/
   cards.json                   Bundled current card metadata
   cube_presets.json             Single catalog for recipe files, labels, and preset options
-  linked_cards.json             Contributor-editable trigger-to-companion packages
-  gigantic_support_cards.json   Support-card titles that are companion-only
-  cubes/*.txt                  Cube recipes and regression fixtures
+  linked_cards.json             Contributor-editable generic linked packages
+  cubes/*.txt                  Cube recipes with per-copy annotations and support pools
 scripts/
   app.py                       CubeForge Studio home/control center
   sample_cards.py              Rendered mechanic examples used by the UI gallery
@@ -326,7 +337,7 @@ scripts/
   stats/cube_stats.py          Charts and balance reports
   tests/test_cubeforge.py      Headless regression and integration tests
 web/
-  index.html, app.js, styles.css, favicon.svg Static Browser Lab UI and favicon
+  index.html, app.js, styles.css, favicon.svg Static CubeForge Lab UI and favicon
 logs/                          Local runtime logs; ignored
 output/
   cubes/ reports/               Generated cube tables and balance reports; ignored
@@ -341,7 +352,7 @@ step as the cube grows:
 - **Additional houses and set drafts:** `full` remains the curated seven-house base;
   `aember-skies` and `draconian-measures` are rarity-weighted set drafts. Future curated
   presets can add houses once card coverage, house icons, filler-token mappings, and
-  balance data are verified. Some Æmber Skies records list Ironyx Rebels as a flexible
+  balance data are verified. Some aember Skies records list Ironyx Rebels as a flexible
   metadata option; the shipped sample resolves copies within its seven active houses.
   Its filler-token mapping remains available for custom pools. Elders remains event-only.
   Ouboros is draftable in Draconian Measures but remains unavailable in deck export until
@@ -352,8 +363,8 @@ step as the cube grows:
   against capacity, export, and browser-bundle behavior.
 - **Gigantics:** drafted as one card entry and charged two deck slots; the deck export
   expands that pick into its Top and Bottom halves. Split-half drafting is not part of
-  the current workflow. Draconian Measures assigns one support at random per physical
-  copy by default; the manual-support option uses explicit registry mappings only.
+  the current workflow. Cube recipes carry per-copy preset support assignments and the
+  candidate pool for reproducible draft-time rerolls.
 - **Linked cards:** supported as a trigger plus its companion package. Companions are
   added automatically during deckbuilding and count toward that house's 12-card limit.
   Additional linked packages should be verified against metadata before being added.
@@ -363,14 +374,14 @@ step as the cube grows:
 - **Headless simulation:** the CLI can run seeded bot drafts without opening Tkinter and
   feed legality results into balance reports. Future work can expand batch scenarios
   and comparative preset summaries without changing the desktop workflow.
-- **Human multiplayer drafting:** remains on the roadmap, deferred until the Browser Lab
+- **Human multiplayer drafting:** remains on the roadmap, deferred until the CubeForge Lab
   and Studio are feature-complete. Multiplayer is not part of this implementation.
 
 ## Project Technical Development
 
 The Python CLI, Studio, simulator, deck validator, and static-site builder share recipe
 parsing, card metadata, linked-package rules, and enhancement generation under `scripts/`.
-The Browser Lab is a static client: `scripts/build_static_site.py` bundles the selected
+The CubeForge Lab is a static client: `scripts/build_static_site.py` bundles the selected
 preset data and local images, while `web/app.js` handles seeded drafting, previews, and
 deckbuilding. Keep recipes and JSON registries as the source of truth; generated Markdown,
 CSV, reports, and site bundles are outputs under `output/`.

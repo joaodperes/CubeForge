@@ -23,4 +23,3 @@ jobs:
           python cubeforge.py --preset full --seed 42 --prepare-only --stats
           python cubeforge.py --preset draconian-measures --seed 42 --players 4 --simulate 2 --prepare-only
           python cubeforge.py --preset aember-skies --seed 42 --prepare-only
-          python cubeforge.py --preset enhancement-test --seed 42 --prepare-only

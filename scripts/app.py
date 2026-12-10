@@ -1,6 +1,7 @@
 """Tkinter control center for normal CubeForge use."""
 from __future__ import annotations
 
+import json
 import os
 import queue
 import subprocess
@@ -14,6 +15,7 @@ from PIL import ImageTk
 from .cube_definition import read_cube_titles
 from .cubeforge import prepare_cube, refresh_card_database
 from .fetch_card_images import fetch_card_images
+from .mechanics import display_text
 from .paths import (
     CARD_DATA_PATH,
     CARD_IMAGES_DIR,
@@ -73,7 +75,7 @@ class CubeForgeApp:
         self.seed = tk.StringVar(value='')
         self.simulations = tk.StringVar(value='10')
         self.manual_enhancements = tk.BooleanVar(value=False)
-        self.manual_gigantic_supports = tk.BooleanVar(value=False)
+        self.manual_gigantic_supports = tk.BooleanVar(value=True)
 
         ttk.Label(setup, text='Cube list').grid(row=0, column=0, sticky='w', padx=(0, 8), pady=5)
         preset_box = ttk.Combobox(
@@ -109,12 +111,12 @@ class CubeForgeApp:
         ).grid(row=4, column=0, columnspan=4, sticky='w', pady=(0, 4))
         ttk.Checkbutton(
             setup,
-            text='Use explicit Gigantic support mappings only (disable random Draconic Measures supports)',
+            text='Use the preset Gigantic-support assignments from the cube recipe',
             variable=self.manual_gigantic_supports,
         ).grid(row=5, column=0, columnspan=4, sticky='w', pady=(4, 2))
         ttk.Label(
             setup,
-            text='When off, each Draconic Measures Gigantic copy gets one random support with replacement; the draft seed makes it repeatable. Manual mode reads only data/linked_cards.json.',
+            text='Uncheck to assign a support card to each Gigantic at random. The draft seed makes those choices repeatable.',
             wraplength=self.window_width - 75,
         ).grid(row=6, column=0, columnspan=4, sticky='w', pady=(0, 4))
 
@@ -157,7 +159,7 @@ class CubeForgeApp:
                 'Only the explicit “Update card metadata” action needs DOK_API_KEY in .env. '
                 'Image fetching uses the URLs already in cards.json and skips existing image files. '
                 'Ordinary linked packages require explicit mappings in data/linked_cards.json; links are not inferred. '
-                'Draconic Measures supports are chosen with replacement per Gigantic at draft start unless explicit-only support mode is enabled. '
+                'Cube-specific candidates and per-copy Gigantic support assignments are declared in each cube recipe; unchecking the option rerolls from that recipe pool. '
                 'Card-data credit: Decks of KeyForge (https://decksofkeyforge.com/). Ghost Galaxy (https://keyforging.com/) owns the KeyForge IP. This is an unofficial fan project, not affiliated with or endorsed by either.'
             ),
             wraplength=self.window_width - 55,
@@ -338,8 +340,11 @@ class CubeForgeApp:
                 'CUBEFORGE_LOG_DIR': str(PROJECT_ROOT / 'logs'),
                 'CUBEFORGE_PRESET': str(settings['preset']),
                 'CUBEFORGE_MANUAL_GIGANTIC_SUPPORTS': (
-                    '1' if settings['manual_gigantic_supports'] else '0'
+                    '1' if result['manual_gigantic_supports'] else '0'
                 ),
+                'CUBEFORGE_GIGANTIC_SUPPORT_POOL': json.dumps([
+                    display_text(title) for title in result['gigantic_support_pool']
+                ]),
             })
             if settings['seed'] is not None:
                 env['CUBEFORGE_SEED'] = str(settings['seed'])
@@ -348,11 +353,11 @@ class CubeForgeApp:
             subprocess.Popen([sys.executable, '-m', 'scripts.draft_ui'], cwd=PROJECT_ROOT, env=env)
             icon_count = sum(result.get('diagnostics', {}).get('enh_assigned', {}).values())
             support_note = ''
-            if settings['preset'] == 'draconian-measures':
+            if result['gigantic_support_pool']:
                 support_note = (
-                    ' Manual Gigantic-support mode uses only explicit registry links.'
-                    if settings['manual_gigantic_supports'] else
-                    ' Each physical Gigantic copy will get one random support at draft start; a supplied seed makes the choice repeatable.'
+                    ' The recipe’s preset per-copy Gigantic-support assignments will be used.'
+                    if result['manual_gigantic_supports'] else
+                    ' One support will be selected at random for each physical Gigantic at draft start.'
                 )
             return (
                 f"Draft window opened with {result['pool_size']} card copies from "

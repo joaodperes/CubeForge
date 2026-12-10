@@ -93,7 +93,7 @@
   }
 
   function displayText(value) {
-    return String(value ?? '').replace(/[\u00c6\u00e6]/g, (char) => char === 'Æ' ? 'Ae' : 'ae');
+    return String(value ?? '').replace(/[\u00c6\u00e6]/g, 'ae');
   }
 
   function escapeXml(value) {
@@ -327,7 +327,7 @@
   function serializedCard(card, index) {
     const record = {
       id: index + 1,
-      card: card.title,
+      card: displayText(card.title),
       copy_id: card.copyId,
       house: card.house,
       amber: card.amber || 0,
@@ -337,7 +337,7 @@
     };
     if (card.isGigantic) record.is_gigantic = true;
     if (card.rarity) record.rarity = card.rarity;
-    if (linkedCards(card).length) record.linked_cards = [...linkedCards(card)];
+    if (linkedCards(card).length) record.linked_cards = linkedCards(card).map(displayText);
     return record;
   }
 
@@ -466,7 +466,7 @@
         fetchStaticJson('filler-tokens.json'),
       ]);
       if (!Array.isArray(catalog) || !catalog.length) {
-        throw new Error('No cube presets were bundled for the Browser Lab.');
+        throw new Error('No cube presets were bundled for the CubeForge Lab.');
       }
       state.presetCatalog = new Map(catalog.map((preset) => [preset.name, preset]));
       state.linkedPackages = Array.isArray(linkedPackages) ? linkedPackages : [];
@@ -505,10 +505,13 @@
       state.pool = (state.data.cards || []).filter((card) => !card.isToken);
       state.giganticSupportPool = Array.isArray(state.data.giganticSupportPool)
         ? state.data.giganticSupportPool : [];
-      state.manualSupportAvailable = state.giganticSupportPool.length > 0
-        && state.pool.some((card) => card.isGigantic);
+      state.manualSupportAvailable = Boolean(
+        state.data.manualGiganticSupportsAvailable
+        && state.giganticSupportPool.length > 0
+        && state.pool.some((card) => card.isGigantic),
+      );
       elements.supportModeField.hidden = !state.manualSupportAvailable;
-      elements.supportModeToggle.checked = false;
+      elements.supportModeToggle.checked = state.manualSupportAvailable;
       state.manualAvailable = Boolean(
         state.data.manualAssignmentsAvailable && Array.isArray(state.data.manualCards),
       );
@@ -714,10 +717,12 @@
     let draftPool = useManualAssignments
       ? (state.data.manualCards || []).filter((card) => !card.isToken)
       : assignEnhancements(state.pool, state.data.enhancementInventory || {}, state.rng);
-    const useExplicitGiganticSupports = (
+    const usePresetGiganticSupports = (
       state.manualSupportAvailable && elements.supportModeToggle.checked
     );
-    if (state.manualSupportAvailable && !useExplicitGiganticSupports) {
+    const hasGiganticSupportPool = state.giganticSupportPool.length > 0
+      && draftPool.some((card) => card.isGigantic);
+    if (hasGiganticSupportPool && !usePresetGiganticSupports) {
       const supportRng = mulberry32((state.seed ^ 0x9E3779B9) >>> 0);
       draftPool = assignGiganticSupports(draftPool, state.giganticSupportPool, supportRng);
     }
@@ -750,8 +755,8 @@
     renderPickSummary();
     renderPack();
     const enhancementMode = useManualAssignments ? 'manual enhancement assignments' : 'seeded per-run enhancements';
-    const supportMode = state.manualSupportAvailable
-      ? (useExplicitGiganticSupports ? 'explicit Gigantic-support mappings' : 'seeded random Gigantic supports')
+    const supportMode = hasGiganticSupportPool
+      ? (usePresetGiganticSupports ? 'preset Gigantic-support assignments' : 'seeded random Gigantic supports')
       : '';
     const modeSummary = [enhancementMode, supportMode].filter(Boolean).join(' · ');
     setNotice(elements.loadStatus, `Draft started · ${state.preset} preset · ${modeSummary}. Picks stay in memory unless downloaded.`, 'good');
@@ -792,7 +797,6 @@
         `Pick ${displayText(card.title)}, ${houseName(card.house)}${companionLabel}`,
       );
       button.addEventListener('click', () => pickCard(index));
-      attachCardPreview(button, card);
       const image = createCardImage(card);
       const meta = document.createElement('span');
       meta.className = 'card-meta';
@@ -855,7 +859,6 @@
     elements.packCount.textContent = 'Complete';
     elements.draftProgress.textContent = `All six rounds complete`;
     elements.openDeckbuilder.disabled = state.players[0].length === 0;
-    setNotice(elements.loadStatus, 'Draft complete. Nothing has been saved; choose a download button if you want a local file.', 'good');
     if ($('#deck-view').classList.contains('active')) renderDeckbuilder();
   }
 
@@ -1117,9 +1120,9 @@
         if (!card || !card.copyId) throw new Error('A selected card is missing its copy ID.');
         if (seenCopyIds.has(card.copyId)) throw new Error(`Card copy selected more than once: ${card.copyId}`);
         seenCopyIds.add(card.copyId);
-        if (card.house !== house) throw new Error(`${card.title} does not belong to ${house}.`);
+        if (card.house !== house) throw new Error(`${displayText(card.title)} does not belong to ${house}.`);
         if (linkedCompanions.has(card.title)) {
-          throw new Error(`Linked companion “${card.title}” is already included by its trigger.`);
+          throw new Error(`Linked companion “${displayText(card.title)}” is already included by its trigger.`);
         }
         selectedTitles.add(card.title);
 
@@ -1128,16 +1131,16 @@
           const base = serializedCard(card, deck.length + entries.length);
           entries.push({
             ...base,
-            card: `${card.title} (Top Half)`,
-            gigantic_title: card.title,
+            card: `${displayText(card.title)} (Top Half)`,
+            gigantic_title: displayText(card.title),
             is_gigantic: true,
             is_gigantic_half: true,
             half: 'top',
           });
           entries.push({
             id: deck.length + entries.length + 2,
-            card: `${card.title} (Bottom Half)`,
-            gigantic_title: card.title,
+            card: `${displayText(card.title)} (Bottom Half)`,
+            gigantic_title: displayText(card.title),
             copy_id: `${card.copyId}:bottom`,
             house,
             amber: 0,
@@ -1152,16 +1155,13 @@
 
         for (const [companionIndex, companion] of linkedCards(card).entries()) {
           if (selectedTitles.has(companion)) {
-            throw new Error(`Linked companion “${companion}” was also selected manually in ${house}.`);
-          }
-          if (linkedCompanions.has(companion)) {
-            throw new Error(`Linked companion “${companion}” would be added more than once.`);
+            throw new Error(`Linked companion “${displayText(companion)}” was also selected manually in ${house}.`);
           }
           linkedCompanions.add(companion);
           linkedAdded += 1;
           entries.push({
             id: deck.length + entries.length + 1,
-            card: companion,
+            card: displayText(companion),
             house,
             copy_id: `linked:${card.copyId}:${companionIndex + 1}`,
             amber: 0,

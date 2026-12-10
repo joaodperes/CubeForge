@@ -12,7 +12,6 @@ on:
       - 'data/cards.json'
       - 'data/cube_presets.json'
       - 'data/linked_cards.json'
-      - 'data/gigantic_support_cards.json'
       - 'data/cubes/**'
       - 'assets/cards/**'
       - 'assets/houses/**'

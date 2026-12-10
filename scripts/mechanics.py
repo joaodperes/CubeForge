@@ -78,19 +78,10 @@ ENHANCEMENT_KEYS: tuple[str, ...] = (
     'Enh.Power',  # Draconian Measures +1 Power Counter bonus icon
 )
 DRACONIAN_MEASURES_EXPANSION = 'DRACONIAN_MEASURES'
-# Contributor-editable source of truth for all global linked packages and the
-# support cards that must never be independent draft picks.
+# Contributor-editable source of truth for ordinary trigger-to-companion packages.
+# Cube-specific Gigantic supports are declared and assigned in each cube recipe.
 DATA_DIR = Path(__file__).resolve().parents[1] / 'data'
 LINKED_CARDS_PATH = DATA_DIR / 'linked_cards.json'
-GIGANTIC_SUPPORT_CARDS_PATH = DATA_DIR / 'gigantic_support_cards.json'
-_GIGANTIC_SUPPORT_CARD_DATA = json.loads(GIGANTIC_SUPPORT_CARDS_PATH.read_text(encoding='utf-8'))
-if not isinstance(_GIGANTIC_SUPPORT_CARD_DATA, list) or not all(
-    isinstance(title, str) and title.strip() for title in _GIGANTIC_SUPPORT_CARD_DATA
-):
-    raise ValueError(f'Invalid gigantic support-card list in {GIGANTIC_SUPPORT_CARDS_PATH}')
-DEFAULT_GIGANTIC_SUPPORT_CARDS: frozenset[str] = frozenset(
-    title.strip() for title in _GIGANTIC_SUPPORT_CARD_DATA
-)
 _LINKED_CARDS_DATA = json.loads(LINKED_CARDS_PATH.read_text(encoding='utf-8'))
 if not isinstance(_LINKED_CARDS_DATA, dict) or not all(
     isinstance(trigger, str)
@@ -111,17 +102,24 @@ def house_display_name(house: str) -> str:
     return HOUSE_DISPLAY_NAMES.get(house, house)
 
 
+def display_text(value) -> str:
+    """Replace the ligature in user-facing text with the requested ``ae`` spelling."""
+    text = '' if value is None else str(value)
+    return text.replace('\u00c6', 'ae').replace('\u00e6', 'ae')
+
+
 def normalized_title(title: str) -> str:
-    """Normalize punctuation, accents, and case for unambiguous title matching."""
+    """Normalize punctuation, ligatures, accents, and case for title matching."""
+    ascii_title = str(title or '').replace('\u00c6', 'ae').replace('\u00e6', 'ae')
     return ''.join(
-        ch for ch in unicodedata.normalize('NFKD', title).casefold()
+        ch for ch in unicodedata.normalize('NFKD', ascii_title).casefold()
         if ch.isalnum()
     )
 
 
 def sanitize_filename(title: str) -> str:
-    """Return a cross-platform safe stem for a card title (safe on Windows/macOS/Linux)."""
-    cleaned = title.replace(' ', '_').replace("'", '')
+    """Return a cross-platform safe ASCII stem for a card title."""
+    cleaned = display_text(title).replace(' ', '_').replace("'", '')
     cleaned = _ILLEGAL_FILENAME_CHARS.sub('', cleaned)
     cleaned = re.sub(r'_+', '_', cleaned).strip('._')
     return cleaned or 'card'
@@ -145,80 +143,6 @@ def load_linked_cards(custom_path: str | Path | None = None) -> dict[str, list[s
     return registry
 
 
-def is_gigantic_support_card(title: str) -> bool:
-    """Whether ``title`` is reserved as a linked Gigantic support card."""
-    normalized = normalized_title(str(title or ''))
-    return any(normalized_title(support) == normalized for support in DEFAULT_GIGANTIC_SUPPORT_CARDS)
-
-
-def _expansion_names(record: dict) -> set[str]:
-    """Return known set identifiers for a metadata record."""
-    raw = record.get('expansions') or []
-    if isinstance(raw, dict):
-        raw = [raw]
-    names = set()
-    if isinstance(raw, list):
-        for printing in raw:
-            if isinstance(printing, dict):
-                name = printing.get('expansion') or printing.get('set') or printing.get('setName')
-                if name:
-                    names.add(str(name).strip().casefold())
-    for key in ('expansion', 'set', 'setName'):
-        value = record.get(key)
-        if isinstance(value, str) and value.strip():
-            names.add(value.strip().casefold())
-    return names
-
-
-def validate_gigantic_support_links(
-    cards: list[dict],
-    linked_registry: dict[str, list[str]],
-    support_cards: set[str] | frozenset[str] | None = None,
-    active_triggers: set[str] | None = None,
-) -> None:
-    """Reject unsupported Gigantic support links before they enter a draft pool.
-
-    A support-card companion is permitted only when the trigger is metadata-marked
-    gigantic, the trigger has no more than one support companion, and the two cards
-    have at least one printing in the same set. This validates explicit registry
-    entries; it never creates a card-to-support mapping.
-    """
-    support_titles = support_cards or DEFAULT_GIGANTIC_SUPPORT_CARDS
-    support_keys = {normalized_title(title) for title in support_titles}
-    records_by_title: dict[str, dict] = {}
-    for card in cards:
-        if isinstance(card, dict) and card.get('cardTitle'):
-            records_by_title.setdefault(normalized_title(str(card['cardTitle'])), card)
-
-    active_keys = {normalized_title(title) for title in active_triggers} if active_triggers is not None else None
-    for trigger, companions in linked_registry.items():
-        if active_keys is not None and normalized_title(trigger) not in active_keys:
-            continue
-        support_links = [companion for companion in companions if normalized_title(companion) in support_keys]
-        if not support_links:
-            continue
-        if len(support_links) > 1:
-            raise ValueError(
-                f'Gigantic {trigger!r} can link to at most one support card; found {support_links!r}.'
-            )
-        trigger_record = records_by_title.get(normalized_title(trigger))
-        if trigger_record is None:
-            raise ValueError(f'Cannot validate Gigantic support link for unknown trigger {trigger!r}.')
-        if not is_gigantic_card(trigger_record):
-            raise ValueError(f'Support card {support_links[0]!r} can only link from a Gigantic; {trigger!r} is not one.')
-        support_record = records_by_title.get(normalized_title(support_links[0]))
-        if support_record is None:
-            # Minimal custom metadata fixtures may omit the support card entirely; the
-            # generator will then omit that unavailable companion rather than infer it.
-            continue
-        shared_sets = _expansion_names(trigger_record) & _expansion_names(support_record)
-        if not shared_sets:
-            raise ValueError(
-                f'Gigantic support link {trigger!r} → {support_links[0]!r} is not verified: '
-                'the cards have no confirmed set in common.'
-            )
-
-
 def parse_linked_cards_field(value) -> list[str]:
     """Parse linked cards whether stored as a list or a semicolon-separated markdown string."""
     if not value:
@@ -226,48 +150,6 @@ def parse_linked_cards_field(value) -> list[str]:
     if isinstance(value, list):
         return [str(v).strip() for v in value if str(v).strip()]
     return [part.strip() for part in str(value).split(';') if part.strip()]
-
-
-def gigantic_support_pool_for_expansion(cards: list[dict], expansion: str) -> list[str]:
-    """Return linked-only Gigantic support titles printed in ``expansion``.
-
-    The support-card registry identifies which titles are companion-only; expansion
-    metadata, not shared-house membership, determines which supports belong to a
-    particular set. Results follow set card-number order for stable seeded choices.
-    """
-    expansion_key = str(expansion or '').strip().casefold()
-    support_keys = {normalized_title(title) for title in DEFAULT_GIGANTIC_SUPPORT_CARDS}
-    numbered_titles: dict[str, tuple[int, str]] = {}
-    for record in cards:
-        if not isinstance(record, dict):
-            continue
-        title = str(record.get('cardTitle') or '').strip()
-        if not title or normalized_title(title) not in support_keys:
-            continue
-        printings = record.get('expansions') or []
-        if isinstance(printings, dict):
-            printings = [printings]
-        matching_numbers = []
-        if isinstance(printings, list):
-            for printing in printings:
-                if not isinstance(printing, dict):
-                    continue
-                printed_set = str(
-                    printing.get('expansion') or printing.get('set') or printing.get('setName') or ''
-                ).strip().casefold()
-                if printed_set != expansion_key:
-                    continue
-                raw_number = str(printing.get('cardNumber') or '')
-                digits = ''.join(char for char in raw_number if char.isdigit())
-                matching_numbers.append(int(digits) if digits else 10**9)
-        if not matching_numbers and expansion_key not in _expansion_names(record):
-            continue
-        card_number = min(matching_numbers) if matching_numbers else 10**9
-        key = normalized_title(title)
-        candidate = (card_number, title)
-        if key not in numbered_titles or candidate < numbered_titles[key]:
-            numbered_titles[key] = candidate
-    return [title for _number, title in sorted(numbered_titles.values(), key=lambda item: (item[0], item[1].casefold()))]
 
 
 def assign_random_gigantic_supports(

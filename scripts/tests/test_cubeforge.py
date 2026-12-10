@@ -40,17 +40,14 @@ from scripts.draft_ui import (
     render_enhanced_amber_icon,
 )
 from scripts.mechanics import (
-    DEFAULT_GIGANTIC_SUPPORT_CARDS,
     DEFAULT_LINKED_CARDS,
     DRACONIAN_MEASURES_EXPANSION,
     ENHANCEMENT_KEYS,
     TOKEN_NAMES,
     assign_random_gigantic_supports,
-    gigantic_support_pool_for_expansion,
-    GIGANTIC_SUPPORT_CARDS_PATH,
     LINKED_CARDS_PATH,
+    display_text,
     is_gigantic_card,
-    validate_gigantic_support_links,
     card_deck_slots,
     normalized_title,
     resolve_card_image_path,
@@ -77,12 +74,14 @@ class DraftAndMechanicsTests(unittest.TestCase):
     def test_preset_catalog_is_canonical_and_omits_missing_recipe_files(self):
         self.assertEqual(
             [preset['name'] for preset in CUBE_PRESETS],
-            ['full', 'aember-skies', 'draconian-measures', 'enhancement-test'],
+            ['full', 'aember-skies', 'draconian-measures'],
         )
         for preset in CUBE_PRESETS:
             self.assertEqual(CUBE_LISTS[preset['name']].name, f"{preset['name']}.txt")
         self.assertNotIn('expanded', CUBE_LISTS)
         self.assertNotIn('old-school', CUBE_LISTS)
+        self.assertNotIn('enhancement-test', CUBE_LISTS)
+        self.assertFalse((ROOT / 'data' / 'cubes' / 'enhancement-test.txt').exists())
 
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder)
@@ -131,10 +130,16 @@ class DraftAndMechanicsTests(unittest.TestCase):
             'draconian-measures': {DRACONIAN_MEASURES_EXPANSION},
         }
         copies_by_rarity = {'Common': 3, 'Uncommon': 2}
-        support_keys = {normalized_title(title) for title in DEFAULT_GIGANTIC_SUPPORT_CARDS}
+        definitions = {
+            preset: read_cube_definition(CUBE_LISTS[preset], cards=records)
+            for preset in selected_sets
+        }
         expected_total = {'aember-skies': 573, 'draconian-measures': 527}
 
         for preset, expansion_names in selected_sets.items():
+            support_keys = {
+                normalized_title(title) for title in definitions[preset]['gigantic_support_pool']
+            }
             rarity_by_title = {}
             token_by_title = {}
             for record in records:
@@ -159,25 +164,24 @@ class DraftAndMechanicsTests(unittest.TestCase):
                 if normalized_title(companion) in set_keys
             }
             expected = Counter({
-                title: copies_by_rarity.get(rarity, 1)
+                normalized_title(title): copies_by_rarity.get(rarity, 1)
                 for title, rarity in rarity_by_title.items()
                 if not token_by_title[title]
                 and normalized_title(title) not in linked_companion_keys
                 and normalized_title(title) not in support_keys
             })
             for title in expected:
-                if title.startswith('Shard of '):
+                if title.startswith(normalized_title('Shard of ')):
                     expected[title] = 3
             actual = Counter(
-                entry['title']
-                for entry in read_cube_definition(CUBE_LISTS[preset], cards=records)['entries']
+                normalized_title(entry['title']) for entry in definitions[preset]['entries']
             )
             with self.subTest(preset=preset):
                 self.assertEqual(actual, expected)
                 self.assertEqual(sum(actual.values()), expected_total[preset])
                 self.assertTrue(all(actual[title] == 3 for title in actual if title.startswith('Shard of ')))
 
-    def test_global_ship_packages_and_documented_gigantic_support(self):
+    def test_global_linked_packages_preserve_counts_and_new_companions(self):
         expected_packages = {
             "Flint's Map": ["Flint's Legend", "Flint's Stash", 'Treasure Island'],
             'Titan Sentry': ['Empyrean Charge'],
@@ -186,8 +190,12 @@ class DraftAndMechanicsTests(unittest.TestCase):
             'Saucer 149': ['Gamma Blaster', 'Stealth Modifications'],
             'Talon of Invidius': ['Pendra’s Box', 'Tomb of Agony'],
             'Nautilus': ['Holo-Camo', 'Reallocation Accessory', 'Void Shields'],
-            'Nantucket': ['Efficient Æmber Burner', 'Lateral Thrusters', 'Torpefying Harpoon'],
-            'Æmberwind': ['Requisition Writ', 'Suggestion Box'],
+            'Nantucket': ['Efficient aember Burner', 'Lateral Thrusters', 'Torpefying Harpoon'],
+            'aemberwind': ['Requisition Writ', 'Suggestion Box'],
+            'Thing from the Deep': ['Open the Seal'] * 3,
+            'Groundbreaking Discovery': [
+                'Reckless Experimentation', 'Rooftop Laboratory', 'Dr. Verokter',
+            ],
         }
         self.assertTrue(LINKED_CARDS_PATH.is_file())
         self.assertEqual(
@@ -197,18 +205,62 @@ class DraftAndMechanicsTests(unittest.TestCase):
         for trigger, companions in expected_packages.items():
             self.assertEqual(DEFAULT_LINKED_CARDS[trigger], companions)
         for gigantic in ('Deusillus', 'Niffle Kong', 'Ultra Gravitron'):
-            self.assertEqual(DEFAULT_LINKED_CARDS[gigantic], ['It’s Coming...'])
+            self.assertNotIn(gigantic, DEFAULT_LINKED_CARDS)
+        self.assertNotIn('It’s Coming...', [name for links in DEFAULT_LINKED_CARDS.values() for name in links])
 
         records = json.loads((ROOT / 'data' / 'cards.json').read_text(encoding='utf-8'))
         by_title = {record.get('cardTitle'): record for record in records if record.get('cardTitle')}
-        self.assertEqual(by_title['Æmberwind']['cardTitle'], 'Æmberwind')
-        self.assertEqual(by_title['Efficient Æmber Burner']['cardTitle'], 'Efficient Æmber Burner')
+        aem = chr(0x00c6)
+        self.assertEqual(by_title[aem + 'mberwind']['cardTitle'], aem + 'mberwind')
+        self.assertEqual(by_title['Efficient ' + aem + 'mber Burner']['cardTitle'], 'Efficient ' + aem + 'mber Burner')
+        self.assertEqual(display_text(aem + 'mberwind'), 'aemberwind')
+        self.assertEqual(normalized_title(aem + 'mberwind'), normalized_title('aemberwind'))
         self.assertEqual(by_title['Pendra’s Box']['cardTitle'], 'Pendra’s Box')
         self.assertEqual(by_title['It’s Coming...']['cardTitle'], 'It’s Coming...')
+        self.assertIn('Dr. Verokter', by_title)
         self.assertEqual(len(by_title['Tomes Gigantica']['houses']), 13)
         self.assertFalse(by_title['Tomes Gigantica']['big'])
         self.assertTrue(by_title['The Golden Queen']['big'])
         self.assertNotIn('Tomes Gigantica', DEFAULT_LINKED_CARDS)
+
+    def test_generated_text_uses_ae_and_url_encodes_raw_asset_paths(self):
+        records = json.loads((ROOT / 'data' / 'cards.json').read_text(encoding='utf-8'))
+        aem = chr(0x00c6)
+        card = next(record for record in records if record.get('cardTitle') == aem + 'mberwind')
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            recipe = base / 'cube.txt'
+            cube = base / 'cube.md'
+            csv_out = base / 'cube.csv'
+            log = base / 'cube.log'
+            metadata = base / 'cards.json'
+            recipe.write_text('aemberwind\n', encoding='utf-8')
+            metadata.write_text(json.dumps([card]), encoding='utf-8')
+            generate_cube(
+                cards_txt=recipe,
+                cards_json=metadata,
+                output_md=cube,
+                log_file=log,
+                stats_csv=csv_out,
+                cards_dir=ROOT / 'assets' / 'cards',
+                skip_images=True,
+                seed=42,
+            )
+            for output in (cube, csv_out, log):
+                text = output.read_text(encoding='utf-8')
+                self.assertNotIn(aem, text)
+                self.assertNotIn(chr(0x00e6), text)
+            self.assertIn('aemberwind', cube.read_text(encoding='utf-8'))
+            self.assertIn('%C3%86mberwind.png', cube.read_text(encoding='utf-8'))
+            parsed = load_cube_md(cube)[0]
+            expected_art = ROOT / 'assets' / 'cards' / 'Ekwidon' / (aem + 'mberwind.png')
+            self.assertEqual(Path(parsed['ImageLink']).resolve(), expected_art.resolve())
+            self.assertEqual(
+                resolve_card_image_path(
+                    ROOT / 'assets' / 'cards', parsed['House'], parsed['CardTitle'], parsed['ImageLink'],
+                ),
+                expected_art,
+            )
 
     def test_recipe_auto_includes_big_metadata_without_card_type_or_house_expansion(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -256,7 +308,7 @@ class DraftAndMechanicsTests(unittest.TestCase):
             self.assertEqual(diag['gigantic_count'], 2)
             self.assertEqual({card['House'] for card in pool}, {'Dis', 'Logos'})
 
-    def test_requested_gigantics_are_metadata_marked_and_supports_are_linked_only(self):
+    def test_requested_gigantics_are_metadata_marked_and_cube_recipe_supports_are_manual(self):
         records = json.loads((ROOT / 'data' / 'cards.json').read_text(encoding='utf-8'))
         by_title = {
             normalized_title(record.get('cardTitle', '')): record
@@ -273,104 +325,74 @@ class DraftAndMechanicsTests(unittest.TestCase):
             record = by_title.get(normalized_title(title))
             self.assertIsNotNone(record, title)
             self.assertTrue(is_gigantic_card(record), title)
-        self.assertEqual(
-            DEFAULT_GIGANTIC_SUPPORT_CARDS,
-            set(json.loads(GIGANTIC_SUPPORT_CARDS_PATH.read_text(encoding='utf-8'))),
-        )
-        self.assertEqual(DEFAULT_LINKED_CARDS['Deusillus'], ['It’s Coming...'])
-        self.assertEqual(DEFAULT_LINKED_CARDS['Niffle Kong'], ['It’s Coming...'])
-        self.assertEqual(DEFAULT_LINKED_CARDS['Ultra Gravitron'], ['It’s Coming...'])
-        self.assertNotIn('Tomes Gigantica', DEFAULT_LINKED_CARDS)
+
+        self.assertFalse((ROOT / 'data' / 'gigantic_support_cards.json').exists())
+        for gigantic in ('Deusillus', 'Niffle Kong', 'Ultra Gravitron'):
+            self.assertNotIn(gigantic, DEFAULT_LINKED_CARDS)
+
+        recipe_path = ROOT / 'data' / 'cubes' / 'draconian-measures.txt'
+        definition = read_cube_definition(recipe_path, cards=records)
+        support_pool = [
+            'Build Your Champion', 'Digging Up the Monster', 'Tomes Gigantica',
+        ]
+        self.assertEqual(definition['gigantic_support_pool'], support_pool)
+        generic_linked_titles = {
+            normalized_title(title)
+            for trigger, companions in DEFAULT_LINKED_CARDS.items()
+            for title in (trigger, *companions)
+        }
+        self.assertTrue({normalized_title(title) for title in support_pool}.isdisjoint(generic_linked_titles))
+        self.assertTrue(definition['manual_gigantic_supports'])
+        expected_assignments = {
+            'The Golden Queen': 'Tomes Gigantica',
+            'Gigantor': 'Build Your Champion',
+            'Monster Zero': 'Build Your Champion',
+            'Kulsha': 'Tomes Gigantica',
+            'Boosted B4-RRY': 'Digging Up the Monster',
+            'Zomok': 'Build Your Champion',
+            'Hydrogan': 'Build Your Champion',
+        }
+        actual_assignments = {
+            entry['title']: entry['gigantic_support']
+            for entry in definition['entries'] if entry['gigantic_support']
+        }
+        self.assertEqual(actual_assignments, expected_assignments)
+        self.assertTrue(set(support_pool).isdisjoint(entry['title'] for entry in definition['entries']))
 
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder)
-            recipe = base / 'cube.txt'
-            metadata = base / 'cards.json'
-            recipe.write_text(
-                'Brobnar Base\nDeusillus\nIt’s Coming...\nTomes Gigantica\n',
-                encoding='utf-8',
-            )
-            metadata.write_text(json.dumps([
-                {'cardTitle': 'Brobnar Base', 'houses': ['Brobnar'], 'cardType': 'Creature'},
-                {
-                    'cardTitle': 'Deusillus', 'houses': ['Saurian'],
-                    'cardType': 'Creature', 'big': True,
-                    'expansions': [{'expansion': 'SHARED_SET'}],
-                },
-                {
-                    'cardTitle': 'It’s Coming...', 'houses': ['Saurian', 'Logos', 'Untamed'],
-                    'cardType': 'Action', 'expansions': [{'expansion': 'SHARED_SET'}],
-                    'extraCardInfo': {'enhancementDraw': 1},
-                },
-                {
-                    'cardTitle': 'Tomes Gigantica', 'houses': ['Saurian', 'Logos'],
-                    'cardType': 'Action', 'expansions': [{'expansion': 'OTHER_SET'}],
-                },
-            ]), encoding='utf-8')
             diagnostics = generate_cube(
-                cards_txt=recipe,
-                cards_json=metadata,
+                cards_txt=recipe_path,
+                cards_json=ROOT / 'data' / 'cards.json',
                 output_md=base / 'cube.md',
                 log_file=base / 'cube.log',
                 stats_csv=None,
-                seed=17,
+                seed=42,
                 skip_images=True,
             )
-            self.assertEqual([row['title'] for row in diagnostics['pool']], ['Brobnar Base', 'Deusillus'])
-            giant = next(row for row in diagnostics['pool'] if row['title'] == 'Deusillus')
-            self.assertEqual(giant['linked_cards'], ['It’s Coming...'])
-            self.assertEqual(diagnostics['support_cards_skipped'], ['It’s Coming...', 'Tomes Gigantica'])
-            self.assertEqual(diagnostics['enhancement_inventory']['extraCardInfo.enhancementDraw'], 1)
+            self.assertEqual(diagnostics['gigantic_support_pool'], support_pool)
+            self.assertTrue(diagnostics['manual_gigantic_supports'])
+            self.assertEqual(diagnostics['gigantic_count'], 7)
+            giant_rows = [row for row in diagnostics['pool'] if row['is_gigantic'] == 'Yes']
+            self.assertEqual({row['title']: row['linked_cards'] for row in giant_rows}, {
+                title: [support] for title, support in expected_assignments.items()
+            })
+            parsed_pool, _ = build_card_pool(load_cube_md(base / 'cube.md'))
+            parsed_gigantics = [row for row in parsed_pool if row['IsGigantic']]
+            self.assertEqual(len(parsed_gigantics), 7)
+            self.assertTrue(all(len(row['LinkedCards']) == 1 for row in parsed_gigantics))
+            self.assertTrue(all(
+                row['CardTitle'] not in support_pool for row in parsed_pool
+            ))
 
-        valid_trigger = {
-            'cardTitle': 'Big One', 'big': True, 'expansions': [{'expansion': 'SET_A'}],
-        }
-        support_a = {
-            'cardTitle': 'Tomes Gigantica', 'expansions': [{'expansion': 'SET_A'}],
-        }
-        support_b = {
-            'cardTitle': 'Digging Up the Monster', 'expansions': [{'expansion': 'SET_A'}],
-        }
-        with self.assertRaisesRegex(ValueError, 'at most one support card'):
-            validate_gigantic_support_links(
-                [valid_trigger, support_a, support_b],
-                {'Big One': ['Tomes Gigantica', 'Digging Up the Monster']},
-                active_triggers={'Big One'},
-            )
-        support_a['expansions'] = [{'expansion': 'SET_B'}]
-        with self.assertRaisesRegex(ValueError, 'no confirmed set in common'):
-            validate_gigantic_support_links(
-                [valid_trigger, support_a],
-                {'Big One': ['Tomes Gigantica']},
-                active_triggers={'Big One'},
-            )
-
-    def test_draconian_measures_support_pool_is_set_specific_and_seeded_per_copy(self):
-        records = json.loads((ROOT / 'data' / 'cards.json').read_text(encoding='utf-8'))
-        support_pool = gigantic_support_pool_for_expansion(
-            records, DRACONIAN_MEASURES_EXPANSION,
-        )
-        self.assertEqual(support_pool, [
-            'Build Your Champion', 'Digging Up the Monster', 'Tomes Gigantica',
-        ])
-        dm_gigantics = {
-            record['cardTitle']
-            for record in records
-            if record.get('cardTitle') and is_gigantic_card(record)
-            and any(
-                printing.get('expansion') == DRACONIAN_MEASURES_EXPANSION
-                for printing in record.get('expansions') or []
-            )
-        }
-        self.assertEqual(len(dm_gigantics), 7)
-        self.assertTrue(dm_gigantics.isdisjoint(DEFAULT_LINKED_CARDS))
-
+    def test_gigantic_supports_are_recipe_scoped_seeded_and_replaced_per_copy(self):
+        support_pool = ['Build Your Champion', 'Digging Up the Monster', 'Tomes Gigantica']
         physical_copies = [
             {
                 'CardTitle': f'DM Gigantic {index + 1}',
                 'CopyId': f'dm-big-{index + 1}',
                 'IsGigantic': True,
-                'LinkedCards': ['Existing non-support companion'],
+                'LinkedCards': ['Existing non-support companion', support_pool[0]],
             }
             for index in range(7)
         ] + [{'CardTitle': 'Regular card', 'CopyId': 'regular-1', 'IsGigantic': False}]
@@ -384,9 +406,38 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertTrue(set(first_assignments).issubset(support_pool))
         self.assertTrue(all(
             row['LinkedCards'][0] == 'Existing non-support companion'
+            and len(row['LinkedCards']) == 2
             for row in first if row.get('IsGigantic')
         ))
-        self.assertEqual(physical_copies[0]['LinkedCards'], ['Existing non-support companion'])
+        self.assertEqual(
+            physical_copies[0]['LinkedCards'],
+            ['Existing non-support companion', support_pool[0]],
+        )
+
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            recipe = base / 'invalid-support.txt'
+            recipe.write_text(
+                '# @gigantic-support-pool: Support A\n'
+                '# @manual-gigantic-supports\n'
+                'Big One | GiganticSupport=Support B\n',
+                encoding='utf-8',
+            )
+            metadata = base / 'cards.json'
+            metadata.write_text(json.dumps([
+                {'cardTitle': 'Big One', 'houses': ['Dis'], 'cardType': 'Creature', 'big': True},
+                {'cardTitle': 'Support A', 'houses': ['Dis'], 'cardType': 'Action'},
+                {'cardTitle': 'Support B', 'houses': ['Dis'], 'cardType': 'Action'},
+            ]), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'not in this recipe'):
+                generate_cube(
+                    cards_txt=recipe,
+                    cards_json=metadata,
+                    output_md=base / 'bad.md',
+                    log_file=base / 'bad.log',
+                    stats_csv=None,
+                    skip_images=True,
+                )
 
     def test_manual_recipe_assignments_are_per_copy_and_disable_auto_distribution(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -871,6 +922,25 @@ class DraftAndMechanicsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_deck(chosen)
 
+        deep_trigger = {
+            'House': 'Saurian',
+            'CardTitle': 'Thing from the Deep',
+            'CopyId': 'sau-deep-1',
+            'LinkedCards': DEFAULT_LINKED_CARDS['Thing from the Deep'],
+        }
+        triple_linked = build_deck({
+            'Saurian': [
+                deep_trigger,
+                {'House': 'Saurian', 'CardTitle': 'Dino 1', 'CopyId': 'sau-dino-1'},
+                {'House': 'Saurian', 'CardTitle': 'Dino 2', 'CopyId': 'sau-dino-2'},
+            ],
+            'Logos': [{'House': 'Logos', 'CardTitle': f'Log {i}', 'CopyId': f'log-triple-{i}'} for i in range(6)],
+            'Dis': [{'House': 'Dis', 'CardTitle': f'Dis {i}', 'CopyId': f'dis-triple-{i}'} for i in range(6)],
+        })
+        open_seals = [card for card in triple_linked['cards'] if card['card'] == 'Open the Seal']
+        self.assertEqual(len(open_seals), 3)
+        self.assertEqual(triple_linked['linked_cards_added'], 3)
+
     def test_deck_rejects_wrong_house_or_duplicate_copy(self):
         chosen = {
             house: [{'House': house, 'CardTitle': 'Sample', 'CopyId': f'{house}-{i}'} for i in range(6)]
@@ -948,7 +1018,7 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertEqual(overlaid.size, (165, 231))
         self.assertEqual(overlaid.getchannel('A').tobytes(), placeholder.getchannel('A').tobytes())
         self.assertGreater(len(cache), 0)
-        # A non-amber bonus icon gets the blue-white marker; enhanced Æmber
+        # A non-amber bonus icon gets the blue-white marker; enhanced aember
         # is lightning-treated inside the regular amber silhouette.
         marker_region = (2, 60, 12, 78)
         self.assertNotEqual(
@@ -984,6 +1054,8 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertIn('function cardNeedsHouseBadge(card)', app_js)
         self.assertIn('deck-linked-row', app_js)
         self.assertIn('attachCardPreview(linkedName, linkedCardPreview(companion, card))', app_js)
+        self.assertNotIn('attachCardPreview(button, card)', app_js)
+        self.assertNotIn('Draft complete. Nothing has been saved', app_js)
         self.assertIn('Linked · +1 slot', app_js)
         self.assertIn('assignEnhancements(state.pool', app_js)
         self.assertIn("switchTab('draft-view');", app_js)
@@ -1003,6 +1075,11 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertIn('href="./favicon.svg"', index_html)
         self.assertIn('id="manual-mode-toggle"', index_html)
         self.assertIn('id="support-mode-toggle"', index_html)
+        self.assertIn('<h1>CubeForge <span>Lab</span></h1>', index_html)
+        self.assertIn('Uncheck to assign a support card to each Gigantic at random', index_html)
+        self.assertIn('Draft results are not stored, but you may download them at the end.', index_html)
+        self.assertNotIn('CubeForge is an unofficial fan-made KeyForge drafting tool', index_html)
+        self.assertIn('<title>CubeForge Lab</title>', index_html)
         self.assertIn('id="contents-view"', index_html)
         self.assertNotIn('01 · Draft', index_html)
         self.assertNotIn('Draft with bots. Compare houses. Build a 36-card deck.', index_html)
@@ -1013,9 +1090,12 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertNotIn('House tokens from the README reference', index_html)
         self.assertIn('data/linked_cards.json', index_html)
         self.assertNotIn('<th scope="col">Use</th>', index_html)
+        styles = (ROOT / 'web' / 'styles.css').read_text(encoding='utf-8')
+        self.assertIn('height: 42px', styles)
+        self.assertIn('accent-color: #cbd5e1', styles)
         studio_py = (ROOT / 'scripts' / 'app.py').read_text(encoding='utf-8')
-        self.assertIn('explicit mappings in data/linked_cards.json', studio_py)
-        self.assertIn('explicit-only support mode', studio_py)
+        self.assertIn('per-copy Gigantic support assignments', studio_py)
+        self.assertIn('Uncheck to assign a support card to each Gigantic at random.', studio_py)
         readme = (ROOT / 'README.md').read_text(encoding='utf-8')
         self.assertIn('require an explicit mapping in this file', readme)
         self.assertIn('Decks of KeyForge', readme)
@@ -1026,6 +1106,7 @@ class DraftAndMechanicsTests(unittest.TestCase):
         cli_py = (ROOT / 'scripts' / 'cubeforge.py').read_text(encoding='utf-8')
         self.assertIn("'--manual-enhancements'", cli_py)
         self.assertIn("'--manual-gigantic-supports'", cli_py)
+        self.assertIn("'--random-gigantic-supports'", cli_py)
 
     def test_static_lab_detects_manual_assignments_and_packages_both_modes(self):
         output_root = ROOT / 'output'
@@ -1075,6 +1156,11 @@ class DraftAndMechanicsTests(unittest.TestCase):
         output_root.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='cubeforge-site-test-', dir=output_root) as temp_dir:
             site = build_site(Path(temp_dir) / 'site')
+            for text_path in site.rglob('*'):
+                if text_path.is_file() and text_path.suffix in {'.html', '.js', '.css', '.json', '.svg'}:
+                    text = text_path.read_text(encoding='utf-8')
+                    self.assertNotIn(chr(0x00c6), text, str(text_path))
+                    self.assertNotIn(chr(0x00e6), text, str(text_path))
             for preset in STATIC_SITE_PRESETS:
                 bundle = json.loads((site / 'data' / f'{preset}.json').read_text(encoding='utf-8'))
                 self.assertEqual(bundle['preset'], preset)
@@ -1092,6 +1178,7 @@ class DraftAndMechanicsTests(unittest.TestCase):
             self.assertTrue((site / 'favicon.svg').is_file())
             dm_bundle = json.loads((site / 'data' / 'draconian-measures.json').read_text(encoding='utf-8'))
             self.assertTrue(dm_bundle['manualAssignmentsAvailable'])
+            self.assertTrue(dm_bundle['manualGiganticSupportsAvailable'])
             self.assertEqual(dm_bundle['manualAssignmentSource'], 'draconian-measures.txt')
             self.assertEqual(dm_bundle['giganticSupportPool'], [
                 'Build Your Champion', 'Digging Up the Monster', 'Tomes Gigantica',
@@ -1113,10 +1200,22 @@ class DraftAndMechanicsTests(unittest.TestCase):
             self.assertNotIn('Ouboros', TOKEN_NAMES)
             dm_gigantic_copies = [card for card in dm_cards if card['isGigantic']]
             self.assertEqual(len(dm_gigantic_copies), 7)
-            self.assertTrue(all(not card['linkedCards'] for card in dm_gigantic_copies))
+            expected_support_assignments = {
+                'The Golden Queen': ['Tomes Gigantica'],
+                'Gigantor': ['Build Your Champion'],
+                'Monster Zero': ['Build Your Champion'],
+                'Kulsha': ['Tomes Gigantica'],
+                'Boosted B4-RRY': ['Digging Up the Monster'],
+                'Zomok': ['Build Your Champion'],
+                'Hydrogan': ['Build Your Champion'],
+            }
+            self.assertEqual(
+                {card['title']: card['linkedCards'] for card in dm_gigantic_copies},
+                expected_support_assignments,
+            )
             dm_inventory = {
-                'Enh.Amber': 10, 'Enh.Capture': 29, 'Enh.Draw': 3,
-                'Enh.Damage': 14, 'Enh.Discard': 15, 'Enh.Power': 45,
+                'Enh.Amber': 12, 'Enh.Capture': 29, 'Enh.Draw': 3,
+                'Enh.Damage': 14, 'Enh.Discard': 19, 'Enh.Power': 45,
             }
             self.assertEqual(dm_bundle['enhancementInventory'], dm_inventory)
             manual_totals = Counter()
@@ -1155,8 +1254,8 @@ class DraftAndMechanicsTests(unittest.TestCase):
                 'Saucer 149': ['Gamma Blaster', 'Stealth Modifications'],
                 'Talon of Invidius': ['Pendra’s Box', 'Tomb of Agony'],
                 'Nautilus': ['Holo-Camo', 'Reallocation Accessory', 'Void Shields'],
-                'Nantucket': ['Efficient Æmber Burner', 'Lateral Thrusters', 'Torpefying Harpoon'],
-                'Æmberwind': ['Requisition Writ', 'Suggestion Box'],
+                'Nantucket': ['Efficient aember Burner', 'Lateral Thrusters', 'Torpefying Harpoon'],
+                'aemberwind': ['Requisition Writ', 'Suggestion Box'],
             }
             for trigger, companions in ship_packages.items():
                 self.assertEqual(linked_triggers[trigger], companions)
@@ -1226,7 +1325,7 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertIn('Bonus-icon source', captions[2])
         self.assertIn('Damage ×4', captions[2])
         self.assertIn('Bonus-icon source', captions[3])
-        self.assertIn('Æmber ×2', captions[3])
+        self.assertIn('aember ×2', captions[3])
         self.assertTrue(all(image.size == (165, 231) for _caption, image in samples))
 
     def test_metadata_refresh_requires_key_and_has_clear_error(self):
@@ -1244,12 +1343,12 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertIn('DOK_API_KEY is missing', result.stderr)
         self.assertNotIn('Traceback', result.stderr)
 
-    def test_prepare_cube_passes_dm_support_pool_to_simulation_unless_manual(self):
-        records = json.loads((ROOT / 'data' / 'cards.json').read_text(encoding='utf-8'))
-        expected_supports = gigantic_support_pool_for_expansion(
-            records, DRACONIAN_MEASURES_EXPANSION,
-        )
-        for manual in (False, True):
+    def test_prepare_cube_passes_recipe_support_pool_to_simulation_unless_manual(self):
+        expected_supports = read_cube_definition(
+            CUBE_LISTS['draconian-measures'],
+        )['gigantic_support_pool']
+        for manual in (False, True, None):
+            expected_manual = manual is not False
             with self.subTest(manual=manual), tempfile.TemporaryDirectory() as folder:
                 base = Path(folder)
                 with (
@@ -1268,8 +1367,39 @@ class DraftAndMechanicsTests(unittest.TestCase):
                         manual_gigantic_supports=manual,
                     )
                 passed_pool = simulate.call_args.kwargs['gigantic_support_pool']
-                self.assertEqual(passed_pool, None if manual else expected_supports)
-                self.assertEqual(result['manual_gigantic_supports'], manual)
+                self.assertEqual(passed_pool, None if expected_manual else expected_supports)
+                self.assertEqual(result['manual_gigantic_supports'], expected_manual)
+
+    def test_custom_recipe_support_pool_defaults_to_random_without_preset_assignments(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            recipe = base / 'custom.txt'
+            metadata = base / 'cards.json'
+            recipe.write_text(
+                '# @gigantic-support-pool: Support A\n'
+                + 'Big One\n'
+                + 'Regular\n' * 119,
+                encoding='utf-8',
+            )
+            metadata.write_text(json.dumps([
+                {'cardTitle': 'Big One', 'houses': ['Dis'], 'cardType': 'Creature', 'big': True},
+                {'cardTitle': 'Support A', 'houses': ['Dis'], 'cardType': 'Action'},
+                {'cardTitle': 'Regular', 'houses': ['Dis'], 'cardType': 'Creature'},
+            ]), encoding='utf-8')
+            with (
+                patch('scripts.cubeforge.GENERATED_CUBES_DIR', base / 'cubes'),
+                patch('scripts.cubeforge.GENERATED_REPORTS_DIR', base / 'reports'),
+                patch('scripts.cubeforge.LOG_DIR', base / 'logs'),
+                patch('scripts.cubeforge.ensure_runtime_dirs'),
+                patch('scripts.cubeforge.simulate_drafts', return_value={'test': True}) as simulate,
+                patch('scripts.stats.cube_stats.generate_cube_stats_report', return_value=None),
+            ):
+                result = prepare_cube(
+                    preset='custom', card_list=recipe, card_data=metadata,
+                    players=2, simulate=1, seed=19,
+                )
+            self.assertFalse(result['manual_gigantic_supports'])
+            self.assertEqual(simulate.call_args.kwargs['gigantic_support_pool'], ['Support A'])
 
     def test_nine_player_aember_skies_pool_distributes_finite_icons_and_builds_decks(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -1323,7 +1453,7 @@ class DraftAndMechanicsTests(unittest.TestCase):
             self.assertGreater(diag['linked_count'], 0)
             self.assertEqual(diag['enh_assigned'], diag['enhancement_inventory'])
             self.assertTrue(all(count == 0 for count in diag['enh_unassigned'].values()))
-            self.assertEqual(sum(diag['enh_assigned'].values()), 116)
+            self.assertEqual(sum(diag['enh_assigned'].values()), 122)
             automatic = generate_cube(
                 cards_txt=ROOT / 'data' / 'cubes' / 'draconian-measures.txt',
                 cards_json=ROOT / 'data' / 'cards.json',
@@ -1345,10 +1475,7 @@ class DraftAndMechanicsTests(unittest.TestCase):
             self.assertEqual(len(pool), 527)
             self.assertTrue(all('Enh.House' not in card for card in pool))
             stats_data, house_map = load_card_stats_from_json(ROOT / 'data' / 'cards.json')
-            supports = gigantic_support_pool_for_expansion(
-                json.loads((ROOT / 'data' / 'cards.json').read_text(encoding='utf-8')),
-                DRACONIAN_MEASURES_EXPANSION,
-            )
+            supports = diag['gigantic_support_pool']
 
             # The support helper works on per-draft copies; the source cube pool stays intact.
             pool_len_before = len(pool)

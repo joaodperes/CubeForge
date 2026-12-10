@@ -16,7 +16,7 @@ from PIL import Image
 import requests
 
 from .cube_definition import read_cube_titles
-from .mechanics import normalized_title, resolve_card_image_path, sanitize_filename
+from .mechanics import display_text, normalized_title, resolve_card_image_path, sanitize_filename
 from .paths import CARD_DATA_PATH, CARD_IMAGES_DIR, CUBE_LISTS
 
 
@@ -40,10 +40,10 @@ def _choose_records(records: list[dict], titles: list[str] | None) -> tuple[list
             if len(matches) == 1:
                 row = matches[0]
             elif not matches:
-                missing.append(requested)
+                missing.append(display_text(requested))
                 continue
             else:
-                missing.append(requested + ' (ambiguous title)')
+                missing.append(display_text(requested) + ' (ambiguous title)')
                 continue
         house = (row.get('houses') or [row.get('house') or ''])[0]
         selected[(str(house), str(row.get('cardTitle')))] = row
@@ -99,9 +99,9 @@ def fetch_card_images(
         image_url = str(row.get('cardTitleUrl') or '').strip()
         if not title or not house or not image_url.startswith(('https://', 'http://')):
             failed += 1
-            failures.append({'title': title, 'reason': 'Missing title, house, or usable cardTitleUrl'})
+            failures.append({'title': display_text(title), 'reason': 'Missing title, house, or usable cardTitleUrl'})
             if progress:
-                progress(index, total, title)
+                progress(index, total, display_text(title))
             continue
 
         existing = resolve_card_image_path(target_root, str(house), title)
@@ -111,7 +111,7 @@ def fetch_card_images(
                     image.verify()
                 skipped += 1
                 if progress:
-                    progress(index, total, title)
+                    progress(index, total, display_text(title))
                 continue
             except Exception:
                 # An invalid/partial file is repaired from the source URL below.
@@ -133,10 +133,10 @@ def fetch_card_images(
             fetched += 1
         except Exception as exc:
             failed += 1
-            failures.append({'title': title, 'reason': str(exc)})
+            failures.append({'title': display_text(title), 'reason': str(exc)})
         finally:
             if progress:
-                progress(index, total, title)
+                progress(index, total, display_text(title))
 
     return {
         'considered': total,

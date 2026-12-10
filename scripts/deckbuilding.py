@@ -4,6 +4,7 @@ from __future__ import annotations
 from .mechanics import (
     ENHANCEMENT_KEYS,
     TOKEN_NAMES,
+    display_text,
     card_deck_slots,
     is_gigantic_card,
     parse_linked_cards_field,
@@ -13,10 +14,10 @@ from .mechanics import (
 def export_card(card, index: int) -> dict:
     """Preserve the card's unique randomized enhancements and mechanics in saved drafts."""
     if not isinstance(card, dict):
-        return {'id': index + 1, 'card': str(card), 'enhancements': {}}
+        return {'id': index + 1, 'card': display_text(card), 'enhancements': {}}
     payload = {
         'id': index + 1,
-        'card': card.get('CardTitle', ''),
+        'card': display_text(card.get('CardTitle', '')),
         'copy_id': card.get('CopyId', f'legacy-{index + 1}'),
         'house': card.get('House', ''),
         'amber': card.get('Amber', 0),
@@ -29,7 +30,7 @@ def export_card(card, index: int) -> dict:
         payload['rarity'] = rarity
     linked = parse_linked_cards_field(card.get('LinkedCards', card.get('linked_cards')))
     if linked:
-        payload['linked_cards'] = linked
+        payload['linked_cards'] = [display_text(title) for title in linked]
     return payload
 
 
@@ -71,7 +72,7 @@ def build_deck(chosen: dict[str, list[dict]]) -> dict:
             if not isinstance(card, dict):
                 raise ValueError('Each selected card must include its house and copy information')
             if card.get('House') != house:
-                raise ValueError(f"Card {card.get('CardTitle')} does not belong to {house}")
+                raise ValueError(f"Card {display_text(card.get('CardTitle'))} does not belong to {house}")
             identity = card.get('CopyId')
             if not identity:
                 raise ValueError('Selected card is missing CopyId')
@@ -82,7 +83,7 @@ def build_deck(chosen: dict[str, list[dict]]) -> dict:
             title = card.get('CardTitle', '')
             if title in linked_companions_in_house:
                 raise ValueError(
-                    f"Linked companion '{title}' is already included automatically by its trigger card"
+                    f"Linked companion '{display_text(title)}' is already included automatically by its trigger card"
                 )
             selected_titles_in_house.add(title)
 
@@ -91,16 +92,16 @@ def build_deck(chosen: dict[str, list[dict]]) -> dict:
                 base = export_card(card, len(deck) + len(house_entries))
                 top_half = {
                     **base,
-                    'card': f'{title} (Top Half)',
-                    'gigantic_title': title,
+                    'card': f'{display_text(title)} (Top Half)',
+                    'gigantic_title': display_text(title),
                     'is_gigantic': True,
                     'is_gigantic_half': True,
                     'half': 'top',
                 }
                 bottom_half = {
                     'id': len(deck) + len(house_entries) + 2,
-                    'card': f'{title} (Bottom Half)',
-                    'gigantic_title': title,
+                    'card': f'{display_text(title)} (Bottom Half)',
+                    'gigantic_title': display_text(title),
                     'copy_id': f'{identity}:bottom',
                     'house': house,
                     'amber': 0,
@@ -119,13 +120,13 @@ def build_deck(chosen: dict[str, list[dict]]) -> dict:
             ):
                 if companion_title in selected_titles_in_house:
                     raise ValueError(
-                        f"Linked companion '{companion_title}' was also selected manually in {house}"
+                        f"Linked companion '{display_text(companion_title)}' was also selected manually in {house}"
                     )
                 linked_companions_in_house.add(companion_title)
                 linked_added += 1
                 house_entries.append({
                     'id': len(deck) + len(house_entries) + 1,
-                    'card': companion_title,
+                    'card': display_text(companion_title),
                     'house': house,
                     'copy_id': f'linked:{identity}:{comp_idx + 1}',
                     'amber': 0,

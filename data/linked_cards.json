@@ -24,6 +24,8 @@
     "Tentaclid"
   ],
   "Thing from the Deep": [
+    "Open the Seal",
+    "Open the Seal",
     "Open the Seal"
   ],
   "Chenille": [
@@ -35,7 +37,8 @@
   ],
   "Groundbreaking Discovery": [
     "Reckless Experimentation",
-    "Rooftop Laboratory"
+    "Rooftop Laboratory",
+    "Dr. Verokter"
   ],
   "Eruption": [
     "Armored Spikes",
@@ -59,22 +62,13 @@
     "Void Shields"
   ],
   "Nantucket": [
-    "Efficient Æmber Burner",
+    "Efficient aember Burner",
     "Lateral Thrusters",
     "Torpefying Harpoon"
   ],
-  "Æmberwind": [
+  "aemberwind": [
     "Requisition Writ",
     "Suggestion Box"
-  ],
-  "Deusillus": [
-    "It’s Coming..."
-  ],
-  "Niffle Kong": [
-    "It’s Coming..."
-  ],
-  "Ultra Gravitron": [
-    "It’s Coming..."
   ],
   "Flint's Map": [
     "Flint's Legend",

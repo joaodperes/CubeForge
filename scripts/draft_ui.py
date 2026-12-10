@@ -35,12 +35,11 @@ from .draft_simulator import (
     load_cube_md,
 )
 from .mechanics import (
-    DRACONIAN_MEASURES_EXPANSION,
     HOUSE_COLORS,
     TOKEN_NAMES,
     assign_random_gigantic_supports,
     card_deck_slots,
-    gigantic_support_pool_for_expansion,
+    display_text,
     house_display_name,
     is_gigantic_card,
     parse_linked_cards_field,
@@ -107,17 +106,17 @@ def render_card_placeholder(
     # Title area
     y = banner_h + 10
     wrap_width = max(12, w // 8)
-    for line in textwrap.wrap(title, width=wrap_width)[:3]:
+    for line in textwrap.wrap(display_text(title), width=wrap_width)[:3]:
         draw.text((8, y), line, fill=(245, 245, 248, 255), font=font)
         y += 13
 
     # Type + Power/Amber footer
-    ctype = profile.get('cardType') or ''
+    ctype = display_text(profile.get('cardType') or '')
     if ctype:
         draw.text((8, y + 4), ctype, fill=(185, 200, 220, 255), font=font)
         y += 18
 
-    text_snippet = (profile.get('cardText') or '').replace('\r', ' ').replace('\n', ' ').strip()
+    text_snippet = display_text((profile.get('cardText') or '').replace('\r', ' ').replace('\n', ' ').strip())
     if text_snippet and h >= 160:
         for line in textwrap.wrap(text_snippet, width=wrap_width)[:5]:
             if y > h - 32:
@@ -182,9 +181,9 @@ def render_enhanced_amber_icon(amber_icon: Image.Image) -> Image.Image:
 
 
 def _draw_enhancement_marker(img: Image.Image, x: int, y: int, size: int) -> None:
-    """Draw the blue-white flare used beside non-Æmber bonus pips.
+    """Draw the blue-white flare used beside non-aember bonus pips.
 
-    Enhanced Æmber uses :func:`render_enhanced_amber_icon` instead, preserving the
+    Enhanced aember uses :func:`render_enhanced_amber_icon` instead, preserving the
     regular amber pip's exact silhouette and adding its lightning effect inside it.
     """
     overlay = Image.new('RGBA', img.size, (0, 0, 0, 0))
@@ -328,18 +327,18 @@ def overlay_enhancements_and_badges(
 def format_card_inspector_text(card: dict, profile: dict | None = None) -> str:
     """Build a concise one-to-two line inspector summary for the status bar."""
     profile = profile or {}
-    title = card.get('CardTitle', str(card))
+    title = display_text(card.get('CardTitle', str(card)))
     house = house_display_name(card.get('House', 'Unknown'))
-    ctype = profile.get('cardType') or 'Card'
+    ctype = display_text(profile.get('cardType') or 'Card')
     amber = _safe_int(card.get('Amber', profile.get('amber', 0)))
-    parts = [f'{title}  [{house} · {ctype}]', f'Printed Æ:{amber}']
+    parts = [f'{title}  [{house} · {ctype}]', f'Printed aember: {amber}']
 
     if profile:
         parts.append(
-            f"AERC: ExpÆ {profile.get('expectedAmber', 0):.1f} | "
-            f"ÆCtrl {profile.get('amberControl', 0):.1f} | "
-            f"CrtrCtrl {profile.get('creatureControl', 0):.1f} | "
-            f"Eff {profile.get('efficiency', 0):.1f}"
+            f"AERC: Expected aember {profile.get('expectedAmber', 0):.1f} | "
+            f"Aember control {profile.get('amberControl', 0):.1f} | "
+            f"Creature control {profile.get('creatureControl', 0):.1f} | "
+            f"Efficiency {profile.get('efficiency', 0):.1f}"
         )
 
     enh_tags = [
@@ -421,13 +420,13 @@ class DraftUI:
         manual_supports = os.environ.get('CUBEFORGE_MANUAL_GIGANTIC_SUPPORTS', '').strip().casefold() in {
             '1', 'true', 'yes', 'y',
         }
-        preset = os.environ.get('CUBEFORGE_PRESET', '').strip()
-        if preset == 'draconian-measures' and not manual_supports:
-            with open(CARDS_JSON_PATH, 'r', encoding='utf-8') as handle:
-                card_records = json.load(handle)
-            support_pool = gigantic_support_pool_for_expansion(
-                card_records, DRACONIAN_MEASURES_EXPANSION,
-            )
+        try:
+            support_pool = json.loads(os.environ.get('CUBEFORGE_GIGANTIC_SUPPORT_POOL', '[]'))
+        except json.JSONDecodeError:
+            support_pool = []
+        if not isinstance(support_pool, list) or not all(isinstance(title, str) for title in support_pool):
+            support_pool = []
+        if support_pool and not manual_supports:
             support_rng = (
                 random.Random(seed_value ^ 0x9E3779B9)
                 if seed_value is not None else random
@@ -1080,9 +1079,9 @@ class DraftUI:
                             copy.get('LinkedCards', copy.get('linked_cards'))
                         )
                         if linked:
-                            tags.append('Linked: ' + ', '.join(linked))
+                            tags.append('Linked: ' + ', '.join(display_text(name) for name in linked))
                     suffix = f" [{' | '.join(tags)}]" if tags else ''
-                    listbox.insert(tk.END, title + suffix)
+                    listbox.insert(tk.END, display_text(title) + suffix)
                     if index in saved:
                         listbox.selection_set(index)
 

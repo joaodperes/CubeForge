@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101218">
   <meta name="description" content="A free, static browser mode for CubeForge drafting and deckbuilding.">
-  <title>CubeForge — Browser Draft Lab</title>
+  <title>CubeForge Lab</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="stylesheet" href="./styles.css">
   <script src="./app.js" defer></script>
@@ -15,7 +15,7 @@
     <header class="masthead">
       <div>
         <p class="eyebrow">KEYFORGE CUBE DRAFT</p>
-        <h1>CubeForge <span>Browser Lab</span></h1>
+        <h1>CubeForge <span>Lab</span></h1>
         <p class="subtitle">A browser-based KeyForge cube drafting and deckbuilding workspace.</p>
       </div>
 <!--       <div class="privacy-card" role="note">
@@ -51,13 +51,15 @@
         <span>Draft seed <small>(optional)</small></span>
         <input id="seed-input" type="number" inputmode="numeric" placeholder="Random each run">
       </label>
-      <label id="manual-mode-field" class="manual-mode-field" hidden>
-        <input id="manual-mode-toggle" type="checkbox">
-        <span><strong>Use manual enhancement assignments</strong><small>Draft as designed; uncheck for normal per-run placement.</small></span>
+      <label id="manual-mode-field" class="control-field checkbox-field" hidden>
+        <span>Enhancement assignments</span>
+        <span class="checkbox-box"><input id="manual-mode-toggle" type="checkbox"><span>Use preset assignments</span></span>
+        <small>Uncheck to distribute the finite inventory at draft start.</small>
       </label>
-      <label id="support-mode-field" class="manual-mode-field" hidden>
-        <input id="support-mode-toggle" type="checkbox">
-        <span><strong>Use explicit Gigantic-support mappings only</strong><small>Checked: read linked_cards.json only. Unchecked: random support per Draconic Measures Gigantic.</small></span>
+      <label id="support-mode-field" class="control-field checkbox-field" hidden>
+        <span>Gigantic support assignments</span>
+        <span class="checkbox-box"><input id="support-mode-toggle" type="checkbox"><span>Use preset assignments</span></span>
+        <small>Uncheck to assign a support card to each Gigantic at random.</small>
       </label>
       <button id="start-draft" class="button button-primary" type="button" disabled>Start a draft</button>
     </section>
@@ -220,7 +222,7 @@
               <tbody id="linked-packages-body"><tr><td colspan="2">Loading the explicit linked-package registry…</td></tr></tbody>
             </table>
           </div>
-          <p class="info-note">Ordinary linked packages require an explicit mapping in <code>data/linked_cards.json</code>; CubeForge does not infer them from card text or set co-occurrence. In Draconian Measures automatic mode, each physical Gigantic receives one support chosen with replacement from the set's three-card pool at draft start. Check “Use explicit Gigantic-support mappings only” to disable that random assignment; manual mode uses only registry links, and no DM Gigantic pairs are currently registered.</p>
+          <p class="info-note">Ordinary linked packages use explicit mappings in <code>data/linked_cards.json</code>. Gigantic support candidates and each preset per-copy assignment are declared in that cube’s recipe. Uncheck “Use preset assignments” to choose a support at random, with replacement, from the recipe’s pool when the draft starts.</p>
         </article>
 
         <article class="panel info-card">
@@ -245,9 +247,8 @@
     </section>
 
     <footer class="site-footer">
-      <span>CubeForge is an unofficial fan-made KeyForge drafting tool; ordinary linked packages require explicit mapping, with set-specific random support assignment available for Draconian Measures.</span>
       <span>Card-data credit: <a href="https://decksofkeyforge.com/" target="_blank" rel="noopener noreferrer">Decks of KeyForge</a>. <a href="https://keyforging.com/" target="_blank" rel="noopener noreferrer">Ghost Galaxy</a> owns the KeyForge IP. This is an unofficial fan project, not affiliated with, sponsored by, or endorsed by either.</span>
-      <span>Draft results stay in this tab unless you choose to download them.</span>
+      <span>Draft results are not stored, but you may download them at the end.</span>
     </footer>
   </main>
   <div id="card-preview" class="card-preview" hidden aria-hidden="true">

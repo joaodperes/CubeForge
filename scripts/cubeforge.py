@@ -14,7 +14,7 @@ import sys
 
 import requests
 
-from .cube_definition import read_cube_titles
+from .cube_definition import read_cube_definition, read_cube_titles
 from .cube_generator import generate_cube
 from .draft_simulator import (
     build_card_pool,
@@ -23,10 +23,7 @@ from .draft_simulator import (
     simulate_drafts,
 )
 from .fetch_card_images import fetch_card_images
-from .mechanics import (
-    DRACONIAN_MEASURES_EXPANSION,
-    gigantic_support_pool_for_expansion,
-)
+from .mechanics import display_text
 from .paths import (
     CARD_DATA_PATH,
     CARD_IMAGES_DIR,
@@ -108,7 +105,7 @@ def prepare_cube(
     stats: bool = False,
     simulate: int = 0,
     manual_enhancements: bool | None = None,
-    manual_gigantic_supports: bool = False,
+    manual_gigantic_supports: bool | None = None,
 ) -> dict:
     """Build a cube and optionally update its art, stats, and bot simulation."""
     load_local_env()
@@ -173,12 +170,13 @@ def prepare_cube(
     )
 
     pool, _ = build_card_pool(load_cube_md(output))
-    gigantic_support_pool: list[str] = []
-    if preset == 'draconian-measures':
-        card_records = json.loads(card_data_path.read_text(encoding='utf-8'))
-        gigantic_support_pool = gigantic_support_pool_for_expansion(
-            card_records, DRACONIAN_MEASURES_EXPANSION,
-        )
+    gigantic_support_pool = list(diagnostics['gigantic_support_pool'])
+    recipe_has_preset_supports = bool(diagnostics['manual_gigantic_supports'])
+    use_preset_supports = (
+        recipe_has_preset_supports
+        if manual_gigantic_supports is None
+        else bool(manual_gigantic_supports) and recipe_has_preset_supports
+    )
     max_players = len(pool) // 60
     if players > max_players:
         raise ValueError(f'{len(pool)} draftable copies support 2–{max_players} players; requested {players}.')
@@ -195,7 +193,7 @@ def prepare_cube(
             base_seed=seed if seed is not None else 42,
             gigantic_support_pool=(
                 gigantic_support_pool
-                if preset == 'draconian-measures' and not manual_gigantic_supports
+                if gigantic_support_pool and not use_preset_supports
                 else None
             ),
         )
@@ -204,8 +202,8 @@ def prepare_cube(
     if stats or sim_results is not None:
         from .stats.cube_stats import generate_cube_stats_report
         report_variant = f'{output_stem}-{variant}'
-        if preset == 'draconian-measures':
-            support_mode = 'explicit-supports' if manual_gigantic_supports else 'random-supports'
+        if gigantic_support_pool:
+            support_mode = 'preset-supports' if use_preset_supports else 'random-supports'
             report_variant = f'{report_variant}-{support_mode}'
         report = generate_cube_stats_report(
             out_dir=GENERATED_REPORTS_DIR / report_variant,
@@ -229,7 +227,7 @@ def prepare_cube(
         'report': report,
         'card_data': card_data_path,
         'gigantic_support_pool': gigantic_support_pool,
-        'manual_gigantic_supports': bool(manual_gigantic_supports),
+        'manual_gigantic_supports': use_preset_supports,
     }
 
 
@@ -260,11 +258,20 @@ def parser() -> argparse.ArgumentParser:
         help='Ignore manual cube-list annotations and distribute the finite inventory',
     )
     p.set_defaults(manual_enhancements=None)
-    p.add_argument(
+    support_mode = p.add_mutually_exclusive_group()
+    support_mode.add_argument(
         '--manual-gigantic-supports',
+        dest='manual_gigantic_supports',
         action='store_true',
-        help='Use only explicit data/linked_cards.json support mappings; disable randomized Draconic Measures supports',
+        help='Use the per-copy Gigantic support assignments in the selected cube recipe',
     )
+    support_mode.add_argument(
+        '--random-gigantic-supports',
+        dest='manual_gigantic_supports',
+        action='store_false',
+        help='Reroll one support card per physical Gigantic at draft start',
+    )
+    p.set_defaults(manual_gigantic_supports=None)
     p.add_argument('--download-images', action='store_true', help='Fetch missing artwork for the chosen cube list')
     p.add_argument('--refresh-cards', action='store_true', help='Refresh metadata from DoK (only this needs DOK_API_KEY)')
     p.add_argument('--stats', action='store_true', help='Generate CubeStats charts and reports')
@@ -285,11 +292,11 @@ def _print_summary(result: dict) -> None:
     print(f"Cube definition: {PRESETS.get(result['preset'], result['output'])}")
     if result.get('gigantic_support_pool'):
         if result.get('manual_gigantic_supports'):
-            print('Gigantic supports: explicit mappings only (no random Draconic Measures assignment).')
+            print('Gigantic supports: preset per-copy assignments from the cube recipe.')
         else:
             print(
-                'Gigantic supports: one seeded random pick per physical Draconic Measures Gigantic copy from '
-                + ', '.join(result['gigantic_support_pool']) + '.'
+                'Gigantic supports: one seeded random pick per physical Gigantic copy with replacement from '
+                + ', '.join(display_text(title) for title in result['gigantic_support_pool']) + '.'
             )
     print(f"Generated cube table: {result['output']}")
     print(f"Generation log: {result['log']}")
@@ -325,7 +332,10 @@ def _launch_draft(result: dict, args) -> None:
         'CUBEFORGE_NUM_PLAYERS': str(args.players),
         'CUBEFORGE_ENABLE_ENHANCEMENTS': '0' if args.no_enhancements else '1',
         'CUBEFORGE_PRESET': str(result['preset']),
-        'CUBEFORGE_MANUAL_GIGANTIC_SUPPORTS': '1' if args.manual_gigantic_supports else '0',
+        'CUBEFORGE_MANUAL_GIGANTIC_SUPPORTS': '1' if result['manual_gigantic_supports'] else '0',
+        'CUBEFORGE_GIGANTIC_SUPPORT_POOL': json.dumps([
+            display_text(title) for title in result['gigantic_support_pool']
+        ]),
     })
     if args.seed is not None:
         env['CUBEFORGE_SEED'] = str(args.seed)

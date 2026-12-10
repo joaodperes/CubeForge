@@ -22,10 +22,9 @@ from scripts.cube_definition import read_cube_definition
 from scripts.cube_generator import ENH_KEYS, generate_cube
 from scripts.mechanics import (
     DEFAULT_LINKED_CARDS,
-    DRACONIAN_MEASURES_EXPANSION,
     HOUSE_ICON_FILENAMES,
     TOKEN_NAMES,
-    gigantic_support_pool_for_expansion,
+    display_text,
     house_display_name,
     normalized_title,
     resolve_card_image_path,
@@ -73,7 +72,7 @@ def _bundle_card(pool_row: dict, site_root: Path, copied_images: set[str]) -> di
     }
     return {
         'copyId': pool_row['copy_id'],
-        'title': pool_row['title'],
+        'title': display_text(pool_row['title']),
         'house': pool_row['house'],
         'imageHouse': pool_row.get('image_house') or pool_row['house'],
         'houseOptions': list(pool_row.get('house_options') or []),
@@ -85,7 +84,7 @@ def _bundle_card(pool_row: dict, site_root: Path, copied_images: set[str]) -> di
         'isToken': pool_row['is_token'] == 'Yes',
         'isGigantic': pool_row['is_gigantic'] == 'Yes',
         'rarity': pool_row['rarity'],
-        'linkedCards': list(pool_row['linked_cards']),
+        'linkedCards': [display_text(title) for title in pool_row['linked_cards']],
         'amber': int(pool_row['amber'] or 0),
         'enhancements': enhancements,
         'stats': {
@@ -135,7 +134,7 @@ def _bundle_linked_card(
             except ValueError:
                 pass
     return {
-        'title': str(card.get('cardTitle') or title),
+        'title': display_text(card.get('cardTitle') or title),
         'house': image_house,
         'imageHouse': image_house,
         'houseOptions': houses,
@@ -230,7 +229,7 @@ def build_site(output_dir: str | Path) -> Path:
         and CUBE_LISTS[preset['name']].is_file()
     ]
     if not site_presets:
-        raise ValueError('No Browser Lab presets have matching data/cubes/<name>.txt recipes.')
+        raise ValueError('No CubeForge Lab presets have matching data/cubes/<name>.txt recipes.')
     (data_root / 'presets.json').write_text(
         json.dumps(site_presets, ensure_ascii=False, separators=(',', ':')),
         encoding='utf-8',
@@ -288,19 +287,16 @@ def build_site(output_dir: str | Path) -> Path:
             _bundle_card(row, site_root, copied_images)
             for row in manual_diagnostics['pool']
         ] if manual_diagnostics else None
-        gigantic_support_pool = (
-            gigantic_support_pool_for_expansion(
-                card_records, DRACONIAN_MEASURES_EXPANSION,
-            )
-            if preset == 'draconian-measures' else []
-        )
+        gigantic_support_pool = [
+            display_text(title) for title in diagnostics['gigantic_support_pool']
+        ]
         linked_titles = sorted({
             companion
             for row in diagnostics['pool']
             for companion in row.get('linked_cards', [])
-        } | set(gigantic_support_pool))
+        } | set(diagnostics['gigantic_support_pool']))
         linked_details = {
-            title: _bundle_linked_card(title, cards_by_title, site_root, copied_images)
+            display_text(title): _bundle_linked_card(title, cards_by_title, site_root, copied_images)
             for title in linked_titles
         }
         bundle = {
@@ -308,6 +304,7 @@ def build_site(output_dir: str | Path) -> Path:
             'seed': 42,
             'manualAssignmentsAvailable': manual_available,
             'manualAssignmentSource': recipe.name if manual_available else '',
+            'manualGiganticSupportsAvailable': bool(definition['manual_gigantic_supports']),
             'enhancementInventory': {
                 label: int(diagnostics['enhancement_inventory'].get(key, 0))
                 for key, label in ENH_KEYS

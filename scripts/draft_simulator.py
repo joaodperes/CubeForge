@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import random
+from urllib.parse import unquote
 from uuid import uuid4
 
 from .deckbuilding import auto_build_best_deck
@@ -13,6 +14,7 @@ from .mechanics import (
     ENHANCEMENT_KEYS,
     assign_random_gigantic_supports,
     card_deck_slots,
+    display_text,
     is_gigantic_card,
     parse_linked_cards_field,
 )
@@ -77,10 +79,12 @@ def safe_int(val, default: int = 0) -> int:
 
 
 def title_for(item) -> str:
-    """Return the card title whether item is a dict (copy) or a plain string title."""
+    """Return the user-facing ``ae`` spelling for a card title or plain string."""
     if isinstance(item, dict):
-        return item.get('CardTitle') or item.get('cardTitle') or ''
-    return str(item)
+        title = item.get('CardTitle') or item.get('cardTitle') or ''
+    else:
+        title = item
+    return display_text(title)
 
 
 def _remove_card_instance(pack: list, chosen) -> None:
@@ -141,6 +145,13 @@ def load_cube_md(md_path) -> list[dict]:
             img_path = img_link[start:end]
         else:
             img_path = img_link
+        if img_path:
+            img_path = unquote(img_path)
+            local_image = Path(img_path)
+            if not local_image.is_absolute():
+                local_image = Path(md_path).resolve().parent / local_image
+            if local_image.is_file():
+                img_path = str(local_image.resolve())
 
         linked_raw = row.get('Linked Cards', row.get('LinkedCards', ''))
 
@@ -235,9 +246,14 @@ def load_card_stats_from_json(json_path) -> tuple[dict, dict]:
             'comboWith': entry.get('comboWith', []),
             'house': house,
         }
+        ascii_title = display_text(title)
+        if ascii_title != title:
+            stats[ascii_title] = stats[title]
 
         if house:
             house_map[title] = house
+            if ascii_title != title:
+                house_map[ascii_title] = house
 
     return stats, house_map
 

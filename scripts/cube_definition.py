@@ -10,6 +10,8 @@ from .mechanics import ENHANCEMENT_KEYS, is_gigantic_card, normalized_title
 
 INCLUDE_BIG_DIRECTIVE = "@include-big"
 MANUAL_ENHANCEMENTS_DIRECTIVE = "@manual-enhancements"
+GIGANTIC_SUPPORT_POOL_DIRECTIVE = "@gigantic-support-pool"
+MANUAL_GIGANTIC_SUPPORTS_DIRECTIVE = "@manual-gigantic-supports"
 ENHANCEMENT_KEY_SET = frozenset(ENHANCEMENT_KEYS)
 
 
@@ -36,33 +38,46 @@ def _truthy(value: Any) -> bool:
     return str(value or '').strip().casefold() in {'1', 'true', 'yes', 'y'}
 
 
-def _parse_enhancement_spec(spec: str, line_number: int) -> dict[str, int]:
-    """Parse ``Enh.Amber=1, Enh.Draw=1`` from one cube-recipe line."""
+def _parse_recipe_annotations(
+    spec: str,
+    line_number: int,
+) -> tuple[dict[str, int] | None, str | None]:
+    """Parse enhancement pips and an optional per-copy Gigantic support title."""
     enhancements: dict[str, int] = {}
+    gigantic_support: str | None = None
     parts = [part.strip() for part in re.split(r'[;,]', spec) if part.strip()]
     if not parts:
-        raise ValueError(f'Cube list line {line_number}: an enhancement annotation cannot be empty.')
+        raise ValueError(f'Cube list line {line_number}: an annotation cannot be empty.')
     for part in parts:
         if '=' not in part:
             raise ValueError(
-                f'Cube list line {line_number}: expected Enhancement=Count, got {part!r}.'
+                f'Cube list line {line_number}: expected Enhancement=Count or '
+                f'GiganticSupport=Title, got {part!r}.'
             )
-        raw_key, raw_count = (piece.strip() for piece in part.split('=', 1))
+        raw_key, raw_value = (piece.strip() for piece in part.split('=', 1))
+        if raw_key.casefold() == 'giganticsupport':
+            if not raw_value:
+                raise ValueError(f'Cube list line {line_number}: GiganticSupport needs a card title.')
+            if gigantic_support is not None:
+                raise ValueError(f'Cube list line {line_number}: GiganticSupport is listed more than once.')
+            gigantic_support = raw_value
+            continue
+
         key = raw_key if raw_key.startswith('Enh.') else f'Enh.{raw_key}'
         if key not in ENHANCEMENT_KEY_SET:
             allowed = ', '.join(ENHANCEMENT_KEYS)
             raise ValueError(
-                f'Cube list line {line_number}: unknown enhancement {raw_key!r}. '
-                f'Use one of: {allowed}.'
+                f'Cube list line {line_number}: unknown annotation {raw_key!r}. '
+                f'Use one of: {allowed}, or GiganticSupport=Title.'
             )
         if key in enhancements:
             raise ValueError(f'Cube list line {line_number}: {key} is listed more than once.')
-        if not raw_count.isdecimal():
+        if not raw_value.isdecimal():
             raise ValueError(
                 f'Cube list line {line_number}: enhancement counts must be non-negative whole numbers.'
             )
-        enhancements[key] = int(raw_count)
-    return enhancements
+        enhancements[key] = int(raw_value)
+    return (enhancements or None), gigantic_support
 
 
 def read_cube_definition(
@@ -71,40 +86,75 @@ def read_cube_definition(
     *,
     cards: list[dict] | None = None,
 ) -> dict:
-    """Read recipe entries, honoring ``@include-big`` and manual-pip annotations.
+    """Read a cube recipe, including manual enhancements and cube-local support choices.
 
-    A card line may end with ``| Enh.Amber=1, Enh.Draw=1``. Repeated title lines
-    represent distinct physical copies, so each line may define different pips. Add
-    ``# @manual-enhancements`` when every copy is intentionally authored (including
-    copies with no pips). Any inline annotation also enables manual mode. Unannotated
-    copies receive zero pips in manual mode.
+    Per-copy annotations use ``Card Name | Enh.Draw=1; GiganticSupport=Support Name``.
+    Declare eligible companions with one ``# @gigantic-support-pool: Title`` line per
+    support card. ``# @manual-gigantic-supports`` makes the per-copy choices the preset;
+    draft UIs may instead reroll from the declared pool. Support candidates are metadata,
+    not standalone draft picks.
     """
     path = Path(recipe_path)
     entries: list[dict] = []
     include_big = False
     manual_enhancements = False
+    manual_gigantic_supports = False
+    gigantic_support_pool: list[str] = []
+    support_keys: set[str] = set()
+
     for line_number, raw in enumerate(path.read_text(encoding='utf-8').splitlines(), start=1):
         line = raw.strip()
         if not line:
             continue
         if line.startswith('#'):
-            directive = line[1:].strip().casefold()
+            raw_directive = line[1:].strip()
+            directive = raw_directive.casefold()
             if directive == INCLUDE_BIG_DIRECTIVE:
                 include_big = True
             elif directive in {MANUAL_ENHANCEMENTS_DIRECTIVE, '@manual-assignments'}:
                 manual_enhancements = True
+            elif directive == MANUAL_GIGANTIC_SUPPORTS_DIRECTIVE:
+                manual_gigantic_supports = True
+            elif directive.startswith(GIGANTIC_SUPPORT_POOL_DIRECTIVE + ':'):
+                support_title = raw_directive.split(':', 1)[1].strip()
+                if not support_title:
+                    raise ValueError(
+                        f'Cube list line {line_number}: {GIGANTIC_SUPPORT_POOL_DIRECTIVE} needs a title.'
+                    )
+                support_key = normalized_title(support_title)
+                if support_key in support_keys:
+                    raise ValueError(
+                        f'Cube list line {line_number}: Gigantic support {support_title!r} is listed more than once.'
+                    )
+                support_keys.add(support_key)
+                gigantic_support_pool.append(support_title)
             continue
 
         if '|' in line:
             title, spec = (piece.strip() for piece in line.split('|', 1))
             if not title:
                 raise ValueError(f'Cube list line {line_number}: card title is missing before "|".')
-            enhancements = _parse_enhancement_spec(spec, line_number)
-            manual_enhancements = True
+            enhancements, gigantic_support = _parse_recipe_annotations(spec, line_number)
+            if enhancements is not None:
+                manual_enhancements = True
+            if gigantic_support is not None:
+                manual_gigantic_supports = True
         else:
             title = line
             enhancements = None
-        entries.append({'title': title, 'enhancements': enhancements, 'line': line_number})
+            gigantic_support = None
+        entries.append({
+            'title': title,
+            'enhancements': enhancements,
+            'gigantic_support': gigantic_support,
+            'line': line_number,
+        })
+
+    if manual_gigantic_supports and not gigantic_support_pool:
+        raise ValueError(
+            f'{path} has manual Gigantic support assignments but no declared support pool. '
+            f'Add one or more "# {GIGANTIC_SUPPORT_POOL_DIRECTIVE}: Card Name" lines.'
+        )
 
     if include_big:
         if cards is None:
@@ -123,6 +173,8 @@ def read_cube_definition(
     return {
         'entries': entries,
         'manual_enhancements': manual_enhancements,
+        'manual_gigantic_supports': manual_gigantic_supports,
+        'gigantic_support_pool': gigantic_support_pool,
         'includes_big': include_big,
     }
 
@@ -182,7 +234,12 @@ def _expand_big_entries(entries: list[dict], cards: list[dict]) -> list[dict]:
         already_present.add(normalized_title(title))
 
     return [
-        {'title': title, 'enhancements': None, 'line': None}
+        {
+            'title': title,
+            'enhancements': None,
+            'gigantic_support': None,
+            'line': None,
+        }
         for _house, _sort_title, title in sorted(additions)
     ]
 

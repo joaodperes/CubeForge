@@ -39,7 +39,7 @@ SAMPLE_CARD_SPECS = (
 )
 
 SOURCE_ICON_FIELDS = (
-    ('extraCardInfo.enhancementAmber', 'Æmber'),
+    ('extraCardInfo.enhancementAmber', 'aember'),
     ('extraCardInfo.enhancementCapture', 'Capture'),
     ('extraCardInfo.enhancementDraw', 'Draw'),
     ('extraCardInfo.enhancementDamage', 'Damage'),

@@ -197,7 +197,7 @@ def generate_cube_stats_report(
     plt.close(fig)
     generated_files.append(str(enh_chart))
 
-    # 3) Card type mix & Æmber curve
+    # 3) Card type mix & aember curve
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 5.5))
     type_counts = df['CardType'].value_counts()
     ax1.bar(type_counts.index.astype(str), type_counts.values, color='#55A868')
@@ -209,8 +209,8 @@ def generate_cube_stats_report(
     total_amber = df['Amber'] + df['Enh.Amber']
     amber_dist = total_amber.value_counts().sort_index()
     ax2.bar([str(k) for k in amber_dist.index], amber_dist.values, color='#E1A12C')
-    ax2.set_title('Total Æmber Pips per Copy (Printed + Enhanced)')
-    ax2.set_xlabel('Æmber Pips')
+    ax2.set_title('Total aember Pips per Copy (Printed + Enhanced)')
+    ax2.set_xlabel('aember Pips')
     ax2.set_ylabel('Copies')
     fig.tight_layout()
     curve_chart = out_path / 'CardTypeAndAmberCurve.png'

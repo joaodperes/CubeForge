@@ -7,17 +7,17 @@ import json
 import os
 from pathlib import Path
 import random
+from urllib.parse import quote
 import requests
 
 from .cube_definition import read_cube_definition
 from .mechanics import (
+    display_text,
     is_gigantic_card,
-    is_gigantic_support_card,
     load_linked_cards,
     normalized_title,
     resolve_card_image_path,
     sanitize_filename,
-    validate_gigantic_support_links,
 )
 from .paths import (
     CARD_DATA_PATH,
@@ -281,14 +281,31 @@ def generate_cube(
     for title in json_map:
         normalized_index[normalized_title(title)].append(title)
 
+    def resolve_metadata_title(title: str, label: str) -> str:
+        if title in json_map:
+            return title
+        matches = normalized_index.get(normalized_title(title), [])
+        if len(matches) == 1:
+            return matches[0]
+        reason = 'is ambiguous in' if matches else 'is missing from'
+        raise ValueError(f'{label} {display_text(title)!r} {reason} card metadata.')
+
+    declared_support_pool = definition['gigantic_support_pool']
+    gigantic_support_pool = [
+        resolve_metadata_title(title, 'Gigantic support candidate')
+        for title in declared_support_pool
+    ]
+    support_keys = {normalized_title(title) for title in gigantic_support_pool}
+
     title_counter = Counter()
     manual_by_title: dict[str, list[dict[str, int] | None]] = defaultdict(list)
+    manual_support_by_title: dict[str, list[str | None]] = defaultdict(list)
     missing_titles = []
     support_cards_skipped = []
     for recipe_entry in definition['entries']:
         requested = recipe_entry['title']
-        if is_gigantic_support_card(requested):
-            support_cards_skipped.append(requested)
+        if normalized_title(requested) in support_keys:
+            support_cards_skipped.append(display_text(requested))
             continue
         if requested in json_map:
             resolved_title = requested
@@ -297,15 +314,50 @@ def generate_cube(
             if len(candidates) == 1:
                 resolved_title = candidates[0]
             else:
-                missing_titles.append(requested + (' (ambiguous match)' if candidates else ''))
+                missing_titles.append(display_text(requested) + (' (ambiguous match)' if candidates else ''))
                 continue
+
+        support_title = recipe_entry.get('gigantic_support')
+        resolved_support = None
+        if support_title:
+            if normalized_title(support_title) not in support_keys:
+                raise ValueError(
+                    f'GiganticSupport={display_text(support_title)!r} on {display_text(requested)!r} is not in this recipe\'s '
+                    'declared Gigantic support pool.'
+                )
+            if not is_gigantic_card(json_map[resolved_title]):
+                raise ValueError(
+                    f'GiganticSupport can only be assigned to a Gigantic card; {display_text(requested)!r} is not one.'
+                )
+            resolved_support = resolve_metadata_title(support_title, 'Gigantic support assignment')
+
         title_counter[resolved_title] += 1
         manual_by_title[resolved_title].append(recipe_entry.get('enhancements'))
+        manual_support_by_title[resolved_title].append(resolved_support)
 
-    linked_registry = load_linked_cards(linked_cards_path)
-    validate_gigantic_support_links(
-        cards, linked_registry, active_triggers=set(title_counter),
-    )
+    if definition['manual_gigantic_supports']:
+        for title, copies in title_counter.items():
+            if not is_gigantic_card(json_map[title]):
+                continue
+            assignments = manual_support_by_title.get(title, [])
+            if len(assignments) != copies or any(not assignment for assignment in assignments):
+                raise ValueError(
+                    f'Manual Gigantic-support mode needs one GiganticSupport=Title assignment '
+                    f'for every physical copy of {display_text(title)!r}.'
+                )
+
+    raw_linked_registry = load_linked_cards(linked_cards_path)
+
+    def resolve_registry_title(title: str) -> str:
+        if title in json_map:
+            return title
+        matches = normalized_index.get(normalized_title(title), [])
+        return matches[0] if len(matches) == 1 else title
+
+    linked_registry = {
+        resolve_registry_title(trigger): [resolve_registry_title(companion) for companion in companions]
+        for trigger, companions in raw_linked_registry.items()
+    }
     copy_houses, houses_in_cube, assigned_house_counts = _assign_copy_houses(
         title_counter, json_map, seed,
     )
@@ -359,13 +411,13 @@ def generate_cube(
     if missing_titles:
         log_lines.append('Missing JSON entries for these titles:')
         for t in sorted(missing_titles):
-            log_lines.append(f' - {t}')
+            log_lines.append(f' - {display_text(t)}')
     else:
         log_lines.append('All titles found in JSON.')
     if support_cards_skipped:
         log_lines.append(
             'Skipped standalone Gigantic support-card entries (support cards are linked-only): '
-            + ', '.join(sorted(set(support_cards_skipped))) + '.'
+            + ', '.join(display_text(title) for title in sorted(set(support_cards_skipped))) + '.'
         )
 
     pool = []
@@ -382,9 +434,10 @@ def generate_cube(
         card_type = str(card.get('cardType') or '')
         rarity = primary_rarity(card)
 
-        # Resolve linked companions that exist in cards.json
+        # Resolve ordinary linked companions that exist in cards.json. Per-copy
+        # Gigantic supports are assigned from this recipe's annotations below.
         raw_companions = linked_registry.get(title, [])
-        linked_companions = [c for c in raw_companions if c in json_map]
+        base_linked_companions = [c for c in raw_companions if c in json_map]
 
         copy_stem = sanitize_filename(title)
         house_options = _candidate_houses(card)
@@ -439,7 +492,7 @@ def generate_cube(
                 except ValueError:
                     pass
 
-            # Printed Æmber icons count toward the five-icon enhancement ceiling.
+            # Printed aember icons count toward the five-icon enhancement ceiling.
             max_enh = max(0, 5 - amber_val)
             enhancement_counts = {ek: 0 for ek, _ in ENH_KEYS}
             recipe_assignments = manual_by_title.get(title, [])
@@ -452,17 +505,29 @@ def generate_cube(
                     for label, count in specified.items()
                 }
                 if any(requested_counts.values()) and is_token:
-                    raise ValueError(f'Manual enhancements cannot be assigned to token card {title!r}.')
+                    raise ValueError(f'Manual enhancements cannot be assigned to token card {display_text(title)!r}.')
                 requested_total = sum(requested_counts.values())
                 if requested_total > max_enh:
                     raise ValueError(
-                        f'Manual enhancements on {title!r} copy {i + 1} total {requested_total}, '
-                        f'exceeding the five-icon limit after {amber_val} printed Æmber.'
+                        f'Manual enhancements on {display_text(title)!r} copy {i + 1} total {requested_total}, '
+                        f'exceeding the five-icon limit after {amber_val} printed aember.'
                     )
                 if requested_counts.get('extraCardInfo.enhancementPower', 0) and card_type.casefold() != 'creature':
-                    raise ValueError(f'Manual Power Counter pips can only be assigned to creatures ({title!r}).')
+                    raise ValueError(f'Manual Power Counter pips can only be assigned to creatures ({display_text(title)!r}).')
                 if enable_enhancements:
                     enhancement_counts.update(requested_counts)
+
+            copy_linked_companions = list(base_linked_companions)
+            support_assignments = manual_support_by_title.get(title, [])
+            assigned_support = support_assignments[i] if i < len(support_assignments) else None
+            if assigned_support:
+                if any(normalized_title(existing) == normalized_title(assigned_support)
+                       for existing in copy_linked_companions):
+                    raise ValueError(
+                        f'{display_text(assigned_support)!r} is assigned as both an ordinary linked companion '
+                        f'and a Gigantic support for {display_text(title)!r}.'
+                    )
+                copy_linked_companions.append(assigned_support)
 
             entry = {
                 'house': house,
@@ -478,7 +543,7 @@ def generate_cube(
                 'is_token': 'Yes' if is_token else '',
                 'is_gigantic': 'Yes' if is_gigantic else '',
                 'rarity': rarity,
-                'linked_cards': list(linked_companions),
+                'linked_cards': list(copy_linked_companions),
                 'amber': amber_val,
                 'max_enh': max_enh,
                 'current_enh_total': sum(enhancement_counts.values()),
@@ -507,9 +572,9 @@ def generate_cube(
                 f'{label}×{count}'
                 for label, count in source['icons_per_copy'].items()
             )
-            origin = f" (linked from {source['linked_from']})" if source['linked_from'] else ''
+            origin = f" (linked from {display_text(source['linked_from'])})" if source['linked_from'] else ''
             log_lines.append(
-                f" - {source['title']} ×{source['copies']}{origin}: {icon_summary}"
+                f" - {display_text(source['title'])} ×{source['copies']}{origin}: {icon_summary}"
             )
     else:
         log_lines.append(' - none')
@@ -532,7 +597,7 @@ def generate_cube(
         log_lines.append('Enhancement assignment mode: seeded automatic distribution.')
         rng = random.Random(int(seed) if seed is not None else None)
         # Distribute exactly the finite available bonus icons where capacity permits.
-        # Printed Æmber counts toward the five-icon ceiling; Power pips are creature-only.
+        # Printed aember counts toward the five-icon ceiling; Power pips are creature-only.
         for ek, label in ENH_KEYS:
             to_assign = int(enhancement_inventory[ek]) if enable_enhancements else 0
             assigned = 0
@@ -569,7 +634,7 @@ def generate_cube(
         for p in pool:
             img_url = p.get('img_url')
             if not img_url:
-                missing_images.append(p['title'])
+                missing_images.append(display_text(p['title']))
                 continue
             full_img_path = cards_dir / Path(p['img_path'])
             if full_img_path in seen_downloaded:
@@ -586,13 +651,13 @@ def generate_cube(
                         fh.write(chunk)
                 seen_downloaded.add(full_img_path)
             except Exception as exc:
-                missing_images.append(p['title'])
-                log_lines.append(f"Failed to download image for '{p['title']}': {exc}")
+                missing_images.append(display_text(p['title']))
+                log_lines.append(f"Failed to download image for '{display_text(p['title'])}': {exc}")
 
     if missing_images:
         distinct = sorted(set(missing_images))
         log_lines.append(
-            f"Images missing/unfetched for {len(distinct)} distinct cards (sample): {', '.join(distinct[:20])}"
+            f"Images missing/unfetched for {len(distinct)} distinct cards (sample): {', '.join(display_text(title) for title in distinct[:20])}"
         )
 
     # Write cube.md (one row per physical copy)
@@ -613,16 +678,17 @@ def generate_cube(
                 # Windows cannot make a relative path across drives; keep the portable
                 # card-root-relative path as a fallback for the parser/UI.
                 markdown_image_path = p['img_path']
-            img_md = f"[{p['img_name']}]({markdown_image_path})"
+            encoded_image_path = quote(markdown_image_path, safe='/._-')
+            img_md = f"[{display_text(p['img_name'])}]({encoded_image_path})"
             row_vals = [
                 p['house'],
-                p['title'],
-                p['copy_id'],
+                display_text(p['title']),
+                display_text(p['copy_id']),
                 img_md,
                 p['is_token'],
                 p['is_gigantic'],
                 p['rarity'],
-                '; '.join(p['linked_cards']),
+                '; '.join(display_text(title) for title in p['linked_cards']),
                 p['amber'],
             ]
             for ek, _ in ENH_KEYS:
@@ -644,8 +710,8 @@ def generate_cube(
             for p in pool:
                 writer.writerow([
                     p['house'],
-                    p['title'],
-                    p['copy_id'],
+                    display_text(p['title']),
+                    display_text(p['copy_id']),
                     p['is_token'],
                     p['is_gigantic'],
                     p['rarity'],
@@ -678,6 +744,8 @@ def generate_cube(
         'missing_titles': missing_titles,
         'missing_images': sorted(set(missing_images)),
         'support_cards_skipped': sorted(set(support_cards_skipped)),
+        'gigantic_support_pool': gigantic_support_pool,
+        'manual_gigantic_supports': bool(definition['manual_gigantic_supports']),
         'manual_enhancements': use_manual_enhancements,
         'enh_totals': {key: int(value) for key, value in enh_totals.items()},
         'enhancement_inventory': enhancement_inventory,
