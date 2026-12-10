@@ -23,6 +23,12 @@
     Ekwidon: '#a85c2a', Geistoid: '#5c766e', Skyborn: '#6092cc',
     IronyxRebels: '#8a5634', Redemption: '#a4344a',
   };
+  const PRESET_DESCRIPTIONS = {
+    full: 'Curated classic cube with the original seven houses and the standard card list.',
+    expanded: 'Experimental ten-house multi-set pool with metadata-marked Gigantics and linked companions.',
+    'old-school': 'Call of the Archons plus Age of Ascension, rarity-weighted and deduplicated across reprints.',
+    'aember-skies': 'A rarity-weighted Æmber Skies sample across its seven active houses, with verified linked ship packages.',
+  };
   const ENHANCEMENT_KEYS = [
     'Enh.Amber', 'Enh.Capture', 'Enh.Draw', 'Enh.Damage', 'Enh.Discard', 'Enh.Power',
   ];
@@ -32,7 +38,16 @@
     preset: $('#preset-select'),
     players: $('#players-select'),
     seed: $('#seed-input'),
+    manualField: $('#manual-mode-field'),
+    manualToggle: $('#manual-mode-toggle'),
     start: $('#start-draft'),
+    deckTab: $('#deckbuilder-tab'),
+    contentsSummary: $('#contents-summary'),
+    contentsPresetTitle: $('#contents-preset-title'),
+    contentsDescription: $('#contents-description'),
+    contentsSearch: $('#contents-search'),
+    contentsCount: $('#contents-count'),
+    contentsList: $('#cube-contents-list'),
     draftProgress: $('#draft-progress'),
     packTitle: $('#pack-title'),
     packCount: $('#pack-count'),
@@ -61,6 +76,7 @@
     data: null,
     preset: elements.preset.value,
     pool: [],
+    manualAvailable: false,
     players: [],
     botLogs: [],
     packs: [],
@@ -130,7 +146,7 @@
   }
 
   function cardNeedsHouseBadge(card) {
-    return Boolean(
+    const flexible = Boolean(
       card.isMaverick
       || card.is_maverick
       || card.maverick
@@ -139,6 +155,10 @@
       || card.is_generic
       || (Array.isArray(card.houseOptions) && card.houseOptions.length !== 1),
     );
+    // If the card art already belongs to its assigned house, don't duplicate that
+    // house mark as though it were an enhancement. Otherwise mark the assigned house.
+    if (card.imageHouse && card.house && card.imageHouse === card.house) return false;
+    return flexible;
   }
 
   function houseIconPath(house) {
@@ -229,12 +249,56 @@
     return items;
   }
 
+  function assignEnhancements(pool, inventory, rng) {
+    const cards = pool.map((card) => ({
+      ...card,
+      enhancements: Object.fromEntries(ENHANCEMENT_KEYS.map((key) => [key, 0])),
+    }));
+    for (const key of ENHANCEMENT_KEYS) {
+      const total = Math.max(0, Number(inventory?.[key] || 0));
+      for (let index = 0; index < total; index += 1) {
+        const eligible = cards.filter((card) => {
+          if (card.isToken) return false;
+          const assigned = ENHANCEMENT_KEYS.reduce(
+            (sum, enhancement) => sum + Number(card.enhancements[enhancement] || 0),
+            0,
+          );
+          const capacity = Math.max(0, 5 - Number(card.amber || 0));
+          return assigned < capacity
+            && (key !== 'Enh.Power' || String(card.cardType || '').toLowerCase() === 'creature');
+        });
+        if (!eligible.length) break;
+        const selected = eligible[Math.floor(rng() * eligible.length)];
+        selected.enhancements[key] += 1;
+      }
+    }
+    return cards;
+  }
+
   function wrapIndex(index, length) {
     return ((index % length) + length) % length;
   }
 
   function linkedCards(card) {
     return Array.isArray(card.linkedCards) ? card.linkedCards : [];
+  }
+
+  function linkedCardPreview(title, trigger) {
+    const detail = state.data?.linkedCardDetails?.[title] || {};
+    return {
+      title,
+      house: trigger.house,
+      imageHouse: detail.imageHouse || detail.house || '',
+      houseOptions: detail.houseOptions || [],
+      cardType: detail.cardType || 'Linked card',
+      image: detail.image || '',
+      imageUrl: detail.imageUrl || '',
+      amber: Number(detail.amber || 0),
+      enhancements: detail.enhancements || {},
+      isGigantic: Boolean(detail.isGigantic),
+      isGeneric: Boolean(detail.isGeneric),
+      linkedCards: [],
+    };
   }
 
   function deckSlots(card) {
@@ -306,6 +370,11 @@
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       state.data = await response.json();
       state.pool = (state.data.cards || []).filter((card) => !card.isToken);
+      state.manualAvailable = Boolean(
+        state.data.manualAssignmentsAvailable && Array.isArray(state.data.manualCards),
+      );
+      elements.manualField.hidden = !state.manualAvailable;
+      elements.manualToggle.checked = state.manualAvailable;
       const maxPlayers = updatePlayerOptions();
       elements.start.disabled = false;
       const presetLabel = PRESET_LABELS[preset] || preset;
@@ -314,11 +383,133 @@
         `${presetLabel} pool ready · ${state.pool.length} draftable copies · up to ${maxPlayers} seats.`,
         'good',
       );
+      renderCubeContents();
     } catch (error) {
       state.data = null;
       state.pool = [];
+      state.manualAvailable = false;
+      elements.manualField.hidden = true;
       setNotice(elements.loadStatus, `Could not load the static card bundle (${error.message}). Serve the built site over HTTP and retry.`, 'error');
+      renderCubeContents();
     }
+  }
+
+  function renderCubeContents() {
+    if (!state.data || !elements.contentsList) {
+      if (elements.contentsList) elements.contentsList.innerHTML = '<p class="empty-copy">Load a cube to browse its contents.</p>';
+      if (elements.contentsSummary) elements.contentsSummary.textContent = 'No cube loaded.';
+      return;
+    }
+    const presetLabel = PRESET_LABELS[state.preset] || state.preset;
+    elements.contentsPresetTitle.textContent = presetLabel;
+    elements.contentsDescription.textContent = PRESET_DESCRIPTIONS[state.preset] || '';
+
+    const byHouse = new Map();
+    const draftCards = state.pool.filter((card) => !card.isToken);
+    for (const card of draftCards) {
+      if (!byHouse.has(card.house)) byHouse.set(card.house, { picks: new Map(), linked: new Map() });
+      const group = byHouse.get(card.house);
+      const key = card.title;
+      if (!group.picks.has(key)) group.picks.set(key, { title: key, card, count: 0 });
+      group.picks.get(key).count += 1;
+      for (const companion of linkedCards(card)) {
+        if (!group.linked.has(companion)) group.linked.set(companion, { title: companion, parent: card, count: 0 });
+        group.linked.get(companion).count += 1;
+      }
+    }
+
+    const query = String(elements.contentsSearch?.value || '').trim().toLocaleLowerCase();
+    let visibleCopies = 0;
+    let visibleTitles = 0;
+    const sections = [];
+    for (const house of [...byHouse.keys()].sort((a, b) => houseName(a).localeCompare(houseName(b)))) {
+      const group = byHouse.get(house);
+      const picks = [...group.picks.values()]
+        .filter((entry) => !query || `${entry.title} ${houseName(house)}`.toLocaleLowerCase().includes(query))
+        .sort((a, b) => a.title.localeCompare(b.title));
+      const linked = [...group.linked.values()]
+        .filter((entry) => !query || `${entry.title} ${houseName(house)} linked`.toLocaleLowerCase().includes(query))
+        .sort((a, b) => a.title.localeCompare(b.title));
+      if (!picks.length && !linked.length) continue;
+      visibleCopies += picks.reduce((sum, entry) => sum + entry.count, 0);
+      visibleTitles += picks.length;
+
+      const details = document.createElement('details');
+      details.className = 'cube-house-group';
+      details.open = !query;
+      const summary = document.createElement('summary');
+      const houseIcon = document.createElement('img');
+      houseIcon.className = 'contents-house-icon';
+      houseIcon.alt = '';
+      houseIcon.src = houseIconPath(house);
+      const houseLabel = document.createElement('strong');
+      houseLabel.textContent = houseName(house);
+      const houseCount = document.createElement('span');
+      const housePickCount = [...group.picks.values()].reduce((sum, entry) => sum + entry.count, 0);
+      houseCount.textContent = `${housePickCount} picks · ${group.picks.size} titles`;
+      summary.append(houseIcon, houseLabel, houseCount);
+      details.append(summary);
+
+      if (picks.length) {
+        const pickHeading = document.createElement('p');
+        pickHeading.className = 'contents-subheading';
+        pickHeading.textContent = 'Draftable cards';
+        details.append(pickHeading);
+        const list = document.createElement('ul');
+        list.className = 'contents-card-list';
+        for (const entry of picks) {
+          const row = document.createElement('li');
+          const name = document.createElement('span');
+          name.className = 'contents-card-name';
+          name.tabIndex = 0;
+          name.textContent = displayText(entry.title);
+          attachCardPreview(name, entry.card);
+          const count = document.createElement('span');
+          count.className = 'contents-copy-count';
+          count.textContent = `×${entry.count}`;
+          row.append(name, count);
+          list.append(row);
+        }
+        details.append(list);
+      }
+
+      if (linked.length) {
+        const linkedHeading = document.createElement('p');
+        linkedHeading.className = 'contents-subheading linked-subheading';
+        linkedHeading.textContent = 'Linked companions · not draft picks';
+        details.append(linkedHeading);
+        const list = document.createElement('ul');
+        list.className = 'contents-card-list linked-content-list';
+        for (const entry of linked) {
+          const row = document.createElement('li');
+          const name = document.createElement('span');
+          name.className = 'contents-card-name linked-content-name';
+          name.tabIndex = 0;
+          name.textContent = displayText(entry.title);
+          attachCardPreview(name, linkedCardPreview(entry.title, entry.parent));
+          const count = document.createElement('span');
+          count.className = 'contents-copy-count';
+          count.textContent = `×${entry.count} linked`;
+          row.append(name, count);
+          list.append(row);
+        }
+        details.append(list);
+      }
+      sections.push(details);
+    }
+    elements.contentsList.replaceChildren(...sections);
+    if (!sections.length) {
+      const empty = document.createElement('p');
+      empty.className = 'empty-copy';
+      empty.textContent = query ? 'No card titles match this filter.' : 'This preset has no draftable cards.';
+      elements.contentsList.append(empty);
+    }
+    const totalTitles = new Set(draftCards.map((card) => card.title)).size;
+    const linkedInstances = draftCards.reduce((sum, card) => sum + linkedCards(card).length, 0);
+    elements.contentsSummary.textContent = `${draftCards.length} draftable copies · ${totalTitles} card titles · ${linkedInstances} automatic companion slots.`;
+    elements.contentsCount.textContent = query
+      ? `${visibleTitles} titles · ${visibleCopies} copies shown`
+      : `${draftCards.length} copies`;
   }
 
   function getCurrentPack() {
@@ -368,10 +559,15 @@
       setNotice(elements.loadStatus, `This preset has ${state.pool.length} draftable copies; ${playerCount} seats need ${needed}. Choose fewer players.`, 'error');
       return;
     }
+    switchTab('draft-view');
     const typedSeed = elements.seed.value.trim();
     state.seed = typedSeed ? Number.parseInt(typedSeed, 10) : Math.floor(Math.random() * 0xFFFFFFFF);
     if (!Number.isFinite(state.seed)) state.seed = Math.floor(Math.random() * 0xFFFFFFFF);
     state.rng = mulberry32(state.seed);
+    const useManualAssignments = state.manualAvailable && elements.manualToggle.checked;
+    const draftPool = useManualAssignments
+      ? (state.data.manualCards || []).filter((card) => !card.isToken)
+      : assignEnhancements(state.pool, state.data.enhancementInventory || {}, state.rng);
     state.playerCount = playerCount;
     state.players = Array.from({ length: playerCount }, () => []);
     state.botLogs = Array.from({ length: playerCount }, () => []);
@@ -388,17 +584,20 @@
     state.currentDeck = null;
     state.sideboardCount = 0;
 
-    const shuffled = shuffle([...state.pool], state.rng);
+    const shuffled = shuffle([...draftPool], state.rng);
     for (let packIndex = 0; packIndex < state.packs.length; packIndex += 1) {
       state.packs[packIndex] = shuffled.splice(0, 10);
     }
     elements.draftExports.hidden = true;
     elements.packEmpty.hidden = true;
+    elements.deckTab.hidden = true;
+    elements.openDeckbuilder.hidden = true;
     elements.openDeckbuilder.disabled = true;
     elements.pickTotal.textContent = `0 / 60`;
     renderPickSummary();
     renderPack();
-    setNotice(elements.loadStatus, `Draft started · ${state.preset} preset · seed ${state.seed}. Your picks and exports stay in memory unless you download a file.`, 'good');
+    const enhancementMode = useManualAssignments ? 'manual assignments' : 'seeded per-run enhancements';
+    setNotice(elements.loadStatus, `Draft started · ${state.preset} preset · seed ${state.seed} · ${enhancementMode}. Picks stay in memory unless downloaded.`, 'good');
   }
 
   function renderPack() {
@@ -481,7 +680,7 @@
       state.pick = 0;
     }
     renderPickSummary();
-    elements.openDeckbuilder.disabled = state.players[0].length === 0;
+    elements.openDeckbuilder.disabled = true;
     if (state.round >= 6) finishDraft();
     else renderPack();
     if ($('#deck-view').classList.contains('active')) renderDeckbuilder();
@@ -490,6 +689,8 @@
   function finishDraft() {
     state.finished = true;
     elements.draftExports.hidden = false;
+    elements.deckTab.hidden = false;
+    elements.openDeckbuilder.hidden = false;
     elements.packGrid.replaceChildren();
     elements.packEmpty.hidden = false;
     elements.packEmpty.querySelector('p').textContent = 'Your card pool is ready. Open the deckbuilder to compare houses or download the files you want.';
@@ -721,11 +922,13 @@
           marker.textContent = '↳';
           const linkedName = document.createElement('span');
           linkedName.className = 'card-name linked-card-name';
+          linkedName.tabIndex = 0;
           linkedName.textContent = displayText(companion);
           linkedName.title = `Automatically included with ${displayText(card.title)}`;
+          attachCardPreview(linkedName, linkedCardPreview(companion, card));
           const linkedTag = document.createElement('span');
           linkedTag.className = 'card-tags';
-          linkedTag.textContent = 'Linked';
+          linkedTag.textContent = 'Linked · +1 slot';
           linkedRow.append(marker, linkedName, linkedTag);
           list.append(linkedRow);
         }
@@ -1202,12 +1405,14 @@
     });
     hidePreview();
     if (viewId === 'deck-view') renderDeckbuilder();
+    if (viewId === 'contents-view') renderCubeContents();
   }
 
   document.querySelectorAll('.tab').forEach((tab) => {
     tab.addEventListener('click', () => switchTab(tab.dataset.tab));
   });
   elements.start.addEventListener('click', startDraft);
+  elements.contentsSearch.addEventListener('input', renderCubeContents);
   elements.openDeckbuilder.addEventListener('click', () => switchTab('deck-view'));
   elements.downloadDraft.addEventListener('click', exportDraft);
   elements.downloadBotPicks.addEventListener('click', exportBotPicks);
@@ -1220,6 +1425,9 @@
     }
     state.players = [];
     state.finished = false;
+    elements.deckTab.hidden = true;
+    elements.openDeckbuilder.hidden = true;
+    elements.openDeckbuilder.disabled = true;
     elements.packGrid.replaceChildren();
     elements.packEmpty.hidden = false;
     elements.draftExports.hidden = true;

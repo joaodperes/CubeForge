@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#101218">
   <meta name="description" content="A free, static browser mode for CubeForge drafting and deckbuilding.">
   <title>CubeForge — Browser Draft Lab</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="stylesheet" href="./styles.css">
   <script src="./app.js" defer></script>
 </head>
@@ -15,7 +16,7 @@
       <div>
         <p class="eyebrow">KEYFORGE CUBE DRAFT</p>
         <h1>CubeForge <span>Browser Lab</span></h1>
-        <p class="subtitle">Draft with bots. Compare houses. Build a 36-card deck.</p>
+        <p class="subtitle">A browser-based KeyForge cube drafting and deckbuilding workspace.</p>
       </div>
 <!--       <div class="privacy-card" role="note">
         <span class="privacy-icon" aria-hidden="true">◈</span>
@@ -55,13 +56,18 @@
         <span>Draft seed <small>(optional)</small></span>
         <input id="seed-input" type="number" inputmode="numeric" placeholder="Random each run">
       </label>
+      <label id="manual-mode-field" class="manual-mode-field" hidden>
+        <input id="manual-mode-toggle" type="checkbox">
+        <span><strong>Use manual assignments</strong><small>Draft as designed; uncheck for normal per-run placement.</small></span>
+      </label>
       <button id="start-draft" class="button button-primary" type="button" disabled>Start a draft</button>
     </section>
 
     <nav class="tabbar" aria-label="Workflows">
-      <button class="tab active" type="button" data-tab="draft-view" aria-selected="true">01 · Draft</button>
-      <button class="tab" type="button" data-tab="deck-view" aria-selected="false">02 · Deckbuilder</button>
-      <button class="tab" type="button" data-tab="info-view" aria-selected="false">03 · Cube &amp; Rules</button>
+      <button class="tab active" type="button" data-tab="draft-view" aria-selected="true">Draft</button>
+      <button id="deckbuilder-tab" class="tab" type="button" data-tab="deck-view" aria-selected="false" hidden>Deckbuilder</button>
+      <button class="tab" type="button" data-tab="contents-view" aria-selected="false">Cube Contents</button>
+      <button class="tab" type="button" data-tab="info-view" aria-selected="false">Info &amp; Rules</button>
     </nav>
 
     <section id="draft-view" class="workflow-view active" aria-labelledby="draft-title">
@@ -97,7 +103,7 @@
           </div>
           <div id="pick-summary" class="pick-summary empty-copy">Your drafted cards will appear here, grouped by house.</div>
           <div class="side-actions">
-            <button id="open-deckbuilder" class="button button-secondary" type="button" disabled>Build a deck</button>
+            <button id="open-deckbuilder" class="button button-secondary" type="button" disabled hidden>Build a deck</button>
           </div>
         </aside>
       </div>
@@ -140,50 +146,74 @@
       </div>
     </section>
 
+    <section id="contents-view" class="workflow-view contents-view" aria-labelledby="contents-title">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">CUBE LIBRARY</p>
+          <h2 id="contents-title">Cube contents</h2>
+        </div>
+        <p id="contents-summary" class="progress-label">Load a cube to browse its draftable cards and linked companions.</p>
+      </div>
+      <article class="panel cube-description-panel">
+        <p class="eyebrow">SELECTED PRESET</p>
+        <h3 id="contents-preset-title">Loading cube…</h3>
+        <p id="contents-description" class="cube-description"></p>
+        <div class="contents-toolbar">
+          <label for="contents-search">Find a card</label>
+          <input id="contents-search" type="search" placeholder="Filter by name or house">
+          <span id="contents-count" class="count-chip">—</span>
+        </div>
+      </article>
+      <section class="panel contents-panel" aria-label="Cards in the selected cube">
+        <div id="cube-contents-list" class="cube-contents-list">
+          <p class="empty-copy">Loading the selected card pool…</p>
+        </div>
+      </section>
+    </section>
+
     <section id="info-view" class="workflow-view info-view" aria-labelledby="info-title">
       <div class="section-heading">
         <div>
-          <p class="eyebrow">CUBEFORGE FIELD GUIDE</p>
-          <h2 id="info-title">Cube &amp; draft rules</h2>
+          <p class="eyebrow">CUBEFORGE GUIDE</p>
+          <h2 id="info-title">Info &amp; rules</h2>
         </div>
-        <p class="progress-label">A quick reference for the browser draft and its four cube recipes.</p>
+        <p class="progress-label">Drafting, deckbuilding, linked packages, and house tokens.</p>
       </div>
 
       <div class="info-grid">
         <article class="panel info-card info-card-wide">
-          <p class="eyebrow">01 · THE DRAFT</p>
+          <p class="eyebrow">DRAFTING</p>
           <h3>Six rounds, sixty picks</h3>
           <div class="info-stat-row">
             <span class="info-stat"><strong>6</strong> rounds</span>
             <span class="info-stat"><strong>10</strong> cards per pack</span>
             <span class="info-stat"><strong>60</strong> picks per player</span>
           </div>
-          <p>Each seat starts with six 10-card packs. Choose one card on each pick; the bot seats select automatically, and the pack direction alternates between rounds. The draft pool is shuffled from the selected preset. Entering a draft seed reproduces the same pack order and bot choices for the same bundled pool.</p>
+          <p>Each seat starts with six 10-card packs. Choose one card on each pick; bot seats select automatically, and pack direction alternates between rounds. Reusing a draft seed reproduces the enhancement placement (unless manual assignments are selected), pack order, and bot choices for the same preset build.</p>
           <p class="info-note">This is a fan-made draft format layered over KeyForge—not an official deck-generation or tournament format.</p>
         </article>
 
         <article class="panel info-card">
-          <p class="eyebrow">02 · BUILD A DECK</p>
+          <p class="eyebrow">DECKBUILDING</p>
           <h3>36 slots across three houses</h3>
           <ul class="info-list">
             <li>Choose exactly <strong>three houses</strong>, with <strong>12 slots per house</strong> in the exported deck.</li>
-            <li>Each chosen house must contribute 6–12 effective slots: a normal card is 1; an oversized card flagged by metadata is 2 (both halves); each linked companion is 1.</li>
+            <li>Each chosen house contributes 6–12 effective slots: a normal card is 1; a Gigantic flagged by metadata is 2 (both halves); each linked companion is 1.</li>
             <li>House filler tokens are added automatically to bring each chosen house up to 12. Tokens are not draft picks.</li>
-            <li>Unselected drafted cards stay in your sideboard; only the validated 36-card deck is exported.</li>
+            <li>Unselected drafted cards remain in your sideboard; only the validated 36-card deck is exported.</li>
           </ul>
         </article>
 
         <article class="panel info-card">
-          <p class="eyebrow">03 · HOUSE ASSIGNMENT</p>
+          <p class="eyebrow">HOUSE ASSIGNMENT</p>
           <h3>One copy, one house</h3>
-          <p>Some metadata lists more than one eligible house for a card. Each physical copy—including flexible-house specials, Skybeasts, and Anomalies—is assigned to exactly one eligible house before it enters the draft pool. Copies are balanced across the active houses where their options allow; a copy is never duplicated into several house pools.</p>
-          <p class="info-note">Cube generation is seeded and reproducible. The browser bundles use seed 42 for house assignments; the draft seed controls the subsequent pack shuffle and bot picks. Bonus-icon pips come only from the finite enhancement counts on source cards in the recipe and their linked companions. The generator redistributes that inventory, and printed Æmber plus assigned bonus icons still respects the five-icon ceiling.</p>
+          <p>When a card has several eligible houses, each physical copy is assigned to exactly one house before drafting. A draft seed makes these placements reproducible for the same cube build.</p>
         </article>
 
         <article class="panel info-card info-card-wide">
-          <p class="eyebrow">04 · LINKED PACKAGES</p>
+          <p class="eyebrow">LINKED PACKAGES</p>
           <h3>Draft the trigger; its companions come with it</h3>
-          <p>When a linked trigger is drafted, its listed companion cards are added automatically during deckbuilding and count toward that house’s 12 slots. Recipes omit those companions as standalone picks when their trigger is in the recipe. These are global cube rules—not special handling limited to Æmber Skies.</p>
+          <p>Linked cards appear in the card list beneath their trigger and are added automatically during deckbuilding. They are not separate draft picks; each companion uses one slot in the trigger’s assigned house.</p>
           <div class="info-table-wrap">
             <table class="info-table">
               <thead><tr><th scope="col">Trigger</th><th scope="col">Automatically linked cards</th></tr></thead>
@@ -212,32 +242,44 @@
               </tbody>
             </table>
           </div>
-          <p class="info-note">Tomes Gigantica and Digging Up the Monster are Gigantic tutors, not fixed linked packages. Tomes Gigantica’s 13 metadata houses are options for one flexible-house copy—not 13 copies. The Golden Queen is a Gigantic, but its appearance alongside Tomes Gigantica does not create an automatic link.</p>
+          <p class="info-note">Gigantic support cards are companion-only. A support link is used only when explicitly registered, is limited to one support card per Gigantic, and must be verified in a shared set.</p>
         </article>
 
         <article class="panel info-card">
-          <p class="eyebrow">05 · SHARDS</p>
-          <h3>Three copies of each; no Shard links</h3>
-          <p>Every Shard in the two set-based sample cubes appears three times to raise its draft frequency. Shards stay independent picks: drafting one never auto-adds another Shard.</p>
-          <p><strong>Old School:</strong> Greed, Hate, Hope, Knowledge, Life, Pain, Strength.</p>
-          <p><strong>Æmber Skies:</strong> Change, Courage, Hate, Knowledge, Pain, Resurgence, Strength.</p>
+          <p class="eyebrow">SHARDS</p>
+          <h3>Shard frequency</h3>
+          <p>Shard frequency was increased to 3x the standard, but are not a linked package.</p>
         </article>
 
-        <article class="panel info-card">
-          <p class="eyebrow">06 · CUBE RECIPES</p>
-          <h3>Choose a composition</h3>
+        <article class="panel info-card info-card-wide token-reference-card">
+          <p class="eyebrow">FILLER TOKENS</p>
+          <h3>House tokens from the README reference</h3>
+          <p>Token cards fill any remaining slots to twelve in each selected house. The card images below preview each configured token; TBD rows have no token card art yet.</p>
           <div class="info-table-wrap">
-            <table class="info-table composition-table">
-              <thead><tr><th scope="col">Preset</th><th scope="col">Pool and composition</th></tr></thead>
+            <table class="info-table token-table">
+              <thead><tr><th scope="col">Use</th><th scope="col">House</th><th scope="col">Filler token</th><th scope="col">Card preview</th></tr></thead>
               <tbody>
-                <tr><td><strong>Classic</strong><br>7 houses</td><td>580 draftable copies in the curated classic seven-house cube, plus its seven filler-token types.</td></tr>
-                <tr><td><strong>Experimental</strong><br>10 houses</td><td>608 draftable copies across Brobnar, Dis, Logos, Mars, Sanctum, Shadows, Untamed, Saurian, Star Alliance, and Unfathomable. Every card marked <code>big: true</code> in those active houses is included from metadata; the original trio of Gigantics carries It’s Coming... as a linked card.</td></tr>
-                <tr><td><strong>Old School</strong><br>CotA + AoA</td><td>1,141 standalone draftable copies across Brobnar, Dis, Logos, Mars, Sanctum, Shadows, and Untamed. Unique titles are deduplicated across the two sets; copies follow 3 Common / 2 Uncommon / 1 other, with each Shard boosted to three.</td></tr>
-                <tr><td><strong>Æmber Skies</strong><br>7 houses</td><td>573 standalone draftable copies from the Æmber Skies pool: Brobnar, Dis, Ekwidon, Geistoid, Logos, Mars, and Skyborn. It uses 3 Common / 2 Uncommon / 1 other, with each Shard boosted to three and ship upgrades linked to their ship. Flint’s Map links Flint’s Legend, Flint’s Stash, and Treasure Island; Titan Sentry links Empyrean Charge.</td></tr>
+                <tr><td>Base <code>full</code> cube</td><td><img class="house-token-icon" src="./assets/houses/brobnar.png" alt=""> Brobnar</td><td>Warrior</td><td><img class="token-card-preview" src="./assets/cards/Brobnar/Warrior.png" alt="Warrior token card"></td></tr>
+                <tr><td>Base <code>full</code> cube</td><td><img class="house-token-icon" src="./assets/houses/dis.png" alt=""> Dis</td><td>Snare</td><td><img class="token-card-preview" src="./assets/cards/Dis/Snare.png" alt="Snare token card"></td></tr>
+                <tr><td>Base <code>full</code> cube</td><td><img class="house-token-icon" src="./assets/houses/logos.png" alt=""> Logos</td><td>Chronicler</td><td><img class="token-card-preview" src="./assets/cards/Logos/Chronicler.png" alt="Chronicler token card"></td></tr>
+                <tr><td>Base <code>full</code> cube</td><td><img class="house-token-icon" src="./assets/houses/mars.png" alt=""> Mars</td><td>Rebel</td><td><img class="token-card-preview" src="./assets/cards/Mars/Rebel.png" alt="Rebel token card"></td></tr>
+                <tr><td>Base <code>full</code> cube</td><td><img class="house-token-icon" src="./assets/houses/sanctum.png" alt=""> Sanctum</td><td>Defender</td><td><img class="token-card-preview" src="./assets/cards/Sanctum/Defender.png" alt="Defender token card"></td></tr>
+                <tr><td>Base <code>full</code> cube</td><td><img class="house-token-icon" src="./assets/houses/shadows.png" alt=""> Shadows</td><td>Prowler</td><td><img class="token-card-preview" src="./assets/cards/Shadows/Prowler.png" alt="Prowler token card"></td></tr>
+                <tr><td>Base <code>full</code> cube</td><td><img class="house-token-icon" src="./assets/houses/untamed.png" alt=""> Untamed</td><td>Twilight Pixie</td><td><img class="token-card-preview" src="./assets/cards/Untamed/Twilight_Pixie.png" alt="Twilight Pixie token card"></td></tr>
+                <tr><td>Experimental cube</td><td><img class="house-token-icon" src="./assets/houses/saurian.png" alt=""> Saurian</td><td>Senator</td><td><img class="token-card-preview" src="./assets/cards/Saurian/Senator.png" alt="Senator token card"></td></tr>
+                <tr><td>Experimental cube</td><td><img class="house-token-icon" src="./assets/houses/star-alliance.png" alt=""> Star Alliance</td><td>Cadet</td><td><img class="token-card-preview" src="./assets/cards/StarAlliance/Cadet.png" alt="Cadet token card"></td></tr>
+                <tr><td>Experimental cube</td><td><img class="house-token-icon" src="./assets/houses/unfathomable.png" alt=""> Unfathomable</td><td>Cultist</td><td><img class="token-card-preview" src="./assets/cards/Unfathomable/Cultist.png" alt="Cultist token card"></td></tr>
+                <tr><td><code>aember-skies</code> sample</td><td><img class="house-token-icon" src="./assets/houses/ekwidon.png" alt=""> Ekwidon</td><td>Trader</td><td><img class="token-card-preview" src="./assets/cards/Ekwidon/Trader.png" alt="Trader token card"></td></tr>
+                <tr><td><code>aember-skies</code> sample</td><td><img class="house-token-icon" src="./assets/houses/geistoid.png" alt=""> Geistoid</td><td>Minion</td><td><img class="token-card-preview" src="./assets/cards/Geistoid/Minion.png" alt="Minion token card"></td></tr>
+                <tr><td><code>aember-skies</code> sample</td><td><img class="house-token-icon" src="./assets/houses/skyborn.png" alt=""> Skyborn</td><td>Corsair</td><td><img class="token-card-preview" src="./assets/cards/Skyborn/Corsair.png" alt="Corsair token card"></td></tr>
+                <tr><td>Optional custom cube</td><td><img class="house-token-icon" src="./assets/houses/redemption.png" alt=""> Redemption</td><td>Sentinel</td><td><img class="token-card-preview" src="./assets/cards/Redemption/Sentinel.png" alt="Sentinel token card"></td></tr>
+                <tr><td>Æmber Skies option / custom pool</td><td><img class="house-token-icon" src="./assets/houses/rebels.png" alt=""> Ironyx Rebels</td><td>Minutemartian</td><td><img class="token-card-preview" src="./assets/cards/IronyxRebels/Minutemartian.png" alt="Minutemartian token card"></td></tr>
+                <tr><td>Special-event only</td><td><img class="house-token-icon" src="./assets/houses/mars.png" alt=""> Mars Elders</td><td>Researcher</td><td><img class="token-card-preview" src="./assets/cards/Mars/Researcher.png" alt="Researcher token card"></td></tr>
+                <tr><td>TBD</td><td><img class="house-token-icon" src="./assets/houses/keyraken.png" alt=""> Keyraken</td><td>TBD</td><td>—</td></tr>
+                <tr><td>TBD</td><td><img class="house-token-icon" src="./assets/houses/ouboros.png" alt=""> Ouboros</td><td>TBD</td><td>—</td></tr>
               </tbody>
             </table>
           </div>
-          <p class="info-note">Copy totals count standalone draftable cards; automatically linked companions and house filler tokens are not separate picks.</p>
         </article>
       </div>
     </section>

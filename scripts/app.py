@@ -71,6 +71,7 @@ class CubeForgeApp:
         self.players = tk.StringVar(value='3')
         self.seed = tk.StringVar(value='')
         self.simulations = tk.StringVar(value='10')
+        self.manual_enhancements = tk.BooleanVar(value=False)
 
         ttk.Label(setup, text='Cube list').grid(row=0, column=0, sticky='w', padx=(0, 8), pady=5)
         preset_box = ttk.Combobox(
@@ -91,6 +92,16 @@ class CubeForgeApp:
         ttk.Entry(setup, textvariable=self.seed, width=13).grid(row=1, column=3, sticky='w', pady=5)
         ttk.Label(setup, text='Simulation drafts').grid(row=2, column=0, sticky='w', padx=(0, 8), pady=5)
         ttk.Spinbox(setup, from_=1, to=1000, textvariable=self.simulations, width=7).grid(row=2, column=1, sticky='w', pady=5)
+        ttk.Checkbutton(
+            setup,
+            text='Use manual per-card enhancement assignments from the cube list',
+            variable=self.manual_enhancements,
+        ).grid(row=3, column=0, columnspan=4, sticky='w', pady=(7, 2))
+        ttk.Label(
+            setup,
+            text='With this enabled, annotate copies as “Card Name | Enh.Draw=1”; unannotated copies get no bonus pips.',
+            wraplength=self.window_width - 75,
+        ).grid(row=4, column=0, columnspan=4, sticky='w', pady=(0, 4))
 
         actions = ttk.LabelFrame(outer, text='Run CubeForge', padding=12)
         actions.pack(fill='x', pady=(12, 0))
@@ -210,7 +221,12 @@ class CubeForgeApp:
             seed = int(seed_text) if seed_text else None
         except ValueError as exc:
             raise ValueError('Seed must be a whole number or left blank.') from exc
-        return {'preset': key, 'players': players, 'seed': seed}
+        return {
+            'preset': key,
+            'players': players,
+            'seed': seed,
+            'manual_enhancements': self.manual_enhancements.get(),
+        }
 
     def _settings_or_error(self) -> dict | None:
         try:

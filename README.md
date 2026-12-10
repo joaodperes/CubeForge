@@ -38,8 +38,7 @@ contributors and automation.
 - Multi-house, Skybeast, and Anomaly physical copies are assigned to exactly one eligible
   house before drafting. Seeded generation makes the assignment reproducible and balances
   the pool where the recipe permits; a single copy is never duplicated across houses.
-- The Shards in the `old-school` and `aember-skies` samples are boosted to **three copies
-  each**. Shards remain standalone draft picks and are **not** linked to one another.
+- Shard frequency was increased to 3x the standard, but are not a linked package.
 - Other Alliance deckbuilding restrictions still apply. This is a fan-made draft
   variant, not official KeyForge rules.
 
@@ -71,10 +70,11 @@ redefine the main seven-house set. Token art below is embedded from files in
 | TBD | <img alt="Keyraken" src="assets/houses/Keyraken.png" width="30"> Keyraken | TBD | - |
 | TBD | <img alt="Ouboros" src="assets/houses/Ouboros.png" width="30"> Ouboros | TBD | - |
 
-## Cube Definitions: One Source of Truth
+## Cube Development: One Source of Truth
 
-Editable cube recipes live in `data/cubes/`; each file is one title per line, repeated
-titles mean repeated copies, and lines beginning with `#` are comments:
+Editable cube recipes live in `data/cubes/`; each file is one card copy per line (optionally
+with a manual enhancement annotation), repeated titles mean repeated copies, and lines
+beginning with `#` are comments:
 
 | CLI preset | Definition file | Purpose |
 | --- | --- | --- |
@@ -84,13 +84,31 @@ titles mean repeated copies, and lines beginning with `#` are comments:
 | `aember-skies` | `data/cubes/aember-skies.txt` | Aember Skies, with rarity-based copy counts |
 | `enhancement-test` | `data/cubes/enhancement-test.txt` | Regression/stress-test fixture, not a normal play list |
 
-The two set-based sample recipes use **3 copies per Common, 2 per Uncommon, and 1 per other rarity**, with every included Shard overridden to three copies. Old School deduplicates card titles across CotA and AoA; a reprint in both sets is included only once. Both sample lists omit genuine linked companions as standalone picks; the trigger carries the companion package into deckbuilding. **Master of 1, Master of 2, and Master of 3 are separate standalone cards**, not a linked package. Tomes Gigantica and Digging Up the Monster are flexible-house Gigantic tutors, not fixed companion triggers; the 13 houses in Tomes Gigantica’s metadata are house options, not 13 copies. The Golden Queen is a Gigantic, but its co-occurrence with Tomes Gigantica does not establish a fixed link.
+The two set-based sample recipes use **3 copies per Common, 2 per Uncommon, and 1 per other rarity**. Old School deduplicates card titles across CotA and AoA; a reprint in both sets is included only once. Both sample lists omit genuine linked companions as standalone picks; the trigger carries the companion package into deckbuilding. **Master of 1, Master of 2, and Master of 3 are separate standalone cards**, not a linked package. Gigantic support cards are never independent draft picks; only explicit, same-set mappings in `data/linked_cards.json` are added.
 
-`data/linked_cards.json` is the contributor-editable registry for these packages: each
+`data/linked_cards.json` is the contributor-editable registry for linked packages: each
 object key is a trigger title and its array lists companion titles in deck-list order.
 When a recipe includes a trigger, omit its companions as standalone lines. Add or change
-a package there (rather than in Python); the shared generator, desktop builder, and
-static Browser Lab all load the same registry.
+a package there (rather than in Python); the generator, desktop builder, and Browser Lab
+load the same registry. `data/gigantic_support_cards.json` marks support cards that are
+linked-only. A support mapping is never guessed: a configured Gigantic may have at most
+one support companion, and the generator verifies that both cards share a set before
+including it.
+
+For a manually designed enhancement list, annotate each physical copy on its recipe
+line. Repeated card-title lines are separate copies and may have different assignments:
+
+```text
+# @manual-enhancements
+Card A | Enh.Amber=1, Enh.Draw=1
+Card A | Enh.Capture=2
+Card B
+```
+
+Valid keys are `Enh.Amber`, `Enh.Capture`, `Enh.Draw`, `Enh.Damage`, `Enh.Discard`,
+and `Enh.Power`. Unannotated copies receive no bonus pips in manual mode. The normal
+five-icon limit applies, and Power Counter pips are creature-only. Studio’s manual-mode
+checkbox uses these recipe annotations instead of redistributing the finite inventory.
 
 There is **no second `cards.txt` source list**. `data/cards.json` is the metadata database,
 not a cube recipe. Generated `cube.md` tables and CSV files are build outputs; CubeForge
@@ -121,8 +139,8 @@ can be supplied with `--preset custom`.
   keeps the exact silhouette of `amber.png`, with an electric-blue fill and lightning
   effect clipped inside that shape. Other non-Æmber bonus pips use the blue-white accent
   beside the icon; regular printed icons remain part of the card art.
-- A random seed makes distribution reproducible. The static browser bundles use seed 42
-  and package the resulting per-copy assignments.
+- In automatic mode, a draft seed makes bonus-icon placement reproducible. Manual mode
+  instead reads the exact per-copy icons written in the cube recipe.
 - House icons are loaded from `assets/houses/`; missing house-icon art uses a small
   text-free geometric fallback.
 
@@ -138,7 +156,23 @@ python -m scripts.fetch_card_images --preset expanded
 python -m scripts.fetch_card_images --all
 ```
 
-## CubeForge Studio, Metadata, and API Keys
+## Using CubeForge Studio
+
+Launch `python cubeforge.py`, choose a preset and player count, then use **Generate cube**
+or **Generate and play draft**. An entered seed makes house assignment, automatic
+enhancement placement, pack order, and bot choices repeatable for the same recipe and
+metadata. Leave the seed blank for a fresh run. The **Use manual per-card enhancement
+assignments** checkbox applies the `Enh.*` values authored on each cube-list line instead
+of redistributing the source-card inventory; a selected list must include manual
+annotations or the `# @manual-enhancements` directive.
+
+Cube contents and display names are changed in different places. Edit `data/cubes/*.txt`
+to change the cards; repeated lines mean repeated copies. In `scripts/paths.py`, update
+`CUBE_LISTS` to point a preset key at another recipe and `PRESET_OUTPUT_STEMS` to rename
+generated output files. To change the preset label shown in Studio, edit
+`PRESET_LABELS` in `scripts/app.py`; for the Browser Lab, also update the option label in
+`web/index.html` and its `PRESET_LABELS` map in `web/app.js`. A one-off custom recipe can
+be built from the CLI with `--preset custom --card-list path/to/list.txt`.
 
 `data/cards.json` is bundled with the project and is the default source for generation,
 drafting, and stats. **A key is not needed for ordinary use.** The DoK key is only used
@@ -191,20 +225,28 @@ Generated cubes and reports go under `output/cubes/` and `output/reports/`. Desk
 exports are separated into `output/decks/`, `output/drafts/`, and `output/bot-picks/`;
 runtime logs stay under `logs/`. These local outputs are Git-ignored.
 
-## Static Browser Mode (GitHub Pages)
+## Using CubeForge Lab (GitHub Pages)
 
-CubeForge also has a separate, browser-only mode for free static hosting. It supports
-bot-assisted drafting with the `full`, `expanded` (shown as **Experimental**),
-`old-school`, and `aember-skies` presets, deckbuilding with more than three house pools visible for comparison,
-enhancement icons and assigned-house badges on card art, hover previews with linked-card
-companions, a **Cube & Rules** guide to drafting and the available compositions, and
-explicit JSON downloads for draft results, bot picks, and a validated 36-card deck. It does not
-include the desktop control center, metadata refresh, cube generation, or stats tooling;
-the local Python/Tkinter app remains the fully featured version.
+CubeForge Lab is the browser-only edition for static hosting. Choose one of the `full`,
+`expanded` (shown as **Experimental**), `old-school`, or `aember-skies` presets, set the
+number of players and optional seed, then click **Start a draft**. A reused seed
+reproduces per-run enhancement placement, pack order, and bot choices for the same
+published pool; flexible-house assignments are fixed when the static site is built. The
+Deckbuilder tab appears after the draft is complete. **Cube Contents** shows the selected
+preset’s cards grouped by house, with per-title copy counts, linked companions, and hover
+image previews. **Info & Rules** contains the drafting guide and house-token card previews.
+Draft results stay in the current tab unless you explicitly download them.
+
+If a recipe contains `# @manual-enhancements` or inline `Enh.*` assignments, the Lab
+bundle includes a **Use manual assignments** checkbox. It starts checked, so the draft
+uses the authored placements; uncheck it for normal seed-based per-run enhancement
+assignment. Presets without manual assignments do not show the checkbox. The Lab does
+not include the Studio control center, metadata refresh, cube generation, or stats tools;
+the local Python/Tkinter app remains the full-featured version.
 
 The browser app is built from the canonical `data/cubes/*.txt` definitions and bundled
-`data/cards.json`. The build writes compact preset data and only the used local images to
-a static output directory:
+`data/cards.json`. The build writes compact preset data plus the local images needed for
+draftable cards, linked-card previews, and the house-token reference into a static output directory:
 
 ```sh
 python scripts/build_static_site.py --output output/site
@@ -216,7 +258,7 @@ deployment → Source** to **GitHub Actions**. After this branch is merged to `m
 Pages workflow builds and deploys the static app when its source files change. The
 browser app keeps picks in tab memory and only creates a file after a download button is
 clicked; it never automatically stores draft, deck, or bot-pick outputs. GitHub Pages
-still logs visitor IP addresses for security ([Pages privacy note](https://docs.github.com/en/github/working-with-github-pages/about-github-pages)), but this app does not transmit draft data. The current four-preset build is about 90 MB and bundles 338 local card images. GitHub Pages is free for public repositories, has a 1 GB published-site ceiling and a soft 100 GB/month bandwidth limit, so keep image growth and traffic in mind ([Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)). The site build is a deterministic snapshot (seed 42), which fixes flexible-house assignments; each user's draft seed independently controls pack shuffling and bot picks.
+still logs visitor IP addresses for security ([Pages privacy note](https://docs.github.com/en/github/working-with-github-pages/about-github-pages)), but this app does not transmit draft data. GitHub Pages is free for public repositories, has a 1 GB published-site ceiling and a soft 100 GB/month bandwidth limit, so keep image growth and traffic in mind ([Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)). The build fixes flexible-house assignments; a player’s draft seed controls per-run enhancements, pack shuffling, and bot picks.
 
 ## Project Layout
 
@@ -229,12 +271,14 @@ assets/
 data/
   cards.json                   Bundled current card metadata
   linked_cards.json             Contributor-editable trigger-to-companion packages
+  gigantic_support_cards.json   Support-card titles that are companion-only
   cubes/*.txt                  Cube recipes and regression fixtures
 scripts/
   app.py                       CubeForge Studio home/control center
   sample_cards.py              Rendered mechanic examples used by the UI gallery
   cubeforge.py                 Shared workflows and CLI coordinator
   cube_generator.py            Cube table, enhancements, and CSV generator
+  cube_definition.py           Recipe parsing and Gigantic inclusion rules
   build_static_site.py         Prebuild the browser-only static app
   fetch_card_images.py         Skip-existing image download utility
   draft_simulator.py           Bot AI and headless draft simulation
@@ -243,7 +287,7 @@ scripts/
   mechanics.py                 Houses, tokens, linked cards, shared rules
   stats/cube_stats.py          Charts and balance reports
 web/
-  index.html, app.js, styles.css Static browser drafting/deckbuilding UI
+  index.html, app.js, styles.css, favicon.svg Static Browser Lab UI and favicon
 logs/                          Local runtime logs; ignored
 output/
   cubes/ reports/               Generated cube tables and balance reports; ignored
@@ -269,8 +313,8 @@ step as the cube grows:
   creature-only Power Counter pips. New source metadata or icon types should be tested
   against capacity, export, and browser-bundle behavior.
 - **Gigantics:** drafted as one card entry and charged two deck slots; the deck export
-  expands that pick into its Top and Bottom halves. The roadmap excludes split-half
-  drafting or support-card unlock requirements.
+  expands that pick into its Top and Bottom halves. Split-half drafting is not part of
+  the current workflow; support cards are handled only through explicit linked packages.
 - **Linked cards:** supported as a trigger plus its companion package. Companions are
   added automatically during deckbuilding and count toward that house's 12-card limit.
   Additional linked packages should be verified against metadata before being added.
@@ -281,11 +325,23 @@ step as the cube grows:
   feed legality results into balance reports. Future work can expand batch scenarios
   and comparative preset summaries without changing the desktop workflow.
 
-## Development Checks
+## Project Technical Development
+
+The Python CLI, Studio, simulator, deck validator, and static-site builder share recipe
+parsing, card metadata, linked-package rules, and enhancement generation under `scripts/`.
+The Browser Lab is a static client: `scripts/build_static_site.py` bundles the selected
+preset data and local images, while `web/app.js` handles seeded drafting, previews, and
+deckbuilding. Keep recipes and JSON registries as the source of truth; generated Markdown,
+CSV, reports, and site bundles are outputs under `output/`.
+
+Run the headless checks from the repository root before submitting a change:
 
 ```sh
 python -m py_compile cubeforge.py scripts/*.py scripts/stats/*.py
 python -m unittest discover -s tests -v
+node --check web/app.js
+python scripts/build_static_site.py --output output/site
 ```
 
-GitHub Actions runs these tests and smoke-checks all four playable cube presets plus the enhancement fixture.
+GitHub Actions runs the Python tests and smoke-checks all four playable cube presets plus
+the enhancement fixture.

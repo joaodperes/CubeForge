@@ -9,13 +9,15 @@ from pathlib import Path
 import random
 import requests
 
-from .cube_definition import read_cube_titles
+from .cube_definition import read_cube_definition
 from .mechanics import (
     is_gigantic_card,
+    is_gigantic_support_card,
     load_linked_cards,
     normalized_title,
     resolve_card_image_path,
     sanitize_filename,
+    validate_gigantic_support_links,
 )
 from .paths import (
     CARD_DATA_PATH,
@@ -223,6 +225,7 @@ def generate_cube(
     linked_cards_path: str | Path | None = None,
     seed: int | None = None,
     skip_images: bool = True,
+    manual_enhancements: bool | None = None,
 ) -> dict:
     """Build a cube markdown table, log, and optional CubeStats CSV.
 
@@ -252,10 +255,18 @@ def generate_cube(
     cards = json.loads(cards_json.read_text(encoding='utf-8'))
     if not isinstance(cards, list):
         raise ValueError(f'Expected a JSON array in {cards_json}.')
-    titles_list = read_cube_titles(cards_txt, cards=cards)
-    requested_titles = Counter(titles_list)
+    definition = read_cube_definition(cards_txt, cards=cards)
+    has_manual_entries = bool(definition['manual_enhancements'])
+    if manual_enhancements is True and not has_manual_entries:
+        raise ValueError(
+            f'{cards_txt} has no manual enhancement assignments. Add "# @manual-enhancements" '
+            'and per-copy annotations such as "Card Name | Enh.Draw=1".'
+        )
+    use_manual_enhancements = (
+        has_manual_entries if manual_enhancements is None else bool(manual_enhancements)
+    )
 
-    # Map cardTitle -> card (preserve true first occurrence)
+    # Map cardTitle -> card (preserve true first occurrence).
     json_map = {}
     for card in cards:
         title = card.get('cardTitle')
@@ -267,18 +278,30 @@ def generate_cube(
         normalized_index[normalized_title(title)].append(title)
 
     title_counter = Counter()
+    manual_by_title: dict[str, list[dict[str, int] | None]] = defaultdict(list)
     missing_titles = []
-    for requested, copies in requested_titles.items():
+    support_cards_skipped = []
+    for recipe_entry in definition['entries']:
+        requested = recipe_entry['title']
+        if is_gigantic_support_card(requested):
+            support_cards_skipped.append(requested)
+            continue
         if requested in json_map:
-            title_counter[requested] += copies
+            resolved_title = requested
         else:
             candidates = normalized_index.get(normalized_title(requested), [])
             if len(candidates) == 1:
-                title_counter[candidates[0]] += copies
+                resolved_title = candidates[0]
             else:
                 missing_titles.append(requested + (' (ambiguous match)' if candidates else ''))
+                continue
+        title_counter[resolved_title] += 1
+        manual_by_title[resolved_title].append(recipe_entry.get('enhancements'))
 
     linked_registry = load_linked_cards(linked_cards_path)
+    validate_gigantic_support_links(
+        cards, linked_registry, active_triggers=set(title_counter),
+    )
     copy_houses, houses_in_cube, assigned_house_counts = _assign_copy_houses(
         title_counter, json_map, seed,
     )
@@ -327,6 +350,7 @@ def generate_cube(
                 if source_card is not None:
                     add_enhancement_source(companion, source_card, copies, 'linked', trigger)
 
+    enhancement_inventory = Counter(enh_totals)
     log_lines = ['=== CUBE GENERATION LOG ===']
     if missing_titles:
         log_lines.append('Missing JSON entries for these titles:')
@@ -334,6 +358,11 @@ def generate_cube(
             log_lines.append(f' - {t}')
     else:
         log_lines.append('All titles found in JSON.')
+    if support_cards_skipped:
+        log_lines.append(
+            'Skipped standalone Gigantic support-card entries (support cards are linked-only): '
+            + ', '.join(sorted(set(support_cards_skipped))) + '.'
+        )
 
     pool = []
     missing_images = []
@@ -394,16 +423,43 @@ def generate_cube(
             safe_name = sanitize_filename(title)
             img_name = f'{safe_name}.png'
             relative_img_path = f'{house}/{img_name}'
-            existing_img = resolve_card_image_path(cards_dir, house, title)
+            image_house = house
+            existing_img = resolve_card_image_path(
+                cards_dir, house, title, candidate_houses=house_options,
+            )
             if existing_img is not None:
                 try:
                     relative_img_path = existing_img.relative_to(cards_dir).as_posix()
                     img_name = existing_img.name
+                    image_house = Path(relative_img_path).parts[0] if Path(relative_img_path).parts else house
                 except ValueError:
                     pass
 
             # Printed Æmber icons count toward the five-icon enhancement ceiling.
             max_enh = max(0, 5 - amber_val)
+            enhancement_counts = {ek: 0 for ek, _ in ENH_KEYS}
+            recipe_assignments = manual_by_title.get(title, [])
+            if use_manual_enhancements and recipe_assignments:
+                specified = recipe_assignments[i] if i < len(recipe_assignments) else None
+                specified = specified or {}
+                key_by_label = {label: key for key, label in ENH_KEYS}
+                requested_counts = {
+                    key_by_label[label]: int(count)
+                    for label, count in specified.items()
+                }
+                if any(requested_counts.values()) and is_token:
+                    raise ValueError(f'Manual enhancements cannot be assigned to token card {title!r}.')
+                requested_total = sum(requested_counts.values())
+                if requested_total > max_enh:
+                    raise ValueError(
+                        f'Manual enhancements on {title!r} copy {i + 1} total {requested_total}, '
+                        f'exceeding the five-icon limit after {amber_val} printed Æmber.'
+                    )
+                if requested_counts.get('extraCardInfo.enhancementPower', 0) and card_type.casefold() != 'creature':
+                    raise ValueError(f'Manual Power Counter pips can only be assigned to creatures ({title!r}).')
+                if enable_enhancements:
+                    enhancement_counts.update(requested_counts)
+
             entry = {
                 'house': house,
                 'house_options': list(house_options),
@@ -414,14 +470,15 @@ def generate_cube(
                 'copy_id': f'{house}:{copy_stem}:{i + 1}',
                 'img_name': img_name,
                 'img_path': relative_img_path,
+                'image_house': image_house,
                 'is_token': 'Yes' if is_token else '',
                 'is_gigantic': 'Yes' if is_gigantic else '',
                 'rarity': rarity,
                 'linked_cards': list(linked_companions),
                 'amber': amber_val,
                 'max_enh': max_enh,
-                'current_enh_total': 0,
-                'enh_counts': {ek: 0 for ek, _ in ENH_KEYS},
+                'current_enh_total': sum(enhancement_counts.values()),
+                'enh_counts': enhancement_counts,
                 'img_url': card.get('cardTitleUrl') or '',
                 # AERC stats for CubeStats CSV export
                 'amber_control': safe_float(get_field(card, 'extraCardInfo.amberControl', 0.0)),
@@ -452,41 +509,55 @@ def generate_cube(
             )
     else:
         log_lines.append(' - none')
+    enhancement_inventory = {ek: int(enhancement_inventory[ek]) for ek, _label in ENH_KEYS}
     for ek, label in ENH_KEYS:
-        log_lines.append(f' - {label}: {enh_totals[ek]} available')
+        log_lines.append(f' - {label}: {enhancement_inventory[ek]} available for automatic mode')
 
-    rng = random.Random(int(seed) if seed is not None else None)
     enh_assigned: dict[str, int] = {}
-
-    # Distribute exactly the available real bonus icons where capacity permits.
-    # Printed Æmber counts toward the five-icon ceiling; +1 Power Counter pips
-    # remain creature-only because that is how the bonus icon resolves.
-    for ek, label in ENH_KEYS:
-        to_assign = int(enh_totals[ek])
-        assigned = 0
-        for _ in range(to_assign):
-            eligible = [
-                idx for idx, p in enumerate(pool)
-                if not p['is_token']
-                and p['current_enh_total'] < p['max_enh']
-                and (label != 'Enh.Power' or p['card_type'].casefold() == 'creature')
-            ]
-            if not eligible:
-                log_lines.append(
-                    f'Could not assign remaining {to_assign - assigned} units of {ek}: no eligible cards left.'
-                )
-                break
-            idx = rng.choice(eligible)
-            pool[idx]['enh_counts'][ek] += 1
-            pool[idx]['current_enh_total'] += 1
-            assigned += 1
-        enh_assigned[ek] = assigned
-        log_lines.append(f'Assigned {assigned}/{to_assign} of {ek}.')
-
-    enh_unassigned = {
-        ek: max(0, int(enh_totals[ek]) - enh_assigned.get(ek, 0))
-        for ek, _label in ENH_KEYS
-    }
+    if use_manual_enhancements:
+        log_lines.append('Enhancement assignment mode: manual per-copy recipe assignments.')
+        enh_totals = Counter({ek: 0 for ek, _label in ENH_KEYS})
+        for card_copy in pool:
+            for ek, _label in ENH_KEYS:
+                enh_totals[ek] += int(card_copy['enh_counts'].get(ek, 0) or 0)
+        enh_assigned = {ek: int(enh_totals[ek]) for ek, _label in ENH_KEYS}
+        enh_unassigned = {ek: 0 for ek, _label in ENH_KEYS}
+        for ek, label in ENH_KEYS:
+            log_lines.append(f'Manually assigned {enh_assigned[ek]} of {label}.')
+    else:
+        log_lines.append('Enhancement assignment mode: seeded automatic distribution.')
+        rng = random.Random(int(seed) if seed is not None else None)
+        # Distribute exactly the finite available bonus icons where capacity permits.
+        # Printed Æmber counts toward the five-icon ceiling; Power pips are creature-only.
+        for ek, label in ENH_KEYS:
+            to_assign = int(enhancement_inventory[ek]) if enable_enhancements else 0
+            assigned = 0
+            for _ in range(to_assign):
+                eligible = [
+                    idx for idx, p in enumerate(pool)
+                    if not p['is_token']
+                    and p['current_enh_total'] < p['max_enh']
+                    and (label != 'Enh.Power' or p['card_type'].casefold() == 'creature')
+                ]
+                if not eligible:
+                    log_lines.append(
+                        f'Could not assign remaining {to_assign - assigned} units of {ek}: no eligible cards left.'
+                    )
+                    break
+                idx = rng.choice(eligible)
+                pool[idx]['enh_counts'][ek] += 1
+                pool[idx]['current_enh_total'] += 1
+                assigned += 1
+            enh_assigned[ek] = assigned
+            log_lines.append(f'Assigned {assigned}/{to_assign} of {ek}.')
+        enh_totals = Counter({
+            ek: int(enhancement_inventory[ek]) if enable_enhancements else 0
+            for ek, _label in ENH_KEYS
+        })
+        enh_unassigned = {
+            ek: max(0, int(enh_totals[ek]) - enh_assigned.get(ek, 0))
+            for ek, _label in ENH_KEYS
+        }
 
     # Optionally download missing card images
     if not skip_images:
@@ -602,7 +673,10 @@ def generate_cube(
         'pool': pool,
         'missing_titles': missing_titles,
         'missing_images': sorted(set(missing_images)),
-        'enh_totals': dict(enh_totals),
+        'support_cards_skipped': sorted(set(support_cards_skipped)),
+        'manual_enhancements': use_manual_enhancements,
+        'enh_totals': {key: int(value) for key, value in enh_totals.items()},
+        'enhancement_inventory': enhancement_inventory,
         'enh_assigned': enh_assigned,
         'enh_unassigned': enh_unassigned,
         'enhancement_sources': enhancement_sources,

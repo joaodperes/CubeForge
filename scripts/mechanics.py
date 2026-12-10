@@ -75,8 +75,19 @@ ENHANCEMENT_KEYS: tuple[str, ...] = (
     'Enh.Discard',
     'Enh.Power',  # Draconian Measures +1 Power Counter bonus icon
 )
-# Contributor-editable source of truth for all global linked packages.
-LINKED_CARDS_PATH = Path(__file__).resolve().parents[1] / 'data' / 'linked_cards.json'
+# Contributor-editable source of truth for all global linked packages and the
+# support cards that must never be independent draft picks.
+DATA_DIR = Path(__file__).resolve().parents[1] / 'data'
+LINKED_CARDS_PATH = DATA_DIR / 'linked_cards.json'
+GIGANTIC_SUPPORT_CARDS_PATH = DATA_DIR / 'gigantic_support_cards.json'
+_GIGANTIC_SUPPORT_CARD_DATA = json.loads(GIGANTIC_SUPPORT_CARDS_PATH.read_text(encoding='utf-8'))
+if not isinstance(_GIGANTIC_SUPPORT_CARD_DATA, list) or not all(
+    isinstance(title, str) and title.strip() for title in _GIGANTIC_SUPPORT_CARD_DATA
+):
+    raise ValueError(f'Invalid gigantic support-card list in {GIGANTIC_SUPPORT_CARDS_PATH}')
+DEFAULT_GIGANTIC_SUPPORT_CARDS: frozenset[str] = frozenset(
+    title.strip() for title in _GIGANTIC_SUPPORT_CARD_DATA
+)
 _LINKED_CARDS_DATA = json.loads(LINKED_CARDS_PATH.read_text(encoding='utf-8'))
 if not isinstance(_LINKED_CARDS_DATA, dict) or not all(
     isinstance(trigger, str)
@@ -129,6 +140,80 @@ def load_linked_cards(custom_path: str | Path | None = None) -> dict[str, list[s
             raise ValueError(f'Invalid linked card entry for {trigger!r}')
         registry[trigger] = list(companions)
     return registry
+
+
+def is_gigantic_support_card(title: str) -> bool:
+    """Whether ``title`` is reserved as a linked Gigantic support card."""
+    normalized = normalized_title(str(title or ''))
+    return any(normalized_title(support) == normalized for support in DEFAULT_GIGANTIC_SUPPORT_CARDS)
+
+
+def _expansion_names(record: dict) -> set[str]:
+    """Return known set identifiers for a metadata record."""
+    raw = record.get('expansions') or []
+    if isinstance(raw, dict):
+        raw = [raw]
+    names = set()
+    if isinstance(raw, list):
+        for printing in raw:
+            if isinstance(printing, dict):
+                name = printing.get('expansion') or printing.get('set') or printing.get('setName')
+                if name:
+                    names.add(str(name).strip().casefold())
+    for key in ('expansion', 'set', 'setName'):
+        value = record.get(key)
+        if isinstance(value, str) and value.strip():
+            names.add(value.strip().casefold())
+    return names
+
+
+def validate_gigantic_support_links(
+    cards: list[dict],
+    linked_registry: dict[str, list[str]],
+    support_cards: set[str] | frozenset[str] | None = None,
+    active_triggers: set[str] | None = None,
+) -> None:
+    """Reject unsupported Gigantic support links before they enter a draft pool.
+
+    A support-card companion is permitted only when the trigger is metadata-marked
+    gigantic, the trigger has no more than one support companion, and the two cards
+    have at least one printing in the same set. This validates explicit registry
+    entries; it never creates a card-to-support mapping.
+    """
+    support_titles = support_cards or DEFAULT_GIGANTIC_SUPPORT_CARDS
+    support_keys = {normalized_title(title) for title in support_titles}
+    records_by_title: dict[str, dict] = {}
+    for card in cards:
+        if isinstance(card, dict) and card.get('cardTitle'):
+            records_by_title.setdefault(normalized_title(str(card['cardTitle'])), card)
+
+    active_keys = {normalized_title(title) for title in active_triggers} if active_triggers is not None else None
+    for trigger, companions in linked_registry.items():
+        if active_keys is not None and normalized_title(trigger) not in active_keys:
+            continue
+        support_links = [companion for companion in companions if normalized_title(companion) in support_keys]
+        if not support_links:
+            continue
+        if len(support_links) > 1:
+            raise ValueError(
+                f'Gigantic {trigger!r} can link to at most one support card; found {support_links!r}.'
+            )
+        trigger_record = records_by_title.get(normalized_title(trigger))
+        if trigger_record is None:
+            raise ValueError(f'Cannot validate Gigantic support link for unknown trigger {trigger!r}.')
+        if not is_gigantic_card(trigger_record):
+            raise ValueError(f'Support card {support_links[0]!r} can only link from a Gigantic; {trigger!r} is not one.')
+        support_record = records_by_title.get(normalized_title(support_links[0]))
+        if support_record is None:
+            # Minimal custom metadata fixtures may omit the support card entirely; the
+            # generator will then omit that unavailable companion rather than infer it.
+            continue
+        shared_sets = _expansion_names(trigger_record) & _expansion_names(support_record)
+        if not shared_sets:
+            raise ValueError(
+                f'Gigantic support link {trigger!r} → {support_links[0]!r} is not verified: '
+                'the cards have no confirmed set in common.'
+            )
 
 
 def parse_linked_cards_field(value) -> list[str]:
@@ -193,17 +278,26 @@ def resolve_card_image_path(
     house: str,
     title: str,
     image_link: str | None = None,
+    candidate_houses: list[str] | tuple[str, ...] | None = None,
 ) -> Path | None:
-    """Find a card's local PNG image reliably across case-sensitive filesystems."""
+    """Find local card art, falling back to another metadata-eligible house folder.
+
+    Flexible-house cards often have one shared image file stored beneath only one
+    house directory. Prefer art in the assigned house, then try the card's other
+    eligible metadata houses rather than rendering a missing-image placeholder.
+    """
     base = Path(cards_dir)
     candidates: list[Path] = []
     if image_link:
         candidates.append(base / image_link)
     raw_space = title.replace(' ', '_')
     san = sanitize_filename(title)
+    house_candidates = ([house] if house else []) + list(candidate_houses or [])
+    houses = list(dict.fromkeys(house_candidates))
     for stem in dict.fromkeys([raw_space, san, title.replace("'", '').replace(' ', '_')]):
-        if house:
-            candidates.append(base / house / f'{stem}.png')
+        for house_name in houses:
+            if house_name:
+                candidates.append(base / house_name / f'{stem}.png')
 
     for candidate in candidates:
         if candidate.is_file():

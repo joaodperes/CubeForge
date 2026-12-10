@@ -77,7 +77,6 @@ Etan's Jar
 Cryptic Collapse
 Infernal Terran
 Blue mberdrake
-Tomes Gigantica
 Remmys Horror
 Greater Oxtet
 Collar of Subordination
@@ -389,7 +388,6 @@ Natures Call
 Drosera Relic
 Untrums Serenity
 Reclaimed by Nature
-Build Your Champion
 Break of Dawn
 Mimicry
 Jervi

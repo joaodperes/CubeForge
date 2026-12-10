@@ -102,6 +102,7 @@ def prepare_cube(
     download_images: bool = False,
     stats: bool = False,
     simulate: int = 0,
+    manual_enhancements: bool | None = None,
 ) -> dict:
     """Build a cube and optionally update its art, stats, and bot simulation."""
     load_local_env()
@@ -127,7 +128,11 @@ def prepare_cube(
         raise ValueError('Simulation count cannot be negative.')
 
     ensure_runtime_dirs()
-    variant = 'plain' if no_enhancements else 'enhanced'
+    variant = (
+        'plain' if no_enhancements else
+        'manual' if manual_enhancements is True else
+        'enhanced'
+    )
     output_stem = PRESET_OUTPUT_STEMS.get(preset, preset)
     output = GENERATED_CUBES_DIR / f'{output_stem}-{variant}.md'
     stats_csv = GENERATED_CUBES_DIR / f'{output_stem}-{variant}.csv'
@@ -151,6 +156,7 @@ def prepare_cube(
         enable_enhancements=not no_enhancements,
         linked_cards_path=Path(linked_cards).expanduser().resolve() if linked_cards else None,
         seed=seed,
+        manual_enhancements=manual_enhancements,
         # Image downloads go through the dedicated skip-existing image manager above.
         skip_images=True,
     )
@@ -210,8 +216,22 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument(
         '--no-enhancements',
         action='store_true',
-        help='Disable distribution of the finite bonus-icon inventory from source cards',
+        help='Disable bonus-icon assignment',
     )
+    assignment_mode = p.add_mutually_exclusive_group()
+    assignment_mode.add_argument(
+        '--manual-enhancements',
+        dest='manual_enhancements',
+        action='store_true',
+        help='Read per-copy Enh.* assignments from the selected cube list',
+    )
+    assignment_mode.add_argument(
+        '--auto-enhancements',
+        dest='manual_enhancements',
+        action='store_false',
+        help='Ignore manual cube-list annotations and distribute the finite inventory',
+    )
+    p.set_defaults(manual_enhancements=None)
     p.add_argument('--download-images', action='store_true', help='Fetch missing artwork for the chosen cube list')
     p.add_argument('--refresh-cards', action='store_true', help='Refresh metadata from DoK (only this needs DOK_API_KEY)')
     p.add_argument('--stats', action='store_true', help='Generate CubeStats charts and reports')
@@ -300,6 +320,7 @@ def main(argv=None) -> int:
             players=args.players,
             seed=args.seed,
             no_enhancements=args.no_enhancements,
+            manual_enhancements=args.manual_enhancements,
             card_list=args.card_list,
             card_data=args.card_data,
             linked_cards=args.linked_cards,
