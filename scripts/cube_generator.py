@@ -22,9 +22,8 @@ from .mechanics import (
 from .paths import (
     CARD_DATA_PATH,
     CARD_IMAGES_DIR,
-    CUBE_LISTS,
+    DEFAULT_CUBE_LIST,
     DEFAULT_CUBE_OUTPUT,
-    GENERATED_CUBES_DIR,
     LOG_DIR,
     load_local_env,
 )
@@ -215,12 +214,12 @@ def _assign_copy_houses(
 
 
 def generate_cube(
-    cards_txt: str | Path = CUBE_LISTS['full'],
+    cards_txt: str | Path | None = DEFAULT_CUBE_LIST,
     cards_json: str | Path = CARD_DATA_PATH,
     output_md: str | Path = DEFAULT_CUBE_OUTPUT,
     log_file: str | Path = LOG_DIR / 'cube-generator.log',
     cards_dir: str | Path = CARD_IMAGES_DIR,
-    stats_csv: str | Path | None = GENERATED_CUBES_DIR / 'classic-7-house-enhanced.csv',
+    stats_csv: str | Path | None = DEFAULT_CUBE_OUTPUT.with_suffix('.csv'),
     enable_enhancements: bool = True,
     linked_cards_path: str | Path | None = None,
     seed: int | None = None,
@@ -231,6 +230,11 @@ def generate_cube(
 
     Returns a diagnostics dictionary describing the generated cube.
     """
+    if cards_txt is None:
+        raise FileNotFoundError(
+            'No cube recipe is available. Add a matching entry in data/cube_presets.json '
+            'and a recipe in data/cubes/<name>.txt.'
+        )
     cards_txt = Path(cards_txt)
     cards_json = Path(cards_json)
     output_md = Path(output_md)
@@ -691,11 +695,13 @@ def generate_cube(
 def main():
     load_local_env()
     cards_dir = os.environ.get('CUBEFORGE_CARDS_DIR', str(CARD_IMAGES_DIR))
-    cards_txt = os.environ.get('CUBEFORGE_CARD_LIST', str(CUBE_LISTS['full']))
+    cards_txt = os.environ.get('CUBEFORGE_CARD_LIST')
+    if cards_txt is None and DEFAULT_CUBE_LIST is not None:
+        cards_txt = str(DEFAULT_CUBE_LIST)
     cards_json = os.environ.get('CUBEFORGE_CARDS_JSON', str(CARD_DATA_PATH))
     output_md = os.environ.get('CUBEFORGE_CUBE_OUTPUT', str(DEFAULT_CUBE_OUTPUT))
     log_file = os.environ.get('CUBEFORGE_LOG_OUTPUT', str(LOG_DIR / 'cube-generator.log'))
-    stats_csv = os.environ.get('CUBEFORGE_STATS_CSV', str(GENERATED_CUBES_DIR / 'classic-7-house-enhanced.csv'))
+    stats_csv = os.environ.get('CUBEFORGE_STATS_CSV', str(DEFAULT_CUBE_OUTPUT.with_suffix('.csv')))
     enable_enhancements = os.environ.get('CUBEFORGE_ENABLE_ENHANCEMENTS', '1') == '1'
     linked_cards_path = os.environ.get('CUBEFORGE_LINKED_CARDS')
     seed_raw = os.environ.get('CUBEFORGE_SEED')

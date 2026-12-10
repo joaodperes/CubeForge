@@ -35,9 +35,12 @@ from .draft_simulator import (
     load_cube_md,
 )
 from .mechanics import (
+    DRACONIAN_MEASURES_EXPANSION,
     HOUSE_COLORS,
     TOKEN_NAMES,
+    assign_random_gigantic_supports,
     card_deck_slots,
+    gigantic_support_pool_for_expansion,
     house_display_name,
     is_gigantic_card,
     parse_linked_cards_field,
@@ -413,7 +416,25 @@ class DraftUI:
             return
 
         seed = os.environ.get('CUBEFORGE_SEED')
-        rng = random.Random(int(seed)) if seed is not None and seed != '' else random
+        seed_value = int(seed) if seed is not None and seed != '' else None
+        rng = random.Random(seed_value) if seed_value is not None else random
+        manual_supports = os.environ.get('CUBEFORGE_MANUAL_GIGANTIC_SUPPORTS', '').strip().casefold() in {
+            '1', 'true', 'yes', 'y',
+        }
+        preset = os.environ.get('CUBEFORGE_PRESET', '').strip()
+        if preset == 'draconian-measures' and not manual_supports:
+            with open(CARDS_JSON_PATH, 'r', encoding='utf-8') as handle:
+                card_records = json.load(handle)
+            support_pool = gigantic_support_pool_for_expansion(
+                card_records, DRACONIAN_MEASURES_EXPANSION,
+            )
+            support_rng = (
+                random.Random(seed_value ^ 0x9E3779B9)
+                if seed_value is not None else random
+            )
+            self.card_pool = assign_random_gigantic_supports(
+                self.card_pool, support_pool, support_rng,
+            )
         pool_copy = list(self.card_pool)
         rng.shuffle(pool_copy)
         self.packs = [[pool_copy.pop() for _ in range(PACK_SIZE)] for _ in range(self.total_packs)]

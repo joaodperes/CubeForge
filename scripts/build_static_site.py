@@ -20,34 +20,30 @@ if str(ROOT) not in sys.path:
 
 from scripts.cube_definition import read_cube_definition
 from scripts.cube_generator import ENH_KEYS, generate_cube
-from scripts.mechanics import normalized_title, resolve_card_image_path
+from scripts.mechanics import (
+    DEFAULT_LINKED_CARDS,
+    DRACONIAN_MEASURES_EXPANSION,
+    HOUSE_ICON_FILENAMES,
+    TOKEN_NAMES,
+    gigantic_support_pool_for_expansion,
+    house_display_name,
+    normalized_title,
+    resolve_card_image_path,
+)
 from scripts.paths import (
     CARD_DATA_PATH,
     CARD_IMAGES_DIR,
     CUBE_LISTS,
+    CUBE_PRESETS,
     ENHANCEMENT_ICONS_DIR,
     HOUSE_ICONS_DIR,
 )
 
 
-PRESETS = ('full', 'expanded', 'old-school', 'aember-skies')
-TOKEN_PREVIEW_CARDS = (
-    ('Base `full` cube', 'Brobnar', 'Warrior'),
-    ('Base `full` cube', 'Dis', 'Snare'),
-    ('Base `full` cube', 'Logos', 'Chronicler'),
-    ('Base `full` cube', 'Mars', 'Rebel'),
-    ('Base `full` cube', 'Sanctum', 'Defender'),
-    ('Base `full` cube', 'Shadows', 'Prowler'),
-    ('Base `full` cube', 'Untamed', 'Twilight Pixie'),
-    ('Experimental cube', 'Saurian', 'Senator'),
-    ('Experimental cube', 'StarAlliance', 'Cadet'),
-    ('Experimental cube', 'Unfathomable', 'Cultist'),
-    ('`aember-skies` sample', 'Ekwidon', 'Trader'),
-    ('`aember-skies` sample', 'Geistoid', 'Minion'),
-    ('`aember-skies` sample', 'Skyborn', 'Corsair'),
-    ('Optional custom cube', 'Redemption', 'Sentinel'),
-    ('Æmber Skies metadata option / custom pool', 'IronyxRebels', 'Minutemartian'),
-    ('Special-event only', 'Mars', 'Researcher'),
+# The catalog is the only preset list; paths.py has already removed entries whose
+# matching data/cubes/<name>.txt recipe is missing.
+PRESETS = tuple(
+    preset['name'] for preset in CUBE_PRESETS if preset.get('includeInLab', True)
 )
 
 
@@ -153,22 +149,48 @@ def _bundle_linked_card(
     }
 
 
-def _copy_token_previews(site_root: Path, copied_images: set[str]) -> None:
-    """Copy the README's known filler-token card previews into the static site."""
-    for _use, house, title in TOKEN_PREVIEW_CARDS:
-        source = resolve_card_image_path(CARD_IMAGES_DIR, house, title)
-        if source is None:
-            continue
-        try:
-            relative = source.relative_to(CARD_IMAGES_DIR)
-        except ValueError:
-            continue
-        destination = site_root / 'assets' / 'cards' / relative
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        if relative.as_posix() not in copied_images:
-            if not destination.exists():
-                shutil.copy2(source, destination)
-            copied_images.add(relative.as_posix())
+def _bundle_linked_packages(
+    cards_by_title: dict[str, dict],
+    site_root: Path,
+    copied_images: set[str],
+) -> list[dict]:
+    """Build the Info-page package catalog from the canonical linked-card registry."""
+    packages = []
+    for trigger, companion_titles in DEFAULT_LINKED_CARDS.items():
+        trigger_card = _bundle_linked_card(trigger, cards_by_title, site_root, copied_images)
+        trigger_card['linkedCards'] = list(companion_titles)
+        packages.append({
+            'trigger': trigger_card,
+            'companions': [
+                _bundle_linked_card(title, cards_by_title, site_root, copied_images)
+                for title in companion_titles
+            ],
+        })
+    return packages
+
+
+def _house_icon_asset(house: str) -> str:
+    filename = HOUSE_ICON_FILENAMES.get(house, f'{house.casefold()}.png')
+    if not (HOUSE_ICONS_DIR / filename).is_file():
+        return ''
+    return 'assets/houses/' + quote(filename)
+
+
+def _bundle_filler_tokens(
+    cards_by_title: dict[str, dict],
+    site_root: Path,
+    copied_images: set[str],
+) -> list[dict]:
+    """Build filler-token reference data from mechanics.TOKEN_NAMES and card metadata."""
+    return [
+        {
+            'house': house,
+            'houseName': house_display_name(house),
+            'houseIcon': _house_icon_asset(house),
+            'token': _bundle_linked_card(title, cards_by_title, site_root, copied_images),
+        }
+        for house, title in TOKEN_NAMES.items()
+    ]
 
 
 def build_site(output_dir: str | Path) -> Path:
@@ -195,14 +217,37 @@ def build_site(output_dir: str | Path) -> Path:
     data_root = site_root / 'data'
     data_root.mkdir(parents=True, exist_ok=True)
     copied_images: set[str] = set()
-    _copy_token_previews(site_root, copied_images)
     card_records = json.loads(CARD_DATA_PATH.read_text(encoding='utf-8'))
     cards_by_title: dict[str, dict] = {}
     for card in card_records:
         if isinstance(card, dict) and card.get('cardTitle'):
             cards_by_title.setdefault(normalized_title(card['cardTitle']), card)
 
-    for preset in PRESETS:
+    site_presets = [
+        preset for preset in CUBE_PRESETS
+        if preset['name'] in PRESETS
+        and preset['name'] in CUBE_LISTS
+        and CUBE_LISTS[preset['name']].is_file()
+    ]
+    if not site_presets:
+        raise ValueError('No Browser Lab presets have matching data/cubes/<name>.txt recipes.')
+    (data_root / 'presets.json').write_text(
+        json.dumps(site_presets, ensure_ascii=False, separators=(',', ':')),
+        encoding='utf-8',
+    )
+    linked_packages = _bundle_linked_packages(cards_by_title, site_root, copied_images)
+    (data_root / 'linked-packages.json').write_text(
+        json.dumps(linked_packages, ensure_ascii=False, separators=(',', ':')),
+        encoding='utf-8',
+    )
+    filler_tokens = _bundle_filler_tokens(cards_by_title, site_root, copied_images)
+    (data_root / 'filler-tokens.json').write_text(
+        json.dumps(filler_tokens, ensure_ascii=False, separators=(',', ':')),
+        encoding='utf-8',
+    )
+
+    for preset_entry in site_presets:
+        preset = preset_entry['name']
         recipe = CUBE_LISTS[preset]
         definition = read_cube_definition(recipe, cards=card_records)
         manual_available = bool(definition['manual_enhancements'])
@@ -243,11 +288,17 @@ def build_site(output_dir: str | Path) -> Path:
             _bundle_card(row, site_root, copied_images)
             for row in manual_diagnostics['pool']
         ] if manual_diagnostics else None
+        gigantic_support_pool = (
+            gigantic_support_pool_for_expansion(
+                card_records, DRACONIAN_MEASURES_EXPANSION,
+            )
+            if preset == 'draconian-measures' else []
+        )
         linked_titles = sorted({
             companion
             for row in diagnostics['pool']
             for companion in row.get('linked_cards', [])
-        })
+        } | set(gigantic_support_pool))
         linked_details = {
             title: _bundle_linked_card(title, cards_by_title, site_root, copied_images)
             for title in linked_titles
@@ -261,6 +312,7 @@ def build_site(output_dir: str | Path) -> Path:
                 label: int(diagnostics['enhancement_inventory'].get(key, 0))
                 for key, label in ENH_KEYS
             },
+            'giganticSupportPool': gigantic_support_pool,
             'linkedCardDetails': linked_details,
             'cards': records,
         }

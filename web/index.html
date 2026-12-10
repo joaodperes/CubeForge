@@ -31,12 +31,7 @@
     <section class="control-bar panel" aria-label="Draft settings">
       <label class="control-field">
         <span>Cube preset</span>
-        <select id="preset-select">
-          <option value="expanded">Experimental · 10 houses</option>
-          <option value="full">Classic · 7 houses</option>
-          <option value="old-school">Old School · CotA + AoA</option>
-          <option value="aember-skies">Aember Skies</option>
-        </select>
+        <select id="preset-select" aria-label="Cube preset"></select>
       </label>
       <label class="control-field">
         <span>Players, including you</span>
@@ -58,7 +53,11 @@
       </label>
       <label id="manual-mode-field" class="manual-mode-field" hidden>
         <input id="manual-mode-toggle" type="checkbox">
-        <span><strong>Use manual assignments</strong><small>Draft as designed; uncheck for normal per-run placement.</small></span>
+        <span><strong>Use manual enhancement assignments</strong><small>Draft as designed; uncheck for normal per-run placement.</small></span>
+      </label>
+      <label id="support-mode-field" class="manual-mode-field" hidden>
+        <input id="support-mode-toggle" type="checkbox">
+        <span><strong>Use explicit Gigantic-support mappings only</strong><small>Checked: read linked_cards.json only. Unchecked: random support per Draconic Measures Gigantic.</small></span>
       </label>
       <button id="start-draft" class="button button-primary" type="button" disabled>Start a draft</button>
     </section>
@@ -78,6 +77,7 @@
         </div>
         <p id="draft-progress" class="progress-label">Start a draft to open your first pack.</p>
       </div>
+      <p id="draft-seed-footnote" class="draft-seed-footnote" hidden></p>
       <div class="draft-layout">
         <section class="panel pack-panel">
           <div class="panel-heading">
@@ -189,7 +189,7 @@
             <span class="info-stat"><strong>10</strong> cards per pack</span>
             <span class="info-stat"><strong>60</strong> picks per player</span>
           </div>
-          <p>Each seat starts with six 10-card packs. Choose one card on each pick; bot seats select automatically, and pack direction alternates between rounds. Reusing a draft seed reproduces the enhancement placement (unless manual assignments are selected), pack order, and bot choices for the same preset build.</p>
+          <p>Each seat starts with six 10-card packs. Choose one card on each pick; bot seats select automatically, and pack direction alternates between rounds. Reusing a draft seed reproduces enhancement placement (unless manual assignments are selected), Draconian Measures support assignment, pack order, and bot choices for the same preset build.</p>
           <p class="info-note">This is a fan-made draft format layered over KeyForge—not an official deck-generation or tournament format.</p>
         </article>
 
@@ -217,32 +217,10 @@
           <div class="info-table-wrap">
             <table class="info-table">
               <thead><tr><th scope="col">Trigger</th><th scope="col">Automatically linked cards</th></tr></thead>
-              <tbody>
-                <tr><td>Horseman of Pestilence</td><td>Horseman of Famine · Horseman of War · Horseman of Death</td></tr>
-                <tr><td>Timetraveller</td><td>Help from Future Self</td></tr>
-                <tr><td>Com. Officer Gross</td><td>Com. Officer Hings</td></tr>
-                <tr><td>Ortannu the Chained</td><td>Ortannus Binding</td></tr>
-                <tr><td>Igon the Terrible</td><td>Igon the Green</td></tr>
-                <tr><td>Socraterosaurus</td><td>Platopelta · Aristotlmimus</td></tr>
-                <tr><td>Omnipus</td><td>Tentaclid</td></tr>
-                <tr><td>Thing from the Deep</td><td>Open the Seal</td></tr>
-                <tr><td>Chenille</td><td>Bombyx · Fifalde</td></tr>
-                <tr><td>Shadys</td><td>Purse-a-phone</td></tr>
-                <tr><td>Flint’s Map</td><td>Flint’s Legend · Flint’s Stash · Treasure Island</td></tr>
-                <tr><td>Titan Sentry</td><td>Empyrean Charge</td></tr>
-                <tr><td>Groundbreaking Discovery</td><td>Reckless Experimentation · Rooftop Laboratory</td></tr>
-                <tr><td>Eruption</td><td>Armored Spikes · Bigger Guns for Everyone</td></tr>
-                <tr><td>Helichopper</td><td>Banshee Suit · Ethereal Adaptor</td></tr>
-                <tr><td>Saucer 149</td><td>Gamma Blaster · Stealth Modifications</td></tr>
-                <tr><td>Talon of Invidius</td><td>Pendra’s Box · Tomb of Agony</td></tr>
-                <tr><td>Nautilus</td><td>Holo-Camo · Reallocation Accessory · Void Shields</td></tr>
-                <tr><td>Nantucket</td><td>Efficient Æmber Burner · Lateral Thrusters · Torpefying Harpoon</td></tr>
-                <tr><td>Æmberwind</td><td>Requisition Writ · Suggestion Box</td></tr>
-                <tr><td>Deusillus · Niffle Kong · Ultra Gravitron</td><td>It’s Coming...</td></tr>
-              </tbody>
+              <tbody id="linked-packages-body"><tr><td colspan="2">Loading the explicit linked-package registry…</td></tr></tbody>
             </table>
           </div>
-          <p class="info-note">Gigantic support cards are companion-only. A support link is used only when explicitly registered, is limited to one support card per Gigantic, and must be verified in a shared set.</p>
+          <p class="info-note">Ordinary linked packages require an explicit mapping in <code>data/linked_cards.json</code>; CubeForge does not infer them from card text or set co-occurrence. In Draconian Measures automatic mode, each physical Gigantic receives one support chosen with replacement from the set's three-card pool at draft start. Check “Use explicit Gigantic-support mappings only” to disable that random assignment; manual mode uses only registry links, and no DM Gigantic pairs are currently registered.</p>
         </article>
 
         <article class="panel info-card">
@@ -253,31 +231,13 @@
 
         <article class="panel info-card info-card-wide token-reference-card">
           <p class="eyebrow">FILLER TOKENS</p>
-          <h3>House tokens from the README reference</h3>
-          <p>Token cards fill any remaining slots to twelve in each selected house. The card images below preview each configured token; TBD rows have no token card art yet.</p>
+          <h3>Configured house filler tokens</h3>
+          <p>Token cards fill remaining slots to twelve. This table follows the configured token mapping; hover a card name or image for a larger preview.</p>
+          <p class="info-note">Ouboros cards are draftable in Draconian Measures, but no Ouboros filler token is configured, so Ouboros cannot yet be used in deck export.</p>
           <div class="info-table-wrap">
             <table class="info-table token-table">
-              <thead><tr><th scope="col">Use</th><th scope="col">House</th><th scope="col">Filler token</th><th scope="col">Card preview</th></tr></thead>
-              <tbody>
-                <tr><td>Base <code>full</code> cube</td><td><img class="house-token-icon" src="./assets/houses/brobnar.png" alt=""> Brobnar</td><td>Warrior</td><td><img class="token-card-preview" src="./assets/cards/Brobnar/Warrior.png" alt="Warrior token card"></td></tr>
-                <tr><td>Base <code>full</code> cube</td><td><img class="house-token-icon" src="./assets/houses/dis.png" alt=""> Dis</td><td>Snare</td><td><img class="token-card-preview" src="./assets/cards/Dis/Snare.png" alt="Snare token card"></td></tr>
-                <tr><td>Base <code>full</code> cube</td><td><img class="house-token-icon" src="./assets/houses/logos.png" alt=""> Logos</td><td>Chronicler</td><td><img class="token-card-preview" src="./assets/cards/Logos/Chronicler.png" alt="Chronicler token card"></td></tr>
-                <tr><td>Base <code>full</code> cube</td><td><img class="house-token-icon" src="./assets/houses/mars.png" alt=""> Mars</td><td>Rebel</td><td><img class="token-card-preview" src="./assets/cards/Mars/Rebel.png" alt="Rebel token card"></td></tr>
-                <tr><td>Base <code>full</code> cube</td><td><img class="house-token-icon" src="./assets/houses/sanctum.png" alt=""> Sanctum</td><td>Defender</td><td><img class="token-card-preview" src="./assets/cards/Sanctum/Defender.png" alt="Defender token card"></td></tr>
-                <tr><td>Base <code>full</code> cube</td><td><img class="house-token-icon" src="./assets/houses/shadows.png" alt=""> Shadows</td><td>Prowler</td><td><img class="token-card-preview" src="./assets/cards/Shadows/Prowler.png" alt="Prowler token card"></td></tr>
-                <tr><td>Base <code>full</code> cube</td><td><img class="house-token-icon" src="./assets/houses/untamed.png" alt=""> Untamed</td><td>Twilight Pixie</td><td><img class="token-card-preview" src="./assets/cards/Untamed/Twilight_Pixie.png" alt="Twilight Pixie token card"></td></tr>
-                <tr><td>Experimental cube</td><td><img class="house-token-icon" src="./assets/houses/saurian.png" alt=""> Saurian</td><td>Senator</td><td><img class="token-card-preview" src="./assets/cards/Saurian/Senator.png" alt="Senator token card"></td></tr>
-                <tr><td>Experimental cube</td><td><img class="house-token-icon" src="./assets/houses/star-alliance.png" alt=""> Star Alliance</td><td>Cadet</td><td><img class="token-card-preview" src="./assets/cards/StarAlliance/Cadet.png" alt="Cadet token card"></td></tr>
-                <tr><td>Experimental cube</td><td><img class="house-token-icon" src="./assets/houses/unfathomable.png" alt=""> Unfathomable</td><td>Cultist</td><td><img class="token-card-preview" src="./assets/cards/Unfathomable/Cultist.png" alt="Cultist token card"></td></tr>
-                <tr><td><code>aember-skies</code> sample</td><td><img class="house-token-icon" src="./assets/houses/ekwidon.png" alt=""> Ekwidon</td><td>Trader</td><td><img class="token-card-preview" src="./assets/cards/Ekwidon/Trader.png" alt="Trader token card"></td></tr>
-                <tr><td><code>aember-skies</code> sample</td><td><img class="house-token-icon" src="./assets/houses/geistoid.png" alt=""> Geistoid</td><td>Minion</td><td><img class="token-card-preview" src="./assets/cards/Geistoid/Minion.png" alt="Minion token card"></td></tr>
-                <tr><td><code>aember-skies</code> sample</td><td><img class="house-token-icon" src="./assets/houses/skyborn.png" alt=""> Skyborn</td><td>Corsair</td><td><img class="token-card-preview" src="./assets/cards/Skyborn/Corsair.png" alt="Corsair token card"></td></tr>
-                <tr><td>Optional custom cube</td><td><img class="house-token-icon" src="./assets/houses/redemption.png" alt=""> Redemption</td><td>Sentinel</td><td><img class="token-card-preview" src="./assets/cards/Redemption/Sentinel.png" alt="Sentinel token card"></td></tr>
-                <tr><td>Æmber Skies option / custom pool</td><td><img class="house-token-icon" src="./assets/houses/rebels.png" alt=""> Ironyx Rebels</td><td>Minutemartian</td><td><img class="token-card-preview" src="./assets/cards/IronyxRebels/Minutemartian.png" alt="Minutemartian token card"></td></tr>
-                <tr><td>Special-event only</td><td><img class="house-token-icon" src="./assets/houses/mars.png" alt=""> Mars Elders</td><td>Researcher</td><td><img class="token-card-preview" src="./assets/cards/Mars/Researcher.png" alt="Researcher token card"></td></tr>
-                <tr><td>TBD</td><td><img class="house-token-icon" src="./assets/houses/keyraken.png" alt=""> Keyraken</td><td>TBD</td><td>—</td></tr>
-                <tr><td>TBD</td><td><img class="house-token-icon" src="./assets/houses/ouboros.png" alt=""> Ouboros</td><td>TBD</td><td>—</td></tr>
-              </tbody>
+              <thead><tr><th scope="col">House</th><th scope="col">Filler token</th><th scope="col">Card preview</th></tr></thead>
+              <tbody id="filler-tokens-body"><tr><td colspan="3">Loading configured filler tokens…</td></tr></tbody>
             </table>
           </div>
         </article>
@@ -285,8 +245,9 @@
     </section>
 
     <footer class="site-footer">
-      <span>CubeForge is an unofficial fan-made KeyForge drafting tool.</span>
-      <span>Draft results are not stored, but you can download them after the draft.</span>
+      <span>CubeForge is an unofficial fan-made KeyForge drafting tool; ordinary linked packages require explicit mapping, with set-specific random support assignment available for Draconian Measures.</span>
+      <span>Card-data credit: <a href="https://decksofkeyforge.com/" target="_blank" rel="noopener noreferrer">Decks of KeyForge</a>. <a href="https://keyforging.com/" target="_blank" rel="noopener noreferrer">Ghost Galaxy</a> owns the KeyForge IP. This is an unofficial fan project, not affiliated with, sponsored by, or endorsed by either.</span>
+      <span>Draft results stay in this tab unless you choose to download them.</span>
     </footer>
   </main>
   <div id="card-preview" class="card-preview" hidden aria-hidden="true">

@@ -6,22 +6,21 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
       - name: Compile Python files
-        run: python -m py_compile cubeforge.py scripts/*.py scripts/stats/*.py
+        run: python -m compileall -q cubeforge.py scripts
       - name: Check browser app JavaScript syntax
         run: node --check web/app.js
       - name: Run headless tests
-        run: python -m unittest discover -s tests -v
+        run: python -m unittest discover -s scripts/tests -v
       - name: Prepare shipped cube presets and run stats & simulation smoke checks
         run: |
           python cubeforge.py --preset full --seed 42 --prepare-only --stats
-          python cubeforge.py --preset expanded --seed 42 --players 4 --simulate 2 --prepare-only
-          python cubeforge.py --preset old-school --seed 42 --prepare-only
+          python cubeforge.py --preset draconian-measures --seed 42 --players 4 --simulate 2 --prepare-only
           python cubeforge.py --preset aember-skies --seed 42 --prepare-only
           python cubeforge.py --preset enhancement-test --seed 42 --prepare-only

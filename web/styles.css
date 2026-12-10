@@ -193,10 +193,17 @@ h1 span { color: var(--amber-soft); font-weight: 500; }
 .linked-content-name { color: #b5c0d0; }
 .linked-content-list li { background: rgba(63, 98, 123, .12); }
 .contents-copy-count { flex: 0 0 auto; color: var(--muted); font-size: .65rem; white-space: nowrap; }
-.token-table td:first-child { min-width: 190px; }
-.token-table td:nth-child(2) { min-width: 145px; white-space: nowrap; }
+.draft-seed-footnote { margin: -5px 0 12px; color: var(--subtle); font-size: .72rem; font-style: italic; text-align: right; font-variant-numeric: tabular-nums; }
+.token-table td:first-child { min-width: 145px; }
+.token-table td:nth-child(2) { min-width: 130px; white-space: nowrap; }
 .house-token-icon { width: 25px; height: 25px; margin-right: 5px; vertical-align: middle; object-fit: contain; }
-.token-card-preview { display: block; width: 56px; height: auto; border: 1px solid #666b77; border-radius: 4px; }
+.info-card-reference-list { display: grid; gap: 8px; }
+.info-card-reference { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.info-card-reference-label { overflow-wrap: anywhere; }
+.info-card-preview, .token-card-preview { display: block; width: 66px; height: auto; border: 1px solid #666b77; border-radius: 4px; cursor: help; }
+.info-card-preview:focus-visible, .token-card-preview:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.site-footer { flex-wrap: wrap; }
+.site-footer a { color: var(--blue); }
 .card-preview { position: fixed; z-index: 50; width: min(208px, calc(100vw - 16px)); max-height: min(80vh, 560px); overflow: auto; border: 1px solid #707c90; border-radius: 10px; background: #121620; box-shadow: 0 18px 40px rgba(0, 0, 0, .55); pointer-events: none; scrollbar-color: #515d71 #1a1e28; scrollbar-width: thin; }
 .card-preview[hidden] { display: none; }
 .card-preview .card-image-wrap { width: 100%; }

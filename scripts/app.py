@@ -18,6 +18,8 @@ from .paths import (
     CARD_DATA_PATH,
     CARD_IMAGES_DIR,
     CUBE_LISTS,
+    CUBE_PRESETS,
+    DEFAULT_STUDIO_PRESET,
     ENHANCEMENT_ICONS_DIR,
     LOCAL_ENV_PATH,
     PROJECT_ROOT,
@@ -25,13 +27,9 @@ from .paths import (
     load_local_env,
 )
 
-PRESET_LABELS = {
-    'full': 'Classic 7-house cube',
-    'expanded': 'Experimental 10-house cube',
-    'old-school': 'Old School (CotA + AoA)',
-    'aember-skies': 'Aember Skies',
-    'enhancement-test': 'Enhancement test fixture',
-}
+PRESET_BY_NAME = {preset['name']: preset for preset in CUBE_PRESETS}
+PRESET_LABELS = {name: preset['displayName'] for name, preset in PRESET_BY_NAME.items()}
+PRESET_DESCRIPTIONS = {name: preset['description'] for name, preset in PRESET_BY_NAME.items()}
 
 
 class CubeForgeApp:
@@ -66,24 +64,31 @@ class CubeForgeApp:
 
         setup = ttk.LabelFrame(outer, text='Draft and cube setup', padding=12)
         setup.pack(fill='x')
-        self.preset = tk.StringVar(value='full')
-        self.preset_label = tk.StringVar(value=PRESET_LABELS['full'])
+        initial_preset = DEFAULT_STUDIO_PRESET or next(iter(PRESET_LABELS), '')
+        self.preset = tk.StringVar(value=initial_preset)
+        self.preset_label = tk.StringVar(
+            value=PRESET_LABELS.get(initial_preset, 'No cube recipes found')
+        )
         self.players = tk.StringVar(value='3')
         self.seed = tk.StringVar(value='')
         self.simulations = tk.StringVar(value='10')
         self.manual_enhancements = tk.BooleanVar(value=False)
+        self.manual_gigantic_supports = tk.BooleanVar(value=False)
 
         ttk.Label(setup, text='Cube list').grid(row=0, column=0, sticky='w', padx=(0, 8), pady=5)
         preset_box = ttk.Combobox(
             setup,
             textvariable=self.preset_label,
             values=list(PRESET_LABELS.values()),
-            state='readonly',
+            state='readonly' if PRESET_LABELS else 'disabled',
             width=26,
         )
         preset_box.grid(row=0, column=1, sticky='w', pady=5)
         preset_box.bind('<<ComboboxSelected>>', self._preset_changed)
-        self.preset_description = ttk.Label(setup, text=PRESET_LABELS['full'])
+        self.preset_description = ttk.Label(
+            setup,
+            text=PRESET_DESCRIPTIONS.get(initial_preset, 'Add a matching .txt recipe in data/cubes/.')
+        )
         self.preset_description.grid(row=0, column=2, columnspan=3, sticky='w', padx=12)
 
         ttk.Label(setup, text='Players').grid(row=1, column=0, sticky='w', padx=(0, 8), pady=5)
@@ -102,6 +107,16 @@ class CubeForgeApp:
             text='With this enabled, annotate copies as “Card Name | Enh.Draw=1”; unannotated copies get no bonus pips.',
             wraplength=self.window_width - 75,
         ).grid(row=4, column=0, columnspan=4, sticky='w', pady=(0, 4))
+        ttk.Checkbutton(
+            setup,
+            text='Use explicit Gigantic support mappings only (disable random Draconic Measures supports)',
+            variable=self.manual_gigantic_supports,
+        ).grid(row=5, column=0, columnspan=4, sticky='w', pady=(4, 2))
+        ttk.Label(
+            setup,
+            text='When off, each Draconic Measures Gigantic copy gets one random support with replacement; the draft seed makes it repeatable. Manual mode reads only data/linked_cards.json.',
+            wraplength=self.window_width - 75,
+        ).grid(row=6, column=0, columnspan=4, sticky='w', pady=(0, 4))
 
         actions = ttk.LabelFrame(outer, text='Run CubeForge', padding=12)
         actions.pack(fill='x', pady=(12, 0))
@@ -140,7 +155,10 @@ class CubeForgeApp:
             text=(
                 'Card metadata is bundled in data/cards.json, so ordinary use is offline and needs no API key. '
                 'Only the explicit “Update card metadata” action needs DOK_API_KEY in .env. '
-                'Image fetching uses the URLs already in cards.json and skips existing image files.'
+                'Image fetching uses the URLs already in cards.json and skips existing image files. '
+                'Ordinary linked packages require explicit mappings in data/linked_cards.json; links are not inferred. '
+                'Draconic Measures supports are chosen with replacement per Gigantic at draft start unless explicit-only support mode is enabled. '
+                'Card-data credit: Decks of KeyForge (https://decksofkeyforge.com/). Ghost Galaxy (https://keyforging.com/) owns the KeyForge IP. This is an unofficial fan project, not affiliated with or endorsed by either.'
             ),
             wraplength=self.window_width - 55,
             justify='left',
@@ -168,9 +186,12 @@ class CubeForgeApp:
 
     def _preset_changed(self, _event=None):
         label = self.preset_label.get()
-        key = next((preset for preset, description in PRESET_LABELS.items() if description == label), 'full')
+        fallback = DEFAULT_STUDIO_PRESET or next(iter(PRESET_LABELS), '')
+        key = next((preset for preset, description in PRESET_LABELS.items() if description == label), fallback)
         self.preset.set(key)
-        self.preset_description.configure(text=PRESET_LABELS.get(key, key))
+        self.preset_description.configure(
+            text=PRESET_DESCRIPTIONS.get(key, 'Add a matching .txt recipe in data/cubes/.')
+        )
 
     def _show_sample_cards(self):
         from .sample_cards import build_sample_previews
@@ -212,6 +233,8 @@ class CubeForgeApp:
 
     def _snapshot_settings(self) -> dict:
         key = self.preset.get()
+        if key not in CUBE_LISTS:
+            raise ValueError('No available cube recipe was found in data/cubes/.')
         try:
             players = int(self.players.get())
         except ValueError as exc:
@@ -226,6 +249,7 @@ class CubeForgeApp:
             'players': players,
             'seed': seed,
             'manual_enhancements': self.manual_enhancements.get(),
+            'manual_gigantic_supports': self.manual_gigantic_supports.get(),
         }
 
     def _settings_or_error(self) -> dict | None:
@@ -312,6 +336,10 @@ class CubeForgeApp:
                 'CUBEFORGE_ICONS_DIR': str(ENHANCEMENT_ICONS_DIR),
                 'CUBEFORGE_NUM_PLAYERS': str(settings['players']),
                 'CUBEFORGE_LOG_DIR': str(PROJECT_ROOT / 'logs'),
+                'CUBEFORGE_PRESET': str(settings['preset']),
+                'CUBEFORGE_MANUAL_GIGANTIC_SUPPORTS': (
+                    '1' if settings['manual_gigantic_supports'] else '0'
+                ),
             })
             if settings['seed'] is not None:
                 env['CUBEFORGE_SEED'] = str(settings['seed'])
@@ -319,10 +347,18 @@ class CubeForgeApp:
                 env.pop('CUBEFORGE_SEED', None)
             subprocess.Popen([sys.executable, '-m', 'scripts.draft_ui'], cwd=PROJECT_ROOT, env=env)
             icon_count = sum(result.get('diagnostics', {}).get('enh_assigned', {}).values())
+            support_note = ''
+            if settings['preset'] == 'draconian-measures':
+                support_note = (
+                    ' Manual Gigantic-support mode uses only explicit registry links.'
+                    if settings['manual_gigantic_supports'] else
+                    ' Each physical Gigantic copy will get one random support at draft start; a supplied seed makes the choice repeatable.'
+                )
             return (
                 f"Draft window opened with {result['pool_size']} card copies from "
                 f"{result['output'].name}; {icon_count} bonus icons were assigned from "
                 'the finite inventory granted by source cards and linked companions.'
+                + support_note
             )
 
         self._start_job('Generate and play draft', task)

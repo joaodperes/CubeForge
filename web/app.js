@@ -1,33 +1,14 @@
 (() => {
   'use strict';
 
-  const TOKEN_NAMES = {
-    Brobnar: 'Warrior', Dis: 'Snare', Logos: 'Chronicler', Mars: 'Rebel',
-    Sanctum: 'Defender', Shadows: 'Prowler', Untamed: 'Twilight Pixie',
-    Saurian: 'Senator', StarAlliance: 'Cadet', Unfathomable: 'Cultist',
-    Ekwidon: 'Trader', Geistoid: 'Minion', Skyborn: 'Corsair',
-    IronyxRebels: 'Minutemartian', Redemption: 'Sentinel',
-  };
-  const HOUSE_LABELS = { StarAlliance: 'Star Alliance', IronyxRebels: 'Ironyx Rebels' };
-  const HOUSE_ICON_FILENAMES = { StarAlliance: 'star-alliance.png', IronyxRebels: 'rebels.png' };
-  const PRESET_LABELS = {
-    full: 'Classic seven-house',
-    expanded: 'Experimental ten-house',
-    'old-school': 'Old School · CotA + AoA',
-    'aember-skies': 'Aember Skies',
-  };
+  const HOUSE_LABELS = { StarAlliance: 'Star Alliance', IronyxRebels: 'Ironyx Rebels', Elders: 'Mars Elders' };
+  const HOUSE_ICON_FILENAMES = { StarAlliance: 'star-alliance.png', IronyxRebels: 'rebels.png', Elders: 'mars.png' };
   const HOUSE_COLORS = {
     Brobnar: '#c63826', Dis: '#782c8a', Logos: '#2a7dc2', Mars: '#58a848',
     Sanctum: '#2c6cb0', Shadows: '#484c56', Untamed: '#36803e',
     Saurian: '#ba8a24', StarAlliance: '#269aa8', Unfathomable: '#204c7a',
     Ekwidon: '#a85c2a', Geistoid: '#5c766e', Skyborn: '#6092cc',
-    IronyxRebels: '#8a5634', Redemption: '#a4344a',
-  };
-  const PRESET_DESCRIPTIONS = {
-    full: 'Curated classic cube with the original seven houses and the standard card list.',
-    expanded: 'Experimental ten-house multi-set pool with metadata-marked Gigantics and linked companions.',
-    'old-school': 'Call of the Archons plus Age of Ascension, rarity-weighted and deduplicated across reprints.',
-    'aember-skies': 'A rarity-weighted Æmber Skies sample across its seven active houses, with verified linked ship packages.',
+    IronyxRebels: '#8a5634', Redemption: '#a4344a', Ouboros: '#7e3496',
   };
   const ENHANCEMENT_KEYS = [
     'Enh.Amber', 'Enh.Capture', 'Enh.Draw', 'Enh.Damage', 'Enh.Discard', 'Enh.Power',
@@ -40,6 +21,8 @@
     seed: $('#seed-input'),
     manualField: $('#manual-mode-field'),
     manualToggle: $('#manual-mode-toggle'),
+    supportModeField: $('#support-mode-field'),
+    supportModeToggle: $('#support-mode-toggle'),
     start: $('#start-draft'),
     deckTab: $('#deckbuilder-tab'),
     contentsSummary: $('#contents-summary'),
@@ -49,6 +32,9 @@
     contentsCount: $('#contents-count'),
     contentsList: $('#cube-contents-list'),
     draftProgress: $('#draft-progress'),
+    draftSeedFootnote: $('#draft-seed-footnote'),
+    linkedPackagesBody: $('#linked-packages-body'),
+    fillerTokensBody: $('#filler-tokens-body'),
     packTitle: $('#pack-title'),
     packCount: $('#pack-count'),
     packGrid: $('#pack-grid'),
@@ -74,9 +60,15 @@
 
   const state = {
     data: null,
-    preset: elements.preset.value,
+    preset: '',
+    presetCatalog: new Map(),
+    tokenNames: {},
+    linkedPackages: [],
+    fillerTokens: [],
+    giganticSupportPool: [],
     pool: [],
     manualAvailable: false,
+    manualSupportAvailable: false,
     players: [],
     botLogs: [],
     packs: [],
@@ -283,6 +275,18 @@
     return Array.isArray(card.linkedCards) ? card.linkedCards : [];
   }
 
+  function assignGiganticSupports(pool, supportPool, rng) {
+    const supports = Array.isArray(supportPool) ? supportPool.filter(Boolean) : [];
+    if (!supports.length) return [...pool];
+    const supportTitles = new Set(supports);
+    return pool.map((card) => {
+      if (!card.isGigantic) return card;
+      const existing = linkedCards(card).filter((title) => !supportTitles.has(title));
+      const selected = supports[Math.floor(rng() * supports.length)];
+      return { ...card, linkedCards: [...existing, selected] };
+    });
+  }
+
   function linkedCardPreview(title, trigger) {
     const detail = state.data?.linkedCardDetails?.[title] || {};
     return {
@@ -361,6 +365,135 @@
     return maxPlayers;
   }
 
+  async function fetchStaticJson(filename) {
+    const response = await fetch(`./data/${filename}`, { cache: 'no-store' });
+    if (!response.ok) throw new Error(`${filename}: HTTP ${response.status}`);
+    return response.json();
+  }
+
+  function createInfoCardReference(card, showLabel = true) {
+    const reference = document.createElement('span');
+    reference.className = 'info-card-reference';
+    const image = document.createElement('img');
+    setImage(image, card);
+    image.classList.add('info-card-preview');
+    image.tabIndex = 0;
+    attachCardPreview(image, card);
+    reference.append(image);
+    if (showLabel) {
+      const label = document.createElement('span');
+      label.className = 'info-card-reference-label';
+      label.tabIndex = 0;
+      label.textContent = displayText(card.title);
+      attachCardPreview(label, card);
+      reference.append(label);
+    }
+    return reference;
+  }
+
+  function renderLinkedPackages(packages) {
+    const body = elements.linkedPackagesBody;
+    if (!body) return;
+    const rows = [];
+    for (const linkedPackage of packages) {
+      const row = document.createElement('tr');
+      const triggerCell = document.createElement('td');
+      triggerCell.append(createInfoCardReference(linkedPackage.trigger));
+      const companionsCell = document.createElement('td');
+      const references = document.createElement('div');
+      references.className = 'info-card-reference-list';
+      for (const companion of linkedPackage.companions || []) {
+        references.append(createInfoCardReference(companion));
+      }
+      companionsCell.append(references);
+      row.append(triggerCell, companionsCell);
+      rows.push(row);
+    }
+    if (!rows.length) {
+      const row = document.createElement('tr');
+      const cell = document.createElement('td');
+      cell.colSpan = 2;
+      cell.textContent = 'No linked packages are configured.';
+      row.append(cell);
+      rows.push(row);
+    }
+    body.replaceChildren(...rows);
+  }
+
+  function renderFillerTokens(tokens) {
+    const body = elements.fillerTokensBody;
+    if (!body) return;
+    const rows = [];
+    for (const entry of tokens) {
+      const row = document.createElement('tr');
+      const houseCell = document.createElement('td');
+      if (entry.houseIcon) {
+        const icon = document.createElement('img');
+        icon.className = 'house-token-icon';
+        icon.alt = '';
+        icon.src = `./${entry.houseIcon}`;
+        houseCell.append(icon);
+      }
+      houseCell.append(document.createTextNode(entry.houseName || houseName(entry.house)));
+      const tokenCell = document.createElement('td');
+      const tokenTitle = document.createElement('span');
+      tokenTitle.tabIndex = 0;
+      tokenTitle.textContent = displayText(entry.token?.title || entry.tokenName || 'Token');
+      if (entry.token) attachCardPreview(tokenTitle, entry.token);
+      tokenCell.append(tokenTitle);
+      const previewCell = document.createElement('td');
+      if (entry.token) previewCell.append(createInfoCardReference(entry.token, false));
+      else previewCell.textContent = '—';
+      row.append(houseCell, tokenCell, previewCell);
+      rows.push(row);
+    }
+    if (!rows.length) {
+      const row = document.createElement('tr');
+      const cell = document.createElement('td');
+      cell.colSpan = 3;
+      cell.textContent = 'No filler-token mappings are configured.';
+      row.append(cell);
+      rows.push(row);
+    }
+    body.replaceChildren(...rows);
+  }
+
+  async function initializeLab() {
+    try {
+      const [catalog, linkedPackages, fillerTokens] = await Promise.all([
+        fetchStaticJson('presets.json'),
+        fetchStaticJson('linked-packages.json'),
+        fetchStaticJson('filler-tokens.json'),
+      ]);
+      if (!Array.isArray(catalog) || !catalog.length) {
+        throw new Error('No cube presets were bundled for the Browser Lab.');
+      }
+      state.presetCatalog = new Map(catalog.map((preset) => [preset.name, preset]));
+      state.linkedPackages = Array.isArray(linkedPackages) ? linkedPackages : [];
+      state.fillerTokens = Array.isArray(fillerTokens) ? fillerTokens : [];
+      state.tokenNames = Object.fromEntries(
+        state.fillerTokens.map((entry) => [entry.house, entry.token?.title || entry.tokenName]),
+      );
+      renderLinkedPackages(state.linkedPackages);
+      renderFillerTokens(state.fillerTokens);
+
+      const options = catalog.map((preset) => {
+        const option = document.createElement('option');
+        option.value = preset.name;
+        option.textContent = preset.displayName || preset.name;
+        return option;
+      });
+      elements.preset.replaceChildren(...options);
+      const initialPreset = catalog.find((preset) => preset.defaultInLab) || catalog[0];
+      elements.preset.value = initialPreset.name;
+      state.preset = initialPreset.name;
+      await loadPreset(initialPreset.name);
+    } catch (error) {
+      elements.start.disabled = true;
+      setNotice(elements.loadStatus, `Could not initialize the static Lab (${error.message}). Rebuild and serve the site over HTTP.`, 'error');
+    }
+  }
+
   async function loadPreset(preset) {
     state.preset = preset;
     elements.start.disabled = true;
@@ -370,6 +503,12 @@
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       state.data = await response.json();
       state.pool = (state.data.cards || []).filter((card) => !card.isToken);
+      state.giganticSupportPool = Array.isArray(state.data.giganticSupportPool)
+        ? state.data.giganticSupportPool : [];
+      state.manualSupportAvailable = state.giganticSupportPool.length > 0
+        && state.pool.some((card) => card.isGigantic);
+      elements.supportModeField.hidden = !state.manualSupportAvailable;
+      elements.supportModeToggle.checked = false;
       state.manualAvailable = Boolean(
         state.data.manualAssignmentsAvailable && Array.isArray(state.data.manualCards),
       );
@@ -377,7 +516,7 @@
       elements.manualToggle.checked = state.manualAvailable;
       const maxPlayers = updatePlayerOptions();
       elements.start.disabled = false;
-      const presetLabel = PRESET_LABELS[preset] || preset;
+      const presetLabel = state.presetCatalog.get(preset)?.displayName || preset;
       setNotice(
         elements.loadStatus,
         `${presetLabel} pool ready · ${state.pool.length} draftable copies · up to ${maxPlayers} seats.`,
@@ -387,8 +526,12 @@
     } catch (error) {
       state.data = null;
       state.pool = [];
+      state.giganticSupportPool = [];
       state.manualAvailable = false;
+      state.manualSupportAvailable = false;
       elements.manualField.hidden = true;
+      elements.supportModeField.hidden = true;
+      elements.supportModeToggle.checked = false;
       setNotice(elements.loadStatus, `Could not load the static card bundle (${error.message}). Serve the built site over HTTP and retry.`, 'error');
       renderCubeContents();
     }
@@ -400,9 +543,10 @@
       if (elements.contentsSummary) elements.contentsSummary.textContent = 'No cube loaded.';
       return;
     }
-    const presetLabel = PRESET_LABELS[state.preset] || state.preset;
+    const presetDetails = state.presetCatalog.get(state.preset);
+    const presetLabel = presetDetails?.displayName || state.preset;
     elements.contentsPresetTitle.textContent = presetLabel;
-    elements.contentsDescription.textContent = PRESET_DESCRIPTIONS[state.preset] || '';
+    elements.contentsDescription.textContent = presetDetails?.description || '';
 
     const byHouse = new Map();
     const draftCards = state.pool.filter((card) => !card.isToken);
@@ -564,10 +708,19 @@
     state.seed = typedSeed ? Number.parseInt(typedSeed, 10) : Math.floor(Math.random() * 0xFFFFFFFF);
     if (!Number.isFinite(state.seed)) state.seed = Math.floor(Math.random() * 0xFFFFFFFF);
     state.rng = mulberry32(state.seed);
+    elements.draftSeedFootnote.textContent = `Draft seed: ${state.seed} · keep this with the preset to reproduce the randomized draft.`;
+    elements.draftSeedFootnote.hidden = false;
     const useManualAssignments = state.manualAvailable && elements.manualToggle.checked;
-    const draftPool = useManualAssignments
+    let draftPool = useManualAssignments
       ? (state.data.manualCards || []).filter((card) => !card.isToken)
       : assignEnhancements(state.pool, state.data.enhancementInventory || {}, state.rng);
+    const useExplicitGiganticSupports = (
+      state.manualSupportAvailable && elements.supportModeToggle.checked
+    );
+    if (state.manualSupportAvailable && !useExplicitGiganticSupports) {
+      const supportRng = mulberry32((state.seed ^ 0x9E3779B9) >>> 0);
+      draftPool = assignGiganticSupports(draftPool, state.giganticSupportPool, supportRng);
+    }
     state.playerCount = playerCount;
     state.players = Array.from({ length: playerCount }, () => []);
     state.botLogs = Array.from({ length: playerCount }, () => []);
@@ -596,8 +749,12 @@
     elements.pickTotal.textContent = `0 / 60`;
     renderPickSummary();
     renderPack();
-    const enhancementMode = useManualAssignments ? 'manual assignments' : 'seeded per-run enhancements';
-    setNotice(elements.loadStatus, `Draft started · ${state.preset} preset · seed ${state.seed} · ${enhancementMode}. Picks stay in memory unless downloaded.`, 'good');
+    const enhancementMode = useManualAssignments ? 'manual enhancement assignments' : 'seeded per-run enhancements';
+    const supportMode = state.manualSupportAvailable
+      ? (useExplicitGiganticSupports ? 'explicit Gigantic-support mappings' : 'seeded random Gigantic supports')
+      : '';
+    const modeSummary = [enhancementMode, supportMode].filter(Boolean).join(' · ');
+    setNotice(elements.loadStatus, `Draft started · ${state.preset} preset · ${modeSummary}. Picks stay in memory unless downloaded.`, 'good');
   }
 
   function renderPack() {
@@ -605,7 +762,7 @@
     if (state.finished) {
       elements.packTitle.textContent = 'Draft complete';
       elements.packCount.textContent = 'Complete';
-      elements.draftProgress.textContent = `All six rounds complete · seed ${state.seed}`;
+      elements.draftProgress.textContent = `All six rounds complete`;
       elements.packEmpty.hidden = false;
       elements.packEmpty.querySelector('p').textContent = 'Your card pool is ready. Open the deckbuilder to compare houses or download the files you want.';
       return;
@@ -696,7 +853,7 @@
     elements.packEmpty.querySelector('p').textContent = 'Your card pool is ready. Open the deckbuilder to compare houses or download the files you want.';
     elements.packTitle.textContent = 'Draft complete';
     elements.packCount.textContent = 'Complete';
-    elements.draftProgress.textContent = `All six rounds complete · seed ${state.seed}`;
+    elements.draftProgress.textContent = `All six rounds complete`;
     elements.openDeckbuilder.disabled = state.players[0].length === 0;
     setNotice(elements.loadStatus, 'Draft complete. Nothing has been saved; choose a download button if you want a local file.', 'good');
     if ($('#deck-view').classList.contains('active')) renderDeckbuilder();
@@ -759,6 +916,7 @@
     const result = {
       preset: state.preset,
       seed: state.seed,
+      _meta: { preset: state.preset, seed: state.seed, players: state.playerCount, rounds: 6 },
       players: state.botLogs.slice(1).map((picks, index) => ({
         player: `Player ${index + 2}`,
         picks,
@@ -772,7 +930,7 @@
     const draftedByHouse = new Map();
     const companionTitlesByHouse = new Map();
     for (const card of state.players[0] || []) {
-      if (!TOKEN_NAMES[card.house]) continue;
+      if (!state.tokenNames[card.house]) continue;
       if (!draftedByHouse.has(card.house)) draftedByHouse.set(card.house, []);
       draftedByHouse.get(card.house).push(card);
       if (!companionTitlesByHouse.has(card.house)) companionTitlesByHouse.set(card.house, new Set());
@@ -854,7 +1012,7 @@
       });
       const label = document.createElement('strong');
       label.textContent = houseName(house);
-      choice.title = `${houseName(house)} filler token: ${TOKEN_NAMES[house]}`;
+      choice.title = `${houseName(house)} filler token: ${state.tokenNames[house]}`;
       const totalSlots = state.byHouse.get(house).reduce((sum, card) => sum + deckSlots(card), 0);
       const small = document.createElement('small');
       small.textContent = `${state.byHouse.get(house).length} cards · ${totalSlots} slots`;
@@ -873,9 +1031,9 @@
       const header = document.createElement('header');
       const title = document.createElement('h3');
       title.textContent = `${houseName(house)} · ${cards.length} drafted`;
-      const tokenTooltip = `${houseName(house)} filler token: ${TOKEN_NAMES[house]}`;
+      const tokenTooltip = `${houseName(house)} filler token: ${state.tokenNames[house]}`;
       title.title = tokenTooltip;
-      title.setAttribute('aria-label', `${houseName(house)} house. ${TOKEN_NAMES[house]} token.`);
+      title.setAttribute('aria-label', `${houseName(house)} house. ${state.tokenNames[house]} token.`);
       const slotLabel = document.createElement('p');
       slotLabel.className = 'house-slot-status';
       state.slotLabels.set(house, slotLabel);
@@ -950,7 +1108,7 @@
     let linkedAdded = 0;
 
     for (const house of houses) {
-      if (!TOKEN_NAMES[house]) throw new Error(`No filler token is configured for ${house}.`);
+      if (!state.tokenNames[house]) throw new Error(`No filler token is configured for ${house}.`);
       const entries = [];
       const linkedCompanions = new Set();
       const selectedTitles = new Set();
@@ -1027,7 +1185,7 @@
       for (let index = 0; index < tokenCount; index += 1) {
         deck.push({
           id: deck.length + 1,
-          card: TOKEN_NAMES[house],
+          card: state.tokenNames[house],
           house,
           copy_id: `token:${house}:${index + 1}`,
           amber: 0,
@@ -1063,7 +1221,7 @@
       if (label) {
         const tokenCount = Math.max(0, 12 - slots);
         label.textContent = valid
-          ? `${slots}/12 slots · +${tokenCount} ${TOKEN_NAMES[house]} tokens`
+          ? `${slots}/12 slots · +${tokenCount} ${state.tokenNames[house]} tokens`
           : `${slots}/12 slots · choose 6–12`;
         label.classList.toggle('invalid', !valid);
       }
@@ -1097,8 +1255,20 @@
 
   function exportDeck() {
     if (!state.currentDeck) return;
-    const filename = `cubeforge-deck-${state.preset}-${new Date().toISOString().slice(0, 10)}.json`;
-    downloadJson({ ...state.currentDeck, sideboard_count: state.sideboardCount }, filename);
+    const metadata = {
+      preset: state.preset,
+      seed: state.seed,
+      players: state.playerCount,
+      rounds: 6,
+    };
+    const filename = `cubeforge-deck-${state.preset}-seed-${state.seed}-${new Date().toISOString().slice(0, 10)}.json`;
+    downloadJson({
+      ...state.currentDeck,
+      sideboard_count: state.sideboardCount,
+      preset: state.preset,
+      seed: state.seed,
+      _meta: metadata,
+    }, filename);
   }
 
   function loadCanvasImage(source) {
@@ -1202,7 +1372,7 @@
       context.fillText('DECK LIST', 700, 79);
       context.font = 'bold 13px system-ui, sans-serif';
       context.fillStyle = '#67685d';
-      context.fillText('THREE HOUSES · 36 CARDS', 700, 128);
+      context.fillText(`DRAFT SEED · ${state.seed}`, 700, 128);
       context.textAlign = 'left';
 
       const left = 55;
@@ -1317,7 +1487,7 @@
         });
 
         const tokenCount = Number(deck.tokens_per_house?.[house] || 0);
-        const tokenWord = TOKEN_NAMES[house] || 'token';
+        const tokenWord = state.tokenNames[house] || 'token';
         context.fillStyle = '#64665c';
         context.font = '12px system-ui, sans-serif';
         context.fillText(`${tokenCount} ${tokenWord} token${tokenCount === 1 ? '' : 's'} included`, x + 2, 908);
@@ -1332,7 +1502,7 @@
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
       if (!blob) throw new Error('The browser could not render the Archon Card image.');
       const date = new Date().toISOString().slice(0, 10);
-      const filename = `cubeforge-archon-card-${state.preset}-${date}.png`;
+      const filename = `cubeforge-archon-card-${state.preset}-seed-${state.seed}-${date}.png`;
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -1424,6 +1594,9 @@
       return;
     }
     state.players = [];
+    state.seed = null;
+    elements.draftSeedFootnote.hidden = true;
+    elements.draftSeedFootnote.textContent = '';
     state.finished = false;
     elements.deckTab.hidden = true;
     elements.openDeckbuilder.hidden = true;
@@ -1438,5 +1611,5 @@
     await loadPreset(elements.preset.value);
   });
 
-  loadPreset(state.preset);
+  initializeLab();
 })();

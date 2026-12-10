@@ -11,6 +11,7 @@ from uuid import uuid4
 from .deckbuilding import auto_build_best_deck
 from .mechanics import (
     ENHANCEMENT_KEYS,
+    assign_random_gigantic_supports,
     card_deck_slots,
     is_gigantic_card,
     parse_linked_cards_field,
@@ -479,6 +480,7 @@ def run_draft(
     num_players: int,
     all_bots: bool = False,
     seed: int | None = None,
+    gigantic_support_pool: list[str] | tuple[str, ...] | None = None,
 ) -> list[list[dict]]:
     """Run a complete 6-round × 10-card draft without mutating the caller's card_pool."""
     if not _BOT_LOGS or len(_BOT_LOGS) != num_players:
@@ -491,6 +493,12 @@ def run_draft(
 
     rng = random.Random(seed) if seed is not None else random
     pool_copy = list(card_pool)
+    if gigantic_support_pool:
+        support_rng = (
+            random.Random(int(seed) ^ 0x9E3779B9)
+            if seed is not None else random
+        )
+        pool_copy = assign_random_gigantic_supports(pool_copy, gigantic_support_pool, support_rng)
     rng.shuffle(pool_copy)
     packs = [[pool_copy.pop() for _ in range(PACK_SIZE)] for _ in range(total_packs)]
     players: list[list[dict]] = [[] for _ in range(num_players)]
@@ -522,6 +530,7 @@ def simulate_drafts(
     num_players: int = 4,
     num_drafts: int = 10,
     base_seed: int = 42,
+    gigantic_support_pool: list[str] | tuple[str, ...] | None = None,
 ) -> dict:
     """Run multiple headless all-bot drafts and evaluate deck legality & balance metrics."""
     house_pool_counts = Counter(c.get('House', 'Unknown') for c in card_pool)
@@ -545,6 +554,7 @@ def simulate_drafts(
             num_players=num_players,
             all_bots=True,
             seed=base_seed + d,
+            gigantic_support_pool=gigantic_support_pool,
         )
         for picks in players:
             total_seats += 1

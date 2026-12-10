@@ -1,6 +1,7 @@
 """Central paths and local .env configuration for CubeForge."""
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -13,21 +14,77 @@ ENHANCEMENT_ICONS_DIR = ASSETS_DIR / 'enhancements'
 DATA_DIR = PROJECT_ROOT / 'data'
 CARD_DATA_PATH = DATA_DIR / 'cards.json'
 CUBE_DEFINITIONS_DIR = DATA_DIR / 'cubes'
+CUBE_PRESETS_PATH = DATA_DIR / 'cube_presets.json'
+
+
+def load_cube_presets(
+    manifest_path: str | Path = CUBE_PRESETS_PATH,
+    definitions_dir: str | Path = CUBE_DEFINITIONS_DIR,
+) -> list[dict]:
+    """Load the shared cube catalog, omitting entries without a matching recipe file.
+
+    Each ``name`` is the filename stem under ``data/cubes`` and remains the CLI/Lab
+    preset key. UI labels, output stems, ordering, and Lab visibility live alongside
+    that name in the catalog instead of being repeated in each interface.
+    """
+    manifest = Path(manifest_path)
+    cube_dir = Path(definitions_dir)
+    raw = json.loads(manifest.read_text(encoding='utf-8'))
+    if not isinstance(raw, list):
+        raise ValueError(f'Cube preset catalog must be a JSON list: {manifest}')
+
+    available: list[dict] = []
+    seen_ids: set[int] = set()
+    seen_names: set[str] = set()
+    seen_labels: set[str] = set()
+    for index, entry in enumerate(raw):
+        if not isinstance(entry, dict):
+            raise ValueError(f'Cube preset entry {index + 1} must be an object.')
+        name = str(entry.get('name') or '').strip()
+        display_name = str(entry.get('displayName') or '').strip()
+        try:
+            preset_id = int(entry.get('id'))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f'Cube preset entry {index + 1} needs an integer id.') from exc
+        if not name or Path(name).name != name or name in {'.', '..'}:
+            raise ValueError(f'Cube preset entry {index + 1} has an invalid recipe name: {name!r}.')
+        if not display_name:
+            raise ValueError(f'Cube preset {name!r} needs a displayName.')
+        if preset_id in seen_ids or name in seen_names or display_name in seen_labels:
+            raise ValueError(f'Cube preset ids, names, and display names must be unique: {name!r}.')
+        seen_ids.add(preset_id)
+        seen_names.add(name)
+        seen_labels.add(display_name)
+
+        if not (cube_dir / f'{name}.txt').is_file():
+            continue
+        normalized = dict(entry)
+        normalized['id'] = preset_id
+        normalized['name'] = name
+        normalized['displayName'] = display_name
+        normalized.setdefault('description', '')
+        normalized.setdefault('outputStem', name)
+        normalized.setdefault('includeInLab', True)
+        normalized.setdefault('defaultInStudio', False)
+        normalized.setdefault('defaultInLab', False)
+        available.append(normalized)
+
+    return sorted(available, key=lambda preset: preset['id'])
+
+
+CUBE_PRESETS = load_cube_presets()
 CUBE_LISTS = {
-    'full': CUBE_DEFINITIONS_DIR / 'classic-7-house.txt',
-    'expanded': CUBE_DEFINITIONS_DIR / 'expanded-10-house.txt',
-    'old-school': CUBE_DEFINITIONS_DIR / 'old-school.txt',
-    'aember-skies': CUBE_DEFINITIONS_DIR / 'aember-skies.txt',
-    'enhancement-test': CUBE_DEFINITIONS_DIR / 'enhancement-test.txt',
+    preset['name']: CUBE_DEFINITIONS_DIR / f"{preset['name']}.txt"
+    for preset in CUBE_PRESETS
 }
 PRESET_OUTPUT_STEMS = {
-    'full': 'classic-7-house',
-    'expanded': 'expanded-10-house',
-    'old-school': 'old-school',
-    'aember-skies': 'aember-skies',
-    'enhancement-test': 'enhancement-test',
+    preset['name']: preset['outputStem']
+    for preset in CUBE_PRESETS
 }
-
+DEFAULT_STUDIO_PRESET = next(
+    (preset['name'] for preset in CUBE_PRESETS if preset['defaultInStudio']),
+    CUBE_PRESETS[0]['name'] if CUBE_PRESETS else None,
+)
 OUTPUT_DIR = PROJECT_ROOT / 'output'
 GENERATED_CUBES_DIR = OUTPUT_DIR / 'cubes'
 GENERATED_REPORTS_DIR = OUTPUT_DIR / 'reports'
@@ -37,7 +94,11 @@ GENERATED_BOT_PICKS_DIR = OUTPUT_DIR / 'bot-picks'
 LOG_DIR = Path(os.environ.get('CUBEFORGE_LOG_DIR', str(PROJECT_ROOT / 'logs'))).expanduser()
 LOCAL_ENV_PATH = PROJECT_ROOT / '.env'
 
-DEFAULT_CUBE_OUTPUT = GENERATED_CUBES_DIR / 'classic-7-house-enhanced.md'
+DEFAULT_CUBE_LIST = CUBE_LISTS.get(DEFAULT_STUDIO_PRESET or '')
+DEFAULT_CUBE_OUTPUT = GENERATED_CUBES_DIR / (
+    f"{PRESET_OUTPUT_STEMS[DEFAULT_STUDIO_PRESET]}-enhanced.md"
+    if DEFAULT_STUDIO_PRESET in PRESET_OUTPUT_STEMS else 'cube-enhanced.md'
+)
 
 
 def load_local_env(path: str | Path = LOCAL_ENV_PATH) -> None:

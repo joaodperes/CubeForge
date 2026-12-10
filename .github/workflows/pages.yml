@@ -10,6 +10,9 @@ on:
       - 'scripts/mechanics.py'
       - 'scripts/paths.py'
       - 'data/cards.json'
+      - 'data/cube_presets.json'
+      - 'data/linked_cards.json'
+      - 'data/gigantic_support_cards.json'
       - 'data/cubes/**'
       - 'assets/cards/**'
       - 'assets/houses/**'
@@ -31,19 +34,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.x'
       - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
       - name: Install static build dependency
         run: python -m pip install --disable-pip-version-check requests
       - name: Build static browser app
         run: python scripts/build_static_site.py --output _site
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: _site
 
@@ -56,4 +59,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

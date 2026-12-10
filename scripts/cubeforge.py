@@ -23,12 +23,17 @@ from .draft_simulator import (
     simulate_drafts,
 )
 from .fetch_card_images import fetch_card_images
+from .mechanics import (
+    DRACONIAN_MEASURES_EXPANSION,
+    gigantic_support_pool_for_expansion,
+)
 from .paths import (
     CARD_DATA_PATH,
     CARD_IMAGES_DIR,
     ENHANCEMENT_ICONS_DIR,
     HOUSE_ICONS_DIR,
     CUBE_LISTS,
+    DEFAULT_STUDIO_PRESET,
     GENERATED_CUBES_DIR,
     GENERATED_REPORTS_DIR,
     LOG_DIR,
@@ -92,7 +97,7 @@ def _read_titles(path: Path, cards_json_path: Path = CARD_DATA_PATH) -> list[str
 
 
 def prepare_cube(
-    preset: str = 'full',
+    preset: str | None = DEFAULT_STUDIO_PRESET,
     players: int = 3,
     seed: int | None = None,
     no_enhancements: bool = False,
@@ -103,9 +108,15 @@ def prepare_cube(
     stats: bool = False,
     simulate: int = 0,
     manual_enhancements: bool | None = None,
+    manual_gigantic_supports: bool = False,
 ) -> dict:
     """Build a cube and optionally update its art, stats, and bot simulation."""
     load_local_env()
+    if preset is None:
+        raise ValueError(
+            'No cube preset recipes were found in data/cubes/. '
+            'Add a recipe or choose preset="custom" with card_list.'
+        )
     if preset == 'custom':
         if not card_list:
             raise ValueError('Custom cubes need a card list file.')
@@ -162,6 +173,12 @@ def prepare_cube(
     )
 
     pool, _ = build_card_pool(load_cube_md(output))
+    gigantic_support_pool: list[str] = []
+    if preset == 'draconian-measures':
+        card_records = json.loads(card_data_path.read_text(encoding='utf-8'))
+        gigantic_support_pool = gigantic_support_pool_for_expansion(
+            card_records, DRACONIAN_MEASURES_EXPANSION,
+        )
     max_players = len(pool) // 60
     if players > max_players:
         raise ValueError(f'{len(pool)} draftable copies support 2–{max_players} players; requested {players}.')
@@ -176,13 +193,22 @@ def prepare_cube(
             num_players=players,
             num_drafts=simulate,
             base_seed=seed if seed is not None else 42,
+            gigantic_support_pool=(
+                gigantic_support_pool
+                if preset == 'draconian-measures' and not manual_gigantic_supports
+                else None
+            ),
         )
 
     report = None
     if stats or sim_results is not None:
         from .stats.cube_stats import generate_cube_stats_report
+        report_variant = f'{output_stem}-{variant}'
+        if preset == 'draconian-measures':
+            support_mode = 'explicit-supports' if manual_gigantic_supports else 'random-supports'
+            report_variant = f'{report_variant}-{support_mode}'
         report = generate_cube_stats_report(
-            out_dir=GENERATED_REPORTS_DIR / f'{output_stem}-{variant}',
+            out_dir=GENERATED_REPORTS_DIR / report_variant,
             cube_md=output,
             cards_json=card_data_path,
             simulation_results=sim_results,
@@ -202,12 +228,14 @@ def prepare_cube(
         'simulation': sim_results,
         'report': report,
         'card_data': card_data_path,
+        'gigantic_support_pool': gigantic_support_pool,
+        'manual_gigantic_supports': bool(manual_gigantic_supports),
     }
 
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description='Prepare, analyze, simulate, and play CubeForge.')
-    p.add_argument('--preset', choices=[*PRESETS, 'custom'], default='full')
+    p.add_argument('--preset', choices=[*PRESETS, 'custom'], default=DEFAULT_STUDIO_PRESET)
     p.add_argument('--card-list', type=Path, help='One title per line; only for --preset custom')
     p.add_argument('--card-data', type=Path, default=CARD_DATA_PATH, help='Optional alternate card metadata JSON')
     p.add_argument('--linked-cards', type=Path, help='Optional JSON mapping linked trigger cards to companions')
@@ -232,6 +260,11 @@ def parser() -> argparse.ArgumentParser:
         help='Ignore manual cube-list annotations and distribute the finite inventory',
     )
     p.set_defaults(manual_enhancements=None)
+    p.add_argument(
+        '--manual-gigantic-supports',
+        action='store_true',
+        help='Use only explicit data/linked_cards.json support mappings; disable randomized Draconic Measures supports',
+    )
     p.add_argument('--download-images', action='store_true', help='Fetch missing artwork for the chosen cube list')
     p.add_argument('--refresh-cards', action='store_true', help='Refresh metadata from DoK (only this needs DOK_API_KEY)')
     p.add_argument('--stats', action='store_true', help='Generate CubeStats charts and reports')
@@ -250,6 +283,14 @@ def _print_summary(result: dict) -> None:
         f"real bonus icons assigned={icon_count})."
     )
     print(f"Cube definition: {PRESETS.get(result['preset'], result['output'])}")
+    if result.get('gigantic_support_pool'):
+        if result.get('manual_gigantic_supports'):
+            print('Gigantic supports: explicit mappings only (no random Draconic Measures assignment).')
+        else:
+            print(
+                'Gigantic supports: one seeded random pick per physical Draconic Measures Gigantic copy from '
+                + ', '.join(result['gigantic_support_pool']) + '.'
+            )
     print(f"Generated cube table: {result['output']}")
     print(f"Generation log: {result['log']}")
     if result['image_report']:
@@ -283,6 +324,8 @@ def _launch_draft(result: dict, args) -> None:
         'CUBEFORGE_LOG_DIR': str(LOG_DIR),
         'CUBEFORGE_NUM_PLAYERS': str(args.players),
         'CUBEFORGE_ENABLE_ENHANCEMENTS': '0' if args.no_enhancements else '1',
+        'CUBEFORGE_PRESET': str(result['preset']),
+        'CUBEFORGE_MANUAL_GIGANTIC_SUPPORTS': '1' if args.manual_gigantic_supports else '0',
     })
     if args.seed is not None:
         env['CUBEFORGE_SEED'] = str(args.seed)
@@ -305,6 +348,8 @@ def main(argv=None) -> int:
         from .app import launch_app
         launch_app()
         return 0
+    if args.preset is None:
+        p.error('No cube preset recipes were found in data/cubes/. Add a recipe or choose --preset custom --card-list.')
     if args.preset == 'custom' and not args.card_list:
         p.error('--preset custom requires --card-list')
     if args.preset != 'custom' and args.card_list:
@@ -327,6 +372,7 @@ def main(argv=None) -> int:
             download_images=args.download_images,
             stats=args.stats,
             simulate=args.simulate,
+            manual_gigantic_supports=args.manual_gigantic_supports,
         )
     except (ValueError, OSError, requests.RequestException) as exc:
         p.error(str(exc))

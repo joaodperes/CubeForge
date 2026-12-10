@@ -36,6 +36,7 @@ HOUSE_DISPLAY_NAMES: dict[str, str] = {
     'StarAlliance': 'Star Alliance',
     'IronyxRebels': 'Ironyx Rebels',
     'Ouboros': 'Ouboros',
+    'Elders': 'Mars Elders',
 }
 
 # Actual filenames in the bundled house-icon pack are not always the API house key.
@@ -44,6 +45,7 @@ HOUSE_ICON_FILENAMES: dict[str, str] = {
     'IronyxRebels': 'rebels.png',
     'Ouboros': 'ouboros.png',
     'Keyraken': 'keyraken.png',
+    'Elders': 'mars.png',
 }
 
 # Accent colors (RGB) for UI badges, placeholder cards, and charts.
@@ -75,6 +77,7 @@ ENHANCEMENT_KEYS: tuple[str, ...] = (
     'Enh.Discard',
     'Enh.Power',  # Draconian Measures +1 Power Counter bonus icon
 )
+DRACONIAN_MEASURES_EXPANSION = 'DRACONIAN_MEASURES'
 # Contributor-editable source of truth for all global linked packages and the
 # support cards that must never be independent draft picks.
 DATA_DIR = Path(__file__).resolve().parents[1] / 'data'
@@ -223,6 +226,77 @@ def parse_linked_cards_field(value) -> list[str]:
     if isinstance(value, list):
         return [str(v).strip() for v in value if str(v).strip()]
     return [part.strip() for part in str(value).split(';') if part.strip()]
+
+
+def gigantic_support_pool_for_expansion(cards: list[dict], expansion: str) -> list[str]:
+    """Return linked-only Gigantic support titles printed in ``expansion``.
+
+    The support-card registry identifies which titles are companion-only; expansion
+    metadata, not shared-house membership, determines which supports belong to a
+    particular set. Results follow set card-number order for stable seeded choices.
+    """
+    expansion_key = str(expansion or '').strip().casefold()
+    support_keys = {normalized_title(title) for title in DEFAULT_GIGANTIC_SUPPORT_CARDS}
+    numbered_titles: dict[str, tuple[int, str]] = {}
+    for record in cards:
+        if not isinstance(record, dict):
+            continue
+        title = str(record.get('cardTitle') or '').strip()
+        if not title or normalized_title(title) not in support_keys:
+            continue
+        printings = record.get('expansions') or []
+        if isinstance(printings, dict):
+            printings = [printings]
+        matching_numbers = []
+        if isinstance(printings, list):
+            for printing in printings:
+                if not isinstance(printing, dict):
+                    continue
+                printed_set = str(
+                    printing.get('expansion') or printing.get('set') or printing.get('setName') or ''
+                ).strip().casefold()
+                if printed_set != expansion_key:
+                    continue
+                raw_number = str(printing.get('cardNumber') or '')
+                digits = ''.join(char for char in raw_number if char.isdigit())
+                matching_numbers.append(int(digits) if digits else 10**9)
+        if not matching_numbers and expansion_key not in _expansion_names(record):
+            continue
+        card_number = min(matching_numbers) if matching_numbers else 10**9
+        key = normalized_title(title)
+        candidate = (card_number, title)
+        if key not in numbered_titles or candidate < numbered_titles[key]:
+            numbered_titles[key] = candidate
+    return [title for _number, title in sorted(numbered_titles.values(), key=lambda item: (item[0], item[1].casefold()))]
+
+
+def assign_random_gigantic_supports(
+    cards: list[dict],
+    support_pool: list[str] | tuple[str, ...],
+    rng,
+) -> list[dict]:
+    """Copy ``cards`` and assign one set support per Gigantic copy, with replacement.
+
+    Existing non-support companions are preserved. Any support already present on a
+    Gigantic copy is replaced by the randomly selected title. The input pool is never
+    mutated; callers can disable this helper entirely for explicit/manual mappings.
+    """
+    supports = [str(title).strip() for title in support_pool if str(title).strip()]
+    if not supports:
+        return list(cards)
+    support_keys = {normalized_title(title) for title in supports}
+    result: list[dict] = []
+    for card in cards:
+        if not isinstance(card, dict) or not is_gigantic_card(card):
+            result.append(card)
+            continue
+        link_key = 'LinkedCards' if 'LinkedCards' in card or 'linked_cards' not in card else 'linked_cards'
+        existing = parse_linked_cards_field(card.get('LinkedCards', card.get('linked_cards')))
+        preserved = [title for title in existing if normalized_title(title) not in support_keys]
+        assigned = dict(card)
+        assigned[link_key] = [*preserved, rng.choice(supports)]
+        result.append(assigned)
+    return result
 
 
 def is_gigantic_card(card: dict) -> bool:
