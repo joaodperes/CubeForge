@@ -14,6 +14,7 @@ import sys
 
 import requests
 
+from .cube_definition import read_cube_titles
 from .cube_generator import generate_cube
 from .draft_simulator import (
     build_card_pool,
@@ -86,19 +87,14 @@ def refresh_card_database(destination: str | Path = CARD_DATA_PATH) -> int:
     return len(flattened)
 
 
-def _read_titles(path: Path) -> list[str]:
-    return [
-        line.strip()
-        for line in path.read_text(encoding='utf-8').splitlines()
-        if line.strip() and not line.lstrip().startswith('#')
-    ]
+def _read_titles(path: Path, cards_json_path: Path = CARD_DATA_PATH) -> list[str]:
+    return read_cube_titles(path, cards_json_path)
 
 
 def prepare_cube(
     preset: str = 'full',
     players: int = 3,
     seed: int | None = None,
-    house_enhancements: float | int | None = None,
     no_enhancements: bool = False,
     card_list: str | Path | None = None,
     card_data: str | Path = CARD_DATA_PATH,
@@ -130,12 +126,6 @@ def prepare_cube(
     if simulate < 0:
         raise ValueError('Simulation count cannot be negative.')
 
-    house_rate = house_enhancements
-    if house_rate is None:
-        house_rate = 0.05 if preset == 'expanded' and not no_enhancements else 0.0
-    if no_enhancements:
-        house_rate = 0.0
-
     ensure_runtime_dirs()
     variant = 'plain' if no_enhancements else 'enhanced'
     output_stem = PRESET_OUTPUT_STEMS.get(preset, preset)
@@ -148,7 +138,7 @@ def prepare_cube(
         image_report = fetch_card_images(
             cards_json=card_data_path,
             output_dir=CARD_IMAGES_DIR,
-            titles=_read_titles(list_path),
+            titles=_read_titles(list_path, card_data_path),
         )
 
     diagnostics = generate_cube(
@@ -159,7 +149,6 @@ def prepare_cube(
         cards_dir=CARD_IMAGES_DIR,
         stats_csv=stats_csv,
         enable_enhancements=not no_enhancements,
-        house_enhancements=house_rate,
         linked_cards_path=Path(linked_cards).expanduser().resolve() if linked_cards else None,
         seed=seed,
         # Image downloads go through the dedicated skip-existing image manager above.
@@ -203,7 +192,6 @@ def prepare_cube(
         'diagnostics': diagnostics,
         'pool_size': len(pool),
         'max_players': max_players,
-        'house_enhancements': house_rate,
         'image_report': image_report,
         'simulation': sim_results,
         'report': report,
@@ -218,9 +206,12 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument('--card-data', type=Path, default=CARD_DATA_PATH, help='Optional alternate card metadata JSON')
     p.add_argument('--linked-cards', type=Path, help='Optional JSON mapping linked trigger cards to companions')
     p.add_argument('--players', type=int, default=3, help='Players including the human (default: 3)')
-    p.add_argument('--seed', type=int, help='Make enhancement and pack randomization reproducible')
-    p.add_argument('--no-enhancements', action='store_true', help='Disable generated standard/House enhancements')
-    p.add_argument('--house-enhancements', type=float, default=None, help='House enhancement rate (0–1) or count')
+    p.add_argument('--seed', type=int, help='Make icon distribution and pack randomization reproducible')
+    p.add_argument(
+        '--no-enhancements',
+        action='store_true',
+        help='Disable distribution of the finite bonus-icon inventory from source cards',
+    )
     p.add_argument('--download-images', action='store_true', help='Fetch missing artwork for the chosen cube list')
     p.add_argument('--refresh-cards', action='store_true', help='Refresh metadata from DoK (only this needs DOK_API_KEY)')
     p.add_argument('--stats', action='store_true', help='Generate CubeStats charts and reports')
@@ -232,10 +223,11 @@ def parser() -> argparse.ArgumentParser:
 
 def _print_summary(result: dict) -> None:
     d = result['diagnostics']
+    icon_count = sum(d['enh_assigned'].values())
     print(
         f"Prepared {result['pool_size']} draftable card copies for {result['players']} players "
-        f"(Gigantics={d['gigantic_count']}, linked={d['linked_count']}, "
-        f"House Enhancements={d['house_enh_assigned']})."
+        f"(oversized={d['gigantic_count']}, linked={d['linked_count']}, "
+        f"real bonus icons assigned={icon_count})."
     )
     print(f"Cube definition: {PRESETS.get(result['preset'], result['output'])}")
     print(f"Generated cube table: {result['output']}")
@@ -271,7 +263,6 @@ def _launch_draft(result: dict, args) -> None:
         'CUBEFORGE_LOG_DIR': str(LOG_DIR),
         'CUBEFORGE_NUM_PLAYERS': str(args.players),
         'CUBEFORGE_ENABLE_ENHANCEMENTS': '0' if args.no_enhancements else '1',
-        'CUBEFORGE_HOUSE_ENHANCEMENTS': str(result['house_enhancements']),
     })
     if args.seed is not None:
         env['CUBEFORGE_SEED'] = str(args.seed)
@@ -308,7 +299,6 @@ def main(argv=None) -> int:
             preset=args.preset,
             players=args.players,
             seed=args.seed,
-            house_enhancements=args.house_enhancements,
             no_enhancements=args.no_enhancements,
             card_list=args.card_list,
             card_data=args.card_data,

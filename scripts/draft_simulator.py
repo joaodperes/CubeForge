@@ -11,7 +11,6 @@ from uuid import uuid4
 from .deckbuilding import auto_build_best_deck
 from .mechanics import (
     ENHANCEMENT_KEYS,
-    HOUSE_ENHANCEMENT_KEY,
     card_deck_slots,
     is_gigantic_card,
     parse_linked_cards_field,
@@ -101,8 +100,8 @@ def _remove_card_instance(pack: list, chosen) -> None:
 def load_cube_md(md_path) -> list[dict]:
     """Parse a cube.md table produced by cube_generator.py.
 
-    Returns a list of per-copy dicts; header order is flexible and newer columns
-    (Is Gigantic, Rarity, Linked Cards, Enh.House) are optional for backward compatibility.
+    Returns per-copy dicts; header order is flexible and newer mechanics columns
+    (Is Gigantic, Rarity, Linked Cards) remain optional for older cube tables.
     """
     if not os.path.exists(md_path):
         raise FileNotFoundError(md_path)
@@ -143,7 +142,6 @@ def load_cube_md(md_path) -> list[dict]:
             img_path = img_link
 
         linked_raw = row.get('Linked Cards', row.get('LinkedCards', ''))
-        enh_house = row.get(HOUSE_ENHANCEMENT_KEY, row.get('HouseEnhancement', '')).strip()
 
         cc = {
             'House': row.get('House', ''),
@@ -173,7 +171,6 @@ def load_cube_md(md_path) -> list[dict]:
                 ))),
                 0,
             ),
-            HOUSE_ENHANCEMENT_KEY: enh_house,
         }
         cards.append(cc)
     return cards
@@ -247,9 +244,8 @@ def load_card_stats_from_json(json_path) -> tuple[dict, dict]:
 def enhancement_score(
     candidate,
     current_stats: dict | None = None,
-    top_houses: list[str] | None = None,
 ) -> float:
-    """Marginal value of enhancements (including House Enhancements) on this card copy.
+    """Marginal value of the finite bonus icons assigned to this card copy.
 
     These are heuristic weights for drafting, not official AERC values.
     Printed amber is already reflected in the normal card statistics.
@@ -271,12 +267,6 @@ def enhancement_score(
         weights[key] * max(0, safe_int(candidate.get(key, 0)))
         for key in weights
     )
-    enh_house = (candidate.get(HOUSE_ENHANCEMENT_KEY) or '').strip()
-    if enh_house:
-        if top_houses and enh_house in top_houses:
-            score += 1.15
-        else:
-            score += 0.45
     return score
 
 
@@ -405,7 +395,6 @@ def bot_pick(pack, picked_cards, stats, house_map, bot_index: int):
         # 3) House commitment weight (using effective deck slots, including Gigantics/linked)
         slot_count = house_slot_counts.get(house, 0)
         cand_slots = card_deck_slots(candidate) if isinstance(candidate, dict) else 1
-        enh_house = (candidate.get(HOUSE_ENHANCEMENT_KEY) or '').strip() if isinstance(candidate, dict) else ''
 
         if slot_count >= 12:
             house_weight = 0.30
@@ -417,9 +406,6 @@ def bot_pick(pack, picked_cards, stats, house_map, bot_index: int):
                 house_weight = 1.0 + min(slot_count, 11) * 0.045
         elif len(top_houses) >= 3:
             house_weight = fourth_house_weight
-            # Soften off-house penalty slightly if its House Enhancement bridges into a top house
-            if enh_house and enh_house in top_houses:
-                house_weight = min(0.80, house_weight + 0.20)
         else:
             house_weight = 1.0
 
@@ -432,8 +418,8 @@ def bot_pick(pack, picked_cards, stats, house_map, bot_index: int):
         stat_value += 0.10 * parse_float(profile.get('efficiency', 0.0))
         stat_value += 0.08 * parse_float(profile.get('recursion', 0.0))
 
-        # 5) Enhancements (base 5 + House Enhancement)
-        enhancements = enhancement_score(candidate, current_stats, top_houses=top_houses)
+        # 5) Finite standard bonus icons assigned from source-card inventory
+        enhancements = enhancement_score(candidate, current_stats)
 
         # 6) Special mechanics: Gigantics & Linked packages
         mechanics_bonus = 0.0
@@ -547,7 +533,6 @@ def simulate_drafts(
     legal_decks = 0
     total_tokens_used = 0
     total_enh_pips_in_decks = 0
-    total_house_enh_in_decks = 0
     total_gigantics_in_decks = 0
     total_linked_in_decks = 0
 
@@ -585,8 +570,6 @@ def simulate_drafts(
                 for key in ('amberControl', 'expectedAmber', 'artifactControl', 'creatureControl', 'efficiency', 'recursion'):
                     aerc_totals[key] += parse_float(prof.get(key, 0.0))
                 total_enh_pips_in_decks += sum(entry.get('enhancements', {}).values())
-                if entry.get('house_enhancement'):
-                    total_house_enh_in_decks += 1
 
     avg_aerc = {
         key: round(aerc_totals[key] / legal_decks, 2) if legal_decks else 0.0
@@ -614,7 +597,6 @@ def simulate_drafts(
         'legal_deck_rate_pct': round((legal_decks / max(1, total_seats)) * 100, 1),
         'avg_tokens_per_deck': round(total_tokens_used / max(1, legal_decks), 2),
         'avg_enh_pips_per_deck': round(total_enh_pips_in_decks / max(1, legal_decks), 2),
-        'avg_house_enh_per_deck': round(total_house_enh_in_decks / max(1, legal_decks), 2),
         'total_gigantics_in_decks': total_gigantics_in_decks,
         'total_linked_in_decks': total_linked_in_decks,
         'avg_deck_aerc': avg_aerc,
@@ -637,8 +619,6 @@ def display_drafts(players, house_map):
                 for key in ENHANCEMENT_KEYS:
                     if safe_int(card.get(key, 0)) > 0:
                         tags.append(f'{key[4:]}:{card[key]}')
-                if card.get(HOUSE_ENHANCEMENT_KEY):
-                    tags.append(f'House:{card[HOUSE_ENHANCEMENT_KEY]}')
                 if is_gigantic_card(card):
                     tags.append('GIGANTIC')
                 if card.get('LinkedCards'):

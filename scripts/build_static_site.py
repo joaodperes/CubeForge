@@ -19,7 +19,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.cube_generator import ENH_KEYS, generate_cube
-from scripts.paths import CARD_DATA_PATH, CARD_IMAGES_DIR, CUBE_LISTS, HOUSE_ICONS_DIR, ENHANCEMENT_ICONS_DIR
+from scripts.paths import (
+    CARD_DATA_PATH,
+    CARD_IMAGES_DIR,
+    CUBE_LISTS,
+    ENHANCEMENT_ICONS_DIR,
+    HOUSE_ICONS_DIR,
+)
 
 
 PRESETS = ('full', 'expanded', 'old-school', 'aember-skies')
@@ -53,6 +59,9 @@ def _bundle_card(pool_row: dict, site_root: Path, copied_images: set[str]) -> di
         'copyId': pool_row['copy_id'],
         'title': pool_row['title'],
         'house': pool_row['house'],
+        'houseOptions': list(pool_row.get('house_options') or []),
+        'isGeneric': bool(pool_row.get('is_generic', False)),
+        'isMaverick': bool(pool_row.get('is_maverick', False)),
         'cardType': pool_row['card_type'],
         'image': relative_image,
         'imageUrl': '' if relative_image else _safe_image_url(pool_row.get('img_url', '')),
@@ -62,7 +71,6 @@ def _bundle_card(pool_row: dict, site_root: Path, copied_images: set[str]) -> di
         'linkedCards': list(pool_row['linked_cards']),
         'amber': int(pool_row['amber'] or 0),
         'enhancements': enhancements,
-        'houseEnhancement': pool_row['enh_house'],
         'stats': {
             'amberControl': pool_row['amber_control'],
             'expectedAmber': pool_row['expected_amber'],
@@ -110,7 +118,6 @@ def build_site(output_dir: str | Path) -> Path:
                 cards_dir=CARD_IMAGES_DIR,
                 stats_csv=None,
                 enable_enhancements=True,
-                house_enhancements=0.05 if preset == 'expanded' else 0,
                 seed=42,
                 skip_images=True,
             )
@@ -123,7 +130,10 @@ def build_site(output_dir: str | Path) -> Path:
                 {
                     'preset': preset,
                     'seed': 42,
-                    'houseEnhancementRate': 0.05 if preset == 'expanded' else 0,
+                    'enhancementInventory': {
+                        label: int(diagnostics['enh_totals'].get(key, 0))
+                        for key, label in ENH_KEYS
+                    },
                     'cards': records,
                 },
                 ensure_ascii=False,

@@ -12,7 +12,7 @@
   const HOUSE_ICON_FILENAMES = { StarAlliance: 'star-alliance.png', IronyxRebels: 'rebels.png' };
   const PRESET_LABELS = {
     full: 'Classic seven-house',
-    expanded: 'Expanded ten-house',
+    expanded: 'Experimental ten-house',
     'old-school': 'Old School · CotA + AoA',
     'aember-skies': 'Aember Skies',
   };
@@ -48,6 +48,7 @@
     houseCount: $('#deck-house-count'),
     deckStatus: $('#deck-status'),
     comparisonBoard: $('#comparison-board'),
+    generateArchonCard: $('#generate-archon-card'),
     downloadDeck: $('#download-deck'),
     preview: $('#card-preview'),
     previewImageWrap: $('#preview-image-wrap'),
@@ -128,6 +129,18 @@
     image.src = card.image || card.imageUrl || placeholderSvg(card);
   }
 
+  function cardNeedsHouseBadge(card) {
+    return Boolean(
+      card.isMaverick
+      || card.is_maverick
+      || card.maverick
+      || card.maverickHouse
+      || card.isGeneric
+      || card.is_generic
+      || (Array.isArray(card.houseOptions) && card.houseOptions.length !== 1),
+    );
+  }
+
   function houseIconPath(house) {
     const slug = String(house || '')
       .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
@@ -145,7 +158,7 @@
     setImage(image, card);
     wrapper.append(image);
 
-    if (card.house) {
+    if (card.house && cardNeedsHouseBadge(card)) {
       const houseBadge = document.createElement('span');
       houseBadge.className = 'card-house-badge';
       houseBadge.setAttribute('aria-hidden', 'true');
@@ -160,12 +173,6 @@
     }
 
     const pips = [];
-    if (card.houseEnhancement) {
-      pips.push({
-        src: houseIconPath(card.houseEnhancement),
-        title: `House: ${houseName(card.houseEnhancement)}`,
-      });
-    }
     for (const key of ENHANCEMENT_KEYS) {
       const count = Math.max(0, Number(card.enhancements?.[key] || 0));
       const label = key.slice(4);
@@ -240,8 +247,7 @@
       const count = Number(card.enhancements?.[key] || 0);
       if (count > 0) tags.push(`${key.slice(4)}×${count}`);
     }
-    if (card.houseEnhancement) tags.push(`House: ${houseName(card.houseEnhancement)}`);
-    if (card.isGigantic) tags.push('Gigantic · 2 slots');
+    if (card.isGigantic) tags.push('Oversized · 2 slots');
     if (linkedCards(card).length) tags.push(`+${linkedCards(card).length} linked`);
     return tags;
   }
@@ -261,7 +267,6 @@
         ENHANCEMENT_KEYS.map((key) => [key, Number(card.enhancements?.[key] || 0)]),
       ),
     };
-    if (card.houseEnhancement) record.house_enhancement = card.houseEnhancement;
     if (card.isGigantic) record.is_gigantic = true;
     if (card.rarity) record.rarity = card.rarity;
     if (linkedCards(card).length) record.linked_cards = [...linkedCards(card)];
@@ -331,7 +336,6 @@
       + 0.5 * Number(stats.efficiency || 0)
       + 0.4 * Number(stats.recursion || 0);
     score += ENHANCEMENT_KEYS.reduce((sum, key) => sum + Number(card.enhancements?.[key] || 0), 0) * 0.7;
-    if (card.houseEnhancement) score += 0.6;
     if (card.isGigantic) score += 2.5;
     if (linkedCards(card).length) score += 0.7 * linkedCards(card).length;
 
@@ -564,11 +568,21 @@
   }
 
   function buildHouseMap() {
-    const byHouse = new Map();
+    const draftedByHouse = new Map();
+    const companionTitlesByHouse = new Map();
     for (const card of state.players[0] || []) {
       if (!TOKEN_NAMES[card.house]) continue;
-      if (!byHouse.has(card.house)) byHouse.set(card.house, []);
-      byHouse.get(card.house).push(card);
+      if (!draftedByHouse.has(card.house)) draftedByHouse.set(card.house, []);
+      draftedByHouse.get(card.house).push(card);
+      if (!companionTitlesByHouse.has(card.house)) companionTitlesByHouse.set(card.house, new Set());
+      for (const companion of linkedCards(card)) companionTitlesByHouse.get(card.house).add(companion);
+    }
+
+    const byHouse = new Map();
+    for (const [house, cards] of draftedByHouse) {
+      const linkedTitles = companionTitlesByHouse.get(house) || new Set();
+      // Linked companions are shown beneath their trigger and must not get a second checkbox.
+      byHouse.set(house, cards.filter((card) => !linkedTitles.has(card.title)));
     }
     return byHouse;
   }
@@ -615,6 +629,7 @@
       elements.comparisonBoard.replaceChildren();
       elements.deckStatus.textContent = 'Your drafted cards will appear here after a draft.';
       elements.downloadDeck.disabled = true;
+      elements.generateArchonCard.disabled = true;
       elements.houseCount.textContent = 'Select exactly three houses to export a deck.';
       return;
     }
@@ -638,6 +653,7 @@
       });
       const label = document.createElement('strong');
       label.textContent = houseName(house);
+      choice.title = `${houseName(house)} filler token: ${TOKEN_NAMES[house]}`;
       const totalSlots = state.byHouse.get(house).reduce((sum, card) => sum + deckSlots(card), 0);
       const small = document.createElement('small');
       small.textContent = `${state.byHouse.get(house).length} cards · ${totalSlots} slots`;
@@ -656,9 +672,14 @@
       const header = document.createElement('header');
       const title = document.createElement('h3');
       title.textContent = `${houseName(house)} · ${cards.length} drafted`;
+      const tokenTooltip = `${houseName(house)} filler token: ${TOKEN_NAMES[house]}`;
+      title.title = tokenTooltip;
+      title.setAttribute('aria-label', `${houseName(house)} house. ${TOKEN_NAMES[house]} token.`);
       const slotLabel = document.createElement('p');
       slotLabel.className = 'house-slot-status';
       state.slotLabels.set(house, slotLabel);
+      header.title = tokenTooltip;
+      slotLabel.title = tokenTooltip;
       header.append(title, slotLabel);
       const list = document.createElement('div');
       list.className = 'house-card-list';
@@ -669,7 +690,11 @@
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
         checkbox.checked = selected.has(card.copyId);
-        checkbox.setAttribute('aria-label', `Select ${displayText(card.title)}`);
+        const packageCards = linkedCards(card);
+        checkbox.setAttribute('aria-label', `Select ${displayText(card.title)}${packageCards.length ? ` and its ${packageCards.length} linked card${packageCards.length === 1 ? '' : 's'}` : ''}`);
+        checkbox.title = packageCards.length
+          ? `Selecting this card also includes: ${packageCards.map(displayText).join(', ')}`
+          : `Select ${displayText(card.title)}`;
         checkbox.addEventListener('change', () => {
           if (checkbox.checked) selected.add(card.copyId);
           else selected.delete(card.copyId);
@@ -686,6 +711,24 @@
         tags.textContent = enhancementTags(card).join(' · ');
         row.append(checkbox, name, tags);
         list.append(row);
+
+        for (const companion of packageCards) {
+          const linkedRow = document.createElement('div');
+          linkedRow.className = 'deck-card-row deck-linked-row';
+          const marker = document.createElement('span');
+          marker.className = 'linked-row-mark';
+          marker.setAttribute('aria-hidden', 'true');
+          marker.textContent = '↳';
+          const linkedName = document.createElement('span');
+          linkedName.className = 'card-name linked-card-name';
+          linkedName.textContent = displayText(companion);
+          linkedName.title = `Automatically included with ${displayText(card.title)}`;
+          const linkedTag = document.createElement('span');
+          linkedTag.className = 'card-tags';
+          linkedTag.textContent = 'Linked';
+          linkedRow.append(marker, linkedName, linkedTag);
+          list.append(linkedRow);
+        }
       }
       column.append(header, list);
       elements.comparisonBoard.append(column);
@@ -825,6 +868,7 @@
 
     state.currentDeck = null;
     elements.downloadDeck.disabled = true;
+    elements.generateArchonCard.disabled = true;
     if (activeHouses.length !== 3) {
       const message = activeHouses.length > 3
         ? `${activeHouses.length} house pools are visible for comparison. Select exactly three to validate and export.`
@@ -841,7 +885,8 @@
       state.currentDeck = deck;
       state.sideboardCount = (state.players[0] || []).length - Object.values(chosen).reduce((sum, cards) => sum + cards.length, 0);
       elements.downloadDeck.disabled = false;
-      setNotice(elements.deckStatus, 'Legal 36-card deck ready. The file will download only when you click the button.', 'good');
+      elements.generateArchonCard.disabled = false;
+      setNotice(elements.deckStatus, 'Legal 36-card deck ready. Export JSON or generate an Archon-style image; neither downloads until you click its button.', 'good');
     } catch (error) {
       setNotice(elements.deckStatus, error.message, 'error');
     }
@@ -851,6 +896,256 @@
     if (!state.currentDeck) return;
     const filename = `cubeforge-deck-${state.preset}-${new Date().toISOString().slice(0, 10)}.json`;
     downloadJson({ ...state.currentDeck, sideboard_count: state.sideboardCount }, filename);
+  }
+
+  function loadCanvasImage(source) {
+    return new Promise((resolve) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => resolve(null);
+      image.src = source;
+    });
+  }
+
+  function roundedRectPath(context, x, y, width, height, radius) {
+    const r = Math.min(radius, width / 2, height / 2);
+    context.beginPath();
+    context.moveTo(x + r, y);
+    context.arcTo(x + width, y, x + width, y + height, r);
+    context.arcTo(x + width, y + height, x, y + height, r);
+    context.arcTo(x, y + height, x, y, r);
+    context.arcTo(x, y, x + width, y, r);
+    context.closePath();
+  }
+
+  function fitCanvasText(context, value, maxWidth) {
+    let text = displayText(value);
+    if (context.measureText(text).width <= maxWidth) return text;
+    while (text.length > 1 && context.measureText(`${text}…`).width > maxWidth) {
+      text = text.slice(0, -1);
+    }
+    return `${text}…`;
+  }
+
+  async function generateArchonCard() {
+    const deck = state.currentDeck;
+    if (!deck) return;
+    elements.generateArchonCard.disabled = true;
+    elements.generateArchonCard.textContent = 'Generating…';
+    try {
+      const iconSources = new Set();
+      for (const house of deck.houses) iconSources.add(houseIconPath(house));
+      for (const card of deck.cards) {
+        for (const [key, count] of Object.entries(card.enhancements || {})) {
+          if (Number(count) > 0) iconSources.add(`./assets/enhancements/${encodeURIComponent(key.slice(4).toLowerCase())}.png`);
+        }
+      }
+      const loadedIcons = await Promise.all(
+        [...iconSources].map(async (source) => [source, await loadCanvasImage(source)]),
+      );
+      const icons = new Map(loadedIcons);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 1400;
+      canvas.height = 1000;
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Canvas is unavailable in this browser.');
+
+      context.fillStyle = '#464a40';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      roundedRectPath(context, 14, 14, 1372, 972, 25);
+      context.fillStyle = '#24291f';
+      context.fill();
+      roundedRectPath(context, 23, 23, 1354, 954, 20);
+      const paper = context.createLinearGradient(0, 24, 0, 976);
+      paper.addColorStop(0, '#e8e3d2');
+      paper.addColorStop(.48, '#ded8c6');
+      paper.addColorStop(1, '#d0c9b5');
+      context.fillStyle = paper;
+      context.fill();
+      context.save();
+      roundedRectPath(context, 23, 23, 1354, 954, 20);
+      context.clip();
+      let grainSeed = 17;
+      const nextGrain = () => {
+        grainSeed = (grainSeed * 9301 + 49297) % 233280;
+        return grainSeed / 233280;
+      };
+      for (let index = 0; index < 3600; index += 1) {
+        const x = 26 + nextGrain() * 1348;
+        const y = 26 + nextGrain() * 948;
+        context.fillStyle = nextGrain() > .52 ? 'rgba(78, 70, 52, .045)' : 'rgba(255, 255, 246, .12)';
+        context.fillRect(x, y, 1 + nextGrain() * 2, 1 + nextGrain() * 2);
+      }
+      context.restore();
+      roundedRectPath(context, 23, 23, 1354, 954, 20);
+      context.strokeStyle = '#777667';
+      context.lineWidth = 3;
+      context.stroke();
+      roundedRectPath(context, 31, 31, 1338, 938, 16);
+      context.strokeStyle = 'rgba(62, 64, 53, .54)';
+      context.lineWidth = 1;
+      context.stroke();
+
+      roundedRectPath(context, 310, 38, 780, 63, 28);
+      context.fillStyle = '#c3c0ae';
+      context.fill();
+      context.strokeStyle = '#55564d';
+      context.lineWidth = 3;
+      context.stroke();
+      context.textAlign = 'center';
+      context.fillStyle = '#24271f';
+      context.font = 'bold 30px Georgia, serif';
+      context.fillText('DECK LIST', 700, 79);
+      context.font = 'bold 13px system-ui, sans-serif';
+      context.fillStyle = '#67685d';
+      context.fillText('THREE HOUSES · 36 CARDS', 700, 128);
+      context.textAlign = 'left';
+
+      const left = 55;
+      const gap = 24;
+      const columnWidth = 414;
+      const headerY = 158;
+      const rowStartY = 230;
+      const rowHeight = 54;
+      const iconSize = 18;
+      const orderedEnhancements = ENHANCEMENT_KEYS;
+      for (let houseIndex = 0; houseIndex < deck.houses.length; houseIndex += 1) {
+        const house = deck.houses[houseIndex];
+        const x = left + houseIndex * (columnWidth + gap);
+        if (houseIndex > 0) {
+          context.beginPath();
+          context.moveTo(x - gap / 2, 151);
+          context.lineTo(x - gap / 2, 906);
+          context.strokeStyle = 'rgba(63, 64, 53, .58)';
+          context.lineWidth = 1.3;
+          context.stroke();
+        }
+
+        const houseSource = houseIconPath(house);
+        const houseImage = icons.get(houseSource);
+        if (houseImage) {
+          context.drawImage(houseImage, x, headerY, 38, 38);
+        } else {
+          context.fillStyle = HOUSE_COLORS[house] || '#596174';
+          context.beginPath();
+          context.arc(x + 19, headerY + 19, 18, 0, Math.PI * 2);
+          context.fill();
+          context.fillStyle = '#f6f1df';
+          context.font = 'bold 21px Georgia, serif';
+          context.fillText('◇', x + 6, headerY + 27);
+        }
+        context.fillStyle = '#22251e';
+        context.font = 'bold 25px Georgia, serif';
+        context.fillText(fitCanvasText(context, houseName(house), columnWidth - 52), x + 49, headerY + 27);
+        context.beginPath();
+        context.moveTo(x, 207);
+        context.lineTo(x + columnWidth, 207);
+        context.strokeStyle = '#4b4c43';
+        context.lineWidth = 2;
+        context.stroke();
+
+        const cards = deck.cards.filter((card) => card.house === house);
+        cards.forEach((card, rowIndex) => {
+          const y = rowStartY + rowIndex * rowHeight;
+          if (rowIndex > 0) {
+            context.beginPath();
+            context.moveTo(x + 4, y - 10);
+            context.lineTo(x + columnWidth - 4, y - 10);
+            context.strokeStyle = 'rgba(75, 74, 62, .15)';
+            context.lineWidth = 1;
+            context.stroke();
+          }
+
+          const markerX = x + 8;
+          const markerY = y + 3;
+          context.beginPath();
+          if (card.is_token) {
+            context.arc(markerX + 8, markerY + 8, 7, 0, Math.PI * 2);
+            context.fillStyle = HOUSE_COLORS[house] || '#596174';
+            context.fill();
+          } else {
+            context.moveTo(markerX + 8, markerY);
+            context.lineTo(markerX + 16, markerY + 8);
+            context.lineTo(markerX + 8, markerY + 16);
+            context.lineTo(markerX, markerY + 8);
+            context.closePath();
+            context.fillStyle = card.is_linked ? '#2d8b9b' : (card.is_gigantic_half ? '#b8862c' : '#f8f5e8');
+            context.fill();
+            context.strokeStyle = card.is_linked ? '#1b6670' : '#5f6257';
+            context.lineWidth = 1.2;
+            context.stroke();
+          }
+
+          const number = String(rowIndex + 1).padStart(2, '0');
+          context.textAlign = 'right';
+          context.fillStyle = '#53564d';
+          context.font = 'bold 13px system-ui, sans-serif';
+          context.fillText(number, x + 47, y + 16);
+          context.textAlign = 'left';
+
+          const enhancementIcons = [];
+          for (const key of orderedEnhancements) {
+            const count = Number(card.enhancements?.[key] || 0);
+            const source = `./assets/enhancements/${encodeURIComponent(key.slice(4).toLowerCase())}.png`;
+            for (let iconIndex = 0; iconIndex < count; iconIndex += 1) enhancementIcons.push(source);
+          }
+          const renderedIcons = enhancementIcons.slice(0, 5);
+          const cardTag = card.is_linked ? 'LINKED' : (card.is_token ? 'TOKEN' : '');
+          const tagWidth = cardTag ? 58 : 0;
+          const iconWidth = renderedIcons.length * 19;
+          const iconStart = x + columnWidth - 7 - iconWidth;
+          const tagStart = iconStart - tagWidth - (tagWidth ? 7 : 0);
+          const textRight = Math.max(x + 245, tagStart - 8);
+          context.fillStyle = card.is_linked ? '#087c8d' : (card.is_token ? '#6a6a5d' : '#2a2c26');
+          context.font = card.is_token ? '16px Georgia, serif' : 'bold 16px Georgia, serif';
+          const name = fitCanvasText(context, card.card || 'Card', textRight - (x + 58));
+          context.fillText(name, x + 58, y + 17);
+
+          if (cardTag) {
+            context.fillStyle = card.is_linked ? '#087c8d' : '#7b7564';
+            context.font = 'bold 10px system-ui, sans-serif';
+            context.fillText(cardTag, tagStart, y + 15);
+          }
+          renderedIcons.forEach((source, iconIndex) => {
+            const image = icons.get(source);
+            if (image) context.drawImage(image, iconStart + iconIndex * 19, y - 1, iconSize, iconSize);
+          });
+        });
+
+        const tokenCount = Number(deck.tokens_per_house?.[house] || 0);
+        const tokenWord = TOKEN_NAMES[house] || 'token';
+        context.fillStyle = '#64665c';
+        context.font = '12px system-ui, sans-serif';
+        context.fillText(`${tokenCount} ${tokenWord} token${tokenCount === 1 ? '' : 's'} included`, x + 2, 908);
+      }
+
+      context.textAlign = 'center';
+      context.fillStyle = '#636458';
+      context.font = 'bold 12px system-ui, sans-serif';
+      context.fillText('CUBEFORGE · ARCHON DECK', 700, 950);
+      context.textAlign = 'left';
+
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) throw new Error('The browser could not render the Archon Card image.');
+      const date = new Date().toISOString().slice(0, 10);
+      const filename = `cubeforge-archon-card-${state.preset}-${date}.png`;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      link.style.display = 'none';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setNotice(elements.deckStatus, `Archon Card image downloaded as ${filename}.`, 'good');
+    } catch (error) {
+      setNotice(elements.deckStatus, error.message || 'Could not generate the Archon Card image.', 'error');
+    } finally {
+      elements.generateArchonCard.textContent = 'Generate Archon Card';
+      elements.generateArchonCard.disabled = !state.currentDeck;
+    }
   }
 
   function attachCardPreview(node, card) {
@@ -917,6 +1212,7 @@
   elements.downloadDraft.addEventListener('click', exportDraft);
   elements.downloadBotPicks.addEventListener('click', exportBotPicks);
   elements.downloadDeck.addEventListener('click', exportDeck);
+  elements.generateArchonCard.addEventListener('click', generateArchonCard);
   elements.preset.addEventListener('change', async () => {
     if (state.players[0]?.length && !window.confirm('Change preset and discard the in-memory draft?')) {
       elements.preset.value = state.preset;

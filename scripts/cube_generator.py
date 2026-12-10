@@ -9,8 +9,9 @@ from pathlib import Path
 import random
 import requests
 
+from .cube_definition import read_cube_titles
 from .mechanics import (
-    HOUSE_ENHANCEMENT_KEY,
+    is_gigantic_card,
     load_linked_cards,
     normalized_title,
     resolve_card_image_path,
@@ -35,7 +36,6 @@ ENH_KEYS = [
     ('extraCardInfo.enhancementDiscard', 'Enh.Discard'),
     ('extraCardInfo.enhancementPower', 'Enh.Power'),
 ]
-
 
 def get_field(card, key, default=''):
     """Read flat/nested DoK fields, including aliases used for Power Counter pips."""
@@ -98,6 +98,12 @@ def safe_float(val, default=0.0):
         return default
 
 
+def _truthy_flag(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    return str(value or '').strip().casefold() in {'1', 'true', 'yes', 'y'}
+
+
 def primary_rarity(card) -> str:
     """Return a clean card rarity label, highlighting Special / EvilTwin / Rare."""
     expansions = card.get('expansions') or []
@@ -108,18 +114,6 @@ def primary_rarity(card) -> str:
         if preferred in rarities:
             return preferred
     return rarities[0]
-
-
-def _resolve_house_enhancement_count(spec, eligible_count: int) -> int:
-    """Convert a rate (0 < x < 1) or integer count into an exact number of house enhancements."""
-    if spec is None or spec == '' or spec == 0 or spec == '0':
-        return 0
-    val = float(spec)
-    if val <= 0:
-        return 0
-    if val < 1.0:
-        return max(1, int(round(eligible_count * val))) if eligible_count else 0
-    return int(round(val))
 
 
 def _candidate_houses(card: dict) -> list[str]:
@@ -226,7 +220,6 @@ def generate_cube(
     cards_dir: str | Path = CARD_IMAGES_DIR,
     stats_csv: str | Path | None = GENERATED_CUBES_DIR / 'classic-7-house-enhanced.csv',
     enable_enhancements: bool = True,
-    house_enhancements: float | int = 0,
     linked_cards_path: str | Path | None = None,
     seed: int | None = None,
     skip_images: bool = True,
@@ -256,14 +249,11 @@ def generate_cube(
     if stats_csv_path is not None:
         stats_csv_path.parent.mkdir(parents=True, exist_ok=True)
 
-    titles_list = [
-        line.strip()
-        for line in cards_txt.read_text(encoding='utf-8').splitlines()
-        if line.strip() and not line.strip().startswith('#')
-    ]
-    requested_titles = Counter(titles_list)
-
     cards = json.loads(cards_json.read_text(encoding='utf-8'))
+    if not isinstance(cards, list):
+        raise ValueError(f'Expected a JSON array in {cards_json}.')
+    titles_list = read_cube_titles(cards_txt, cards=cards)
+    requested_titles = Counter(titles_list)
 
     # Map cardTitle -> card (preserve true first occurrence)
     json_map = {}
@@ -293,6 +283,50 @@ def generate_cube(
         title_counter, json_map, seed,
     )
 
+    # Finite source inventory: every non-token physical copy in the recipe contributes
+    # exactly its metadata icon counts. Linked companions contribute one source copy per
+    # trigger copy because those companions are added to the resulting deck package.
+    enh_totals = Counter({key: 0 for key, _label in ENH_KEYS})
+    enhancement_sources: list[dict] = []
+
+    def add_enhancement_source(
+        title: str,
+        source_card: dict,
+        copies: int,
+        source_kind: str,
+        linked_from: str = '',
+    ) -> None:
+        if not enable_enhancements or _truthy_flag(source_card.get('token', False)):
+            return
+        source_icons = {
+            label: max(0, safe_int(get_field(source_card, key, 0)))
+            for key, label in ENH_KEYS
+        }
+        source_icons = {label: count for label, count in source_icons.items() if count > 0}
+        if not source_icons:
+            return
+        for label, count in source_icons.items():
+            key = next(key for key, label_candidate in ENH_KEYS if label_candidate == label)
+            enh_totals[key] += count * copies
+        enhancement_sources.append({
+            'title': title,
+            'copies': copies,
+            'kind': source_kind,
+            'linked_from': linked_from,
+            'icons_per_copy': source_icons,
+        })
+
+    if enable_enhancements:
+        for title, copies in title_counter.items():
+            source_card = json_map.get(title)
+            if source_card is not None:
+                add_enhancement_source(title, source_card, copies, 'recipe')
+        for trigger, copies in title_counter.items():
+            for companion in linked_registry.get(trigger, []):
+                source_card = json_map.get(companion)
+                if source_card is not None:
+                    add_enhancement_source(companion, source_card, copies, 'linked', trigger)
+
     log_lines = ['=== CUBE GENERATION LOG ===']
     if missing_titles:
         log_lines.append('Missing JSON entries for these titles:')
@@ -302,7 +336,6 @@ def generate_cube(
         log_lines.append('All titles found in JSON.')
 
     pool = []
-    enh_totals = defaultdict(int)
     missing_images = []
 
     for title, copies in title_counter.items():
@@ -311,8 +344,8 @@ def generate_cube(
             continue
 
         amber_val = safe_int(card.get('amber', 0), 0)
-        is_token = bool(card.get('token', False))
-        is_gigantic = bool(card.get('big', False))
+        is_token = _truthy_flag(card.get('token', False))
+        is_gigantic = is_gigantic_card(card)
         card_type = str(card.get('cardType') or '')
         rarity = primary_rarity(card)
 
@@ -320,12 +353,41 @@ def generate_cube(
         raw_companions = linked_registry.get(title, [])
         linked_companions = [c for c in raw_companions if c in json_map]
 
-        for ek, _label in ENH_KEYS:
-            raw = get_field(card, ek, 0)
-            enh_count = safe_int(raw, 0)
-            enh_totals[ek] += enh_count * copies if enable_enhancements else 0
-
         copy_stem = sanitize_filename(title)
+        house_options = _candidate_houses(card)
+        extra_info = card.get('extraCardInfo') if isinstance(card.get('extraCardInfo'), dict) else {}
+        maverick_flag = (
+            card.get('isMaverick')
+            or card.get('is_maverick')
+            or card.get('maverick')
+            or card.get('extraCardInfo.isMaverick')
+            or card.get('extraCardInfo.maverick')
+            or extra_info.get('isMaverick')
+            or extra_info.get('maverick')
+        )
+        maverick_text = str(maverick_flag or '').strip().casefold()
+        maverick_house = (
+            card.get('maverickHouse')
+            or card.get('maverick_house')
+            or card.get('extraCardInfo.maverickHouse')
+            or extra_info.get('maverickHouse')
+            or extra_info.get('maverick_house')
+        )
+        is_maverick = (
+            _truthy_flag(maverick_flag)
+            or maverick_text not in {'', '0', 'false', 'no', 'none', 'null'}
+            or bool(str(maverick_house or '').strip())
+        )
+        generic_flag = (
+            card.get('isGeneric')
+            or card.get('is_generic')
+            or card.get('generic')
+            or card.get('extraCardInfo.isGeneric')
+            or card.get('extraCardInfo.generic')
+            or extra_info.get('isGeneric')
+            or extra_info.get('generic')
+        )
+        is_generic = _truthy_flag(generic_flag) or len(house_options) != 1
         assigned_houses = copy_houses.get(title, ['Unknown'] * copies)
         for i, house in enumerate(assigned_houses):
             # Resolve art against the one house assigned to this physical copy.
@@ -344,6 +406,9 @@ def generate_cube(
             max_enh = max(0, 5 - amber_val)
             entry = {
                 'house': house,
+                'house_options': list(house_options),
+                'is_maverick': is_maverick,
+                'is_generic': is_generic,
                 'title': title,
                 'card_type': card_type,
                 'copy_id': f'{house}:{copy_stem}:{i + 1}',
@@ -357,7 +422,6 @@ def generate_cube(
                 'max_enh': max_enh,
                 'current_enh_total': 0,
                 'enh_counts': {ek: 0 for ek, _ in ENH_KEYS},
-                'enh_house': '',
                 'img_url': card.get('cardTitleUrl') or '',
                 # AERC stats for CubeStats CSV export
                 'amber_control': safe_float(get_field(card, 'extraCardInfo.amberControl', 0.0)),
@@ -375,47 +439,28 @@ def generate_cube(
             'Assigned non-token copies by house: '
             + ', '.join(f'{house}={assigned_house_counts[house]}' for house in houses_in_cube)
         )
-    log_lines.append('Total enhancements read from JSON (units to assign):')
-    for ek, _ in ENH_KEYS:
-        log_lines.append(f' - {ek}: {enh_totals[ek]}')
+    log_lines.append('Finite enhancement icon inventory from metadata source cards:')
+    if enhancement_sources:
+        for source in enhancement_sources:
+            icon_summary = ', '.join(
+                f'{label}×{count}'
+                for label, count in source['icons_per_copy'].items()
+            )
+            origin = f" (linked from {source['linked_from']})" if source['linked_from'] else ''
+            log_lines.append(
+                f" - {source['title']} ×{source['copies']}{origin}: {icon_summary}"
+            )
+    else:
+        log_lines.append(' - none')
+    for ek, label in ENH_KEYS:
+        log_lines.append(f' - {label}: {enh_totals[ek]} available')
 
     rng = random.Random(int(seed) if seed is not None else None)
-    enh_assigned = {}
+    enh_assigned: dict[str, int] = {}
 
-    # House Enhancements are assigned first. Each card can receive at most one,
-    # and the pip consumes one of the card's remaining five-icon slots.
-    non_token_count = sum(1 for p in pool if not p['is_token'])
-    target_house_enh = (
-        _resolve_house_enhancement_count(house_enhancements, non_token_count)
-        if enable_enhancements and len(houses_in_cube) >= 2
-        else 0
-    )
-    house_enh_assigned = 0
-    for _ in range(target_house_enh):
-        eligible = [
-            idx for idx, p in enumerate(pool)
-            if not p['is_token']
-            and not p['enh_house']
-            and p['current_enh_total'] < p['max_enh']
-        ]
-        if not eligible:
-            log_lines.append(
-                f'Could not assign remaining {target_house_enh - house_enh_assigned} house enhancements: no eligible cards left.'
-            )
-            break
-        idx = rng.choice(eligible)
-        other_houses = [h for h in houses_in_cube if h != pool[idx]['house']]
-        if not other_houses:
-            continue
-        pool[idx]['enh_house'] = rng.choice(other_houses)
-        pool[idx]['current_enh_total'] += 1
-        house_enh_assigned += 1
-
-    if target_house_enh > 0:
-        log_lines.append(f'Assigned {house_enh_assigned}/{target_house_enh} house enhancements.')
-
-    # Assign ordinary enhancement pips after reserving House Enhancement slots.
-    # +1 Power Counter pips are only eligible on creatures (their play effect).
+    # Distribute exactly the available real bonus icons where capacity permits.
+    # Printed Æmber counts toward the five-icon ceiling; +1 Power Counter pips
+    # remain creature-only because that is how the bonus icon resolves.
     for ek, label in ENH_KEYS:
         to_assign = int(enh_totals[ek])
         assigned = 0
@@ -437,6 +482,11 @@ def generate_cube(
             assigned += 1
         enh_assigned[ek] = assigned
         log_lines.append(f'Assigned {assigned}/{to_assign} of {ek}.')
+
+    enh_unassigned = {
+        ek: max(0, int(enh_totals[ek]) - enh_assigned.get(ek, 0))
+        for ek, _label in ENH_KEYS
+    }
 
     # Optionally download missing card images
     if not skip_images:
@@ -474,7 +524,6 @@ def generate_cube(
     headers = (
         ['House', 'CardTitle', 'CopyId', 'Image Link', 'Is Token', 'Is Gigantic', 'Rarity', 'Linked Cards', 'Amber']
         + [label for _, label in ENH_KEYS]
-        + [HOUSE_ENHANCEMENT_KEY]
     )
 
     with open(output_md, 'w', encoding='utf-8') as md:
@@ -503,7 +552,6 @@ def generate_cube(
             ]
             for ek, _ in ENH_KEYS:
                 row_vals.append(p['enh_counts'].get(ek, 0))
-            row_vals.append(p['enh_house'])
             safe_row = [str(v).replace('|', '\\|') for v in row_vals]
             md.write('| ' + ' | '.join(safe_row) + ' |\n')
 
@@ -516,7 +564,7 @@ def generate_cube(
                 'AmberControl', 'ExpectedAmber', 'ArtifactControl',
                 'CreatureControl', 'Efficiency', 'Recursion',
                 'Amber', 'Enh.Amber', 'Enh.Capture', 'Enh.Draw',
-                'Enh.Damage', 'Enh.Discard', 'Enh.Power', 'Enh.House',
+                'Enh.Damage', 'Enh.Discard', 'Enh.Power',
             ])
             for p in pool:
                 writer.writerow([
@@ -539,7 +587,6 @@ def generate_cube(
                     p['enh_counts']['extraCardInfo.enhancementDamage'],
                     p['enh_counts']['extraCardInfo.enhancementDiscard'],
                     p['enh_counts']['extraCardInfo.enhancementPower'],
-                    p['enh_house'],
                 ])
         log_lines.append(f'Wrote CubeStats CSV to {stats_csv_path}.')
 
@@ -557,7 +604,8 @@ def generate_cube(
         'missing_images': sorted(set(missing_images)),
         'enh_totals': dict(enh_totals),
         'enh_assigned': enh_assigned,
-        'house_enh_assigned': house_enh_assigned,
+        'enh_unassigned': enh_unassigned,
+        'enhancement_sources': enhancement_sources,
         'gigantic_count': gigantic_count,
         'linked_count': linked_count,
         'output_md': str(output_md),
@@ -575,7 +623,6 @@ def main():
     log_file = os.environ.get('CUBEFORGE_LOG_OUTPUT', str(LOG_DIR / 'cube-generator.log'))
     stats_csv = os.environ.get('CUBEFORGE_STATS_CSV', str(GENERATED_CUBES_DIR / 'classic-7-house-enhanced.csv'))
     enable_enhancements = os.environ.get('CUBEFORGE_ENABLE_ENHANCEMENTS', '1') == '1'
-    house_enhancements = os.environ.get('CUBEFORGE_HOUSE_ENHANCEMENTS', '0')
     linked_cards_path = os.environ.get('CUBEFORGE_LINKED_CARDS')
     seed_raw = os.environ.get('CUBEFORGE_SEED')
     seed = int(seed_raw) if seed_raw is not None and seed_raw != '' else None
@@ -590,7 +637,6 @@ def main():
             cards_dir=cards_dir,
             stats_csv=stats_csv,
             enable_enhancements=enable_enhancements,
-            house_enhancements=house_enhancements,
             linked_cards_path=linked_cards_path,
             seed=seed,
             skip_images=skip_images,

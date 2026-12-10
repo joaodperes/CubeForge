@@ -15,16 +15,9 @@ from typing import Callable
 from PIL import Image
 import requests
 
+from .cube_definition import read_cube_titles
 from .mechanics import normalized_title, resolve_card_image_path, sanitize_filename
 from .paths import CARD_DATA_PATH, CARD_IMAGES_DIR, CUBE_LISTS
-
-
-def _read_list_titles(path: str | Path) -> list[str]:
-    return [
-        line.strip()
-        for line in Path(path).read_text(encoding='utf-8').splitlines()
-        if line.strip() and not line.lstrip().startswith('#')
-    ]
 
 
 def _choose_records(records: list[dict], titles: list[str] | None) -> tuple[list[dict], list[str]]:
@@ -166,9 +159,9 @@ def main(argv=None) -> int:
     group.add_argument('--preset', choices=list(CUBE_LISTS))
     args = parser.parse_args(argv)
 
-    title_list = _read_list_titles(args.list) if args.list else None
+    title_list = read_cube_titles(args.list, args.cards_json) if args.list else None
     if args.preset:
-        title_list = _read_list_titles(CUBE_LISTS[args.preset])
+        title_list = read_cube_titles(CUBE_LISTS[args.preset], args.cards_json)
 
     report = fetch_card_images(args.cards_json, args.output_dir, titles=title_list)
     print(

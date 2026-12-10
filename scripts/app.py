@@ -11,6 +11,7 @@ from tkinter import messagebox, ttk
 
 from PIL import ImageTk
 
+from .cube_definition import read_cube_titles
 from .cubeforge import prepare_cube, refresh_card_database
 from .fetch_card_images import fetch_card_images
 from .paths import (
@@ -18,7 +19,6 @@ from .paths import (
     CARD_IMAGES_DIR,
     CUBE_LISTS,
     ENHANCEMENT_ICONS_DIR,
-    HOUSE_ICONS_DIR,
     LOCAL_ENV_PATH,
     PROJECT_ROOT,
     ensure_runtime_dirs,
@@ -27,7 +27,7 @@ from .paths import (
 
 PRESET_LABELS = {
     'full': 'Classic 7-house cube',
-    'expanded': 'Expanded 10-house cube',
+    'expanded': 'Experimental 10-house cube',
     'old-school': 'Old School (CotA + AoA)',
     'aember-skies': 'Aember Skies',
     'enhancement-test': 'Enhancement test fixture',
@@ -67,16 +67,16 @@ class CubeForgeApp:
         setup = ttk.LabelFrame(outer, text='Draft and cube setup', padding=12)
         setup.pack(fill='x')
         self.preset = tk.StringVar(value='full')
+        self.preset_label = tk.StringVar(value=PRESET_LABELS['full'])
         self.players = tk.StringVar(value='3')
         self.seed = tk.StringVar(value='')
-        self.house_enhancements = tk.StringVar(value='')
         self.simulations = tk.StringVar(value='10')
 
         ttk.Label(setup, text='Cube list').grid(row=0, column=0, sticky='w', padx=(0, 8), pady=5)
         preset_box = ttk.Combobox(
             setup,
-            textvariable=self.preset,
-            values=list(PRESET_LABELS),
+            textvariable=self.preset_label,
+            values=list(PRESET_LABELS.values()),
             state='readonly',
             width=26,
         )
@@ -89,11 +89,8 @@ class CubeForgeApp:
         ttk.Spinbox(setup, from_=2, to=10, textvariable=self.players, width=7).grid(row=1, column=1, sticky='w', pady=5)
         ttk.Label(setup, text='Seed (optional)').grid(row=1, column=2, sticky='e', padx=8, pady=5)
         ttk.Entry(setup, textvariable=self.seed, width=13).grid(row=1, column=3, sticky='w', pady=5)
-        ttk.Label(setup, text='House enhancements (rate or count)').grid(row=2, column=0, sticky='w', padx=(0, 8), pady=5)
-        ttk.Entry(setup, textvariable=self.house_enhancements, width=12).grid(row=2, column=1, sticky='w', pady=5)
-        ttk.Label(setup, text='blank = preset default').grid(row=2, column=2, columnspan=2, sticky='w', padx=8, pady=5)
-        ttk.Label(setup, text='Simulation drafts').grid(row=3, column=0, sticky='w', padx=(0, 8), pady=5)
-        ttk.Spinbox(setup, from_=1, to=1000, textvariable=self.simulations, width=7).grid(row=3, column=1, sticky='w', pady=5)
+        ttk.Label(setup, text='Simulation drafts').grid(row=2, column=0, sticky='w', padx=(0, 8), pady=5)
+        ttk.Spinbox(setup, from_=1, to=1000, textvariable=self.simulations, width=7).grid(row=2, column=1, sticky='w', pady=5)
 
         actions = ttk.LabelFrame(outer, text='Run CubeForge', padding=12)
         actions.pack(fill='x', pady=(12, 0))
@@ -109,7 +106,7 @@ class CubeForgeApp:
         for column in range(self.ui_columns):
             actions.columnconfigure(column, weight=1)
         action_rows = (len(action_items) + self.ui_columns - 1) // self.ui_columns
-        self._button(actions, 'View sample cards: Gigantic, linked, enhancements', self._show_sample_cards).grid(
+        self._button(actions, 'View samples: oversized, linked, enhancement sources', self._show_sample_cards).grid(
             row=action_rows, column=0, columnspan=self.ui_columns, padx=5, pady=(8, 3), sticky='ew'
         )
 
@@ -145,8 +142,12 @@ class CubeForgeApp:
         self.log_view.configure(yscrollcommand=scroll.set)
         self.log_view.pack(side='left', fill='both', expand=True)
         scroll.pack(side='right', fill='y')
+        self.progress_text = tk.StringVar(value='Ready')
+        ttk.Label(outer, textvariable=self.progress_text, anchor='w').pack(fill='x', pady=(7, 2))
+        self.progressbar = ttk.Progressbar(outer, mode='determinate', maximum=1, value=0)
+        self.progressbar.pack(fill='x')
         self.status = tk.StringVar(value=f'Ready · metadata: {CARD_DATA_PATH.relative_to(PROJECT_ROOT)}')
-        ttk.Label(outer, textvariable=self.status, anchor='w').pack(fill='x', pady=(7, 0))
+        ttk.Label(outer, textvariable=self.status, anchor='w').pack(fill='x', pady=(5, 0))
         self._log('Ready. Choose a cube list and use the actions above.')
 
     def _button(self, parent, text, command) -> ttk.Button:
@@ -155,7 +156,9 @@ class CubeForgeApp:
         return button
 
     def _preset_changed(self, _event=None):
-        key = self.preset.get()
+        label = self.preset_label.get()
+        key = next((preset for preset, description in PRESET_LABELS.items() if description == label), 'full')
+        self.preset.set(key)
         self.preset_description.configure(text=PRESET_LABELS.get(key, key))
 
     def _show_sample_cards(self):
@@ -207,12 +210,7 @@ class CubeForgeApp:
             seed = int(seed_text) if seed_text else None
         except ValueError as exc:
             raise ValueError('Seed must be a whole number or left blank.') from exc
-        house_text = self.house_enhancements.get().strip()
-        try:
-            house_rate = float(house_text) if house_text else None
-        except ValueError as exc:
-            raise ValueError('House enhancement must be a rate (for example 0.05) or a count.') from exc
-        return {'preset': key, 'players': players, 'seed': seed, 'house_enhancements': house_rate}
+        return {'preset': key, 'players': players, 'seed': seed}
 
     def _settings_or_error(self) -> dict | None:
         try:
@@ -227,6 +225,8 @@ class CubeForgeApp:
             return
         self.busy = True
         self.status.set(f'Working: {label}…')
+        self.progressbar.configure(maximum=1, value=0)
+        self.progress_text.set('Working…')
         self._log(f'▶ {label}')
         for button in self.buttons:
             button.state(['disabled'])
@@ -244,15 +244,27 @@ class CubeForgeApp:
         try:
             while True:
                 kind, label, payload, success_message = self.events.get_nowait()
+                if kind == 'progress':
+                    current, total, title = payload
+                    self.progressbar.configure(maximum=max(1, total), value=current)
+                    self.progress_text.set(
+                        f'Checking image {current:,} of {total:,}'
+                        + (f' · {title}' if title else '')
+                    )
+                    self.status.set(f'Working: {label} · {current:,}/{total:,}')
+                    continue
+
                 self.busy = False
                 for button in self.buttons:
                     button.state(['!disabled'])
                 if kind == 'success':
                     message = success_message or str(payload)
                     self.status.set(f'Completed: {label}')
+                    self.progress_text.set(f'Complete · {message}')
                     self._log(f'✓ {label}: {message}')
                 else:
                     self.status.set(f'Failed: {label}')
+                    self.progress_text.set('Failed')
                     self._log(f'✗ {label}: {payload}')
                     messagebox.showerror(label, str(payload), parent=self.root)
         except queue.Empty:
@@ -282,17 +294,20 @@ class CubeForgeApp:
                 'CUBEFORGE_CARDS_JSON': str(CARD_DATA_PATH),
                 'CUBEFORGE_CARDS_DIR': str(CARD_IMAGES_DIR),
                 'CUBEFORGE_ICONS_DIR': str(ENHANCEMENT_ICONS_DIR),
-                'CUBEFORGE_HOUSES_DIR': str(HOUSE_ICONS_DIR),
                 'CUBEFORGE_NUM_PLAYERS': str(settings['players']),
                 'CUBEFORGE_LOG_DIR': str(PROJECT_ROOT / 'logs'),
-                'CUBEFORGE_HOUSE_ENHANCEMENTS': str(result['house_enhancements']),
             })
             if settings['seed'] is not None:
                 env['CUBEFORGE_SEED'] = str(settings['seed'])
             else:
                 env.pop('CUBEFORGE_SEED', None)
             subprocess.Popen([sys.executable, '-m', 'scripts.draft_ui'], cwd=PROJECT_ROOT, env=env)
-            return f"Draft window opened with {result['pool_size']} card copies from {result['output'].name}."
+            icon_count = sum(result.get('diagnostics', {}).get('enh_assigned', {}).values())
+            return (
+                f"Draft window opened with {result['pool_size']} card copies from "
+                f"{result['output'].name}; {icon_count} bonus icons were assigned from "
+                'the finite inventory granted by source cards and linked companions.'
+            )
 
         self._start_job('Generate and play draft', task)
 
@@ -330,21 +345,30 @@ class CubeForgeApp:
             return f'Refreshed {count} card records in data/cards.json.'
         self._start_job('Update card metadata', task)
 
+    def _image_progress_callback(self, job_label: str):
+        """Forward worker-thread image progress to the Tk event loop."""
+        def report(current: int, total: int, title: str):
+            self.events.put(('progress', job_label, (current, total, title), None))
+        return report
+
     def _update_selected_images(self):
         preset = self.preset.get()
         list_path = CUBE_LISTS[preset]
-        titles = [
-            line.strip()
-            for line in list_path.read_text(encoding='utf-8').splitlines()
-            if line.strip() and not line.lstrip().startswith('#')
-        ]
+        titles = read_cube_titles(list_path, CARD_DATA_PATH)
+        job_label = f'Fetch missing images for {PRESET_LABELS[preset]}'
+
         def task():
-            report = fetch_card_images(CARD_DATA_PATH, CARD_IMAGES_DIR, titles=titles)
+            report = fetch_card_images(
+                CARD_DATA_PATH,
+                CARD_IMAGES_DIR,
+                titles=titles,
+                progress=self._image_progress_callback(job_label),
+            )
             return (
                 f"checked {report['considered']}; downloaded {report['downloaded']}; "
                 f"skipped existing {report['skipped_existing']}; failed {report['failed']}"
             )
-        self._start_job(f'Fetch images for {PRESET_LABELS[preset]}', task)
+        self._start_job(job_label, task)
 
     def _update_all_images(self):
         if not messagebox.askyesno(
@@ -353,13 +377,20 @@ class CubeForgeApp:
             parent=self.root,
         ):
             return
+        job_label = 'Fetch all missing card images'
+
         def task():
-            report = fetch_card_images(CARD_DATA_PATH, CARD_IMAGES_DIR, titles=None)
+            report = fetch_card_images(
+                CARD_DATA_PATH,
+                CARD_IMAGES_DIR,
+                titles=None,
+                progress=self._image_progress_callback(job_label),
+            )
             return (
                 f"checked {report['considered']}; downloaded {report['downloaded']}; "
                 f"skipped existing {report['skipped_existing']}; failed {report['failed']}"
             )
-        self._start_job('Fetch all card images', task)
+        self._start_job(job_label, task)
 
     def _create_env(self):
         template = PROJECT_ROOT / '.env.example'

@@ -129,11 +129,15 @@ h1 span { color: var(--amber-soft); font-weight: 500; }
 .house-card-list { overflow: auto; padding: 5px 8px 9px; scrollbar-color: #465166 #1a1e28; scrollbar-width: thin; }
 .deck-card-row { display: grid; grid-template-columns: 19px minmax(0, 1fr) auto; align-items: center; gap: 6px; min-height: 32px; padding: 4px 3px; border-bottom: 1px solid rgba(64, 72, 87, .45); }
 .deck-card-row input { accent-color: var(--amber); }
+.deck-linked-row { min-height: 27px; padding-top: 2px; padding-bottom: 2px; background: rgba(35, 45, 59, .45); }
+.linked-row-mark { color: var(--blue); font-size: .82rem; text-align: center; }
+.linked-card-name { color: #b4bdcb; cursor: default; font-size: .69rem; }
 .card-name { overflow: hidden; color: #e4e6ec; cursor: help; font-size: .73rem; text-overflow: ellipsis; white-space: nowrap; }
 .card-name:hover { color: var(--amber-soft); text-decoration: underline; text-decoration-style: dotted; }
 .card-tags { color: #9aa3b5; font-size: .62rem; text-align: right; }
 .deck-status { margin: 0 0 12px; }
 .deck-export-bar { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-top: 11px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: #191d27; }
+.export-actions { display: flex; flex: 0 0 auto; gap: 9px; }
 .export-explainer { max-width: 670px; color: var(--muted); font-size: .77rem; line-height: 1.5; }
 .info-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; align-items: start; }
 .info-card { min-width: 0; padding: 17px; }
@@ -179,6 +183,9 @@ h1 span { color: var(--amber-soft); font-weight: 500; }
   .pick-summary { max-height: 300px; }
   .export-row { flex-wrap: wrap; }
   .export-row > div { flex-basis: 100%; }
+  .deck-export-bar { align-items: stretch; flex-direction: column; }
+  .export-actions { width: 100%; }
+  .export-actions .button { flex: 1; }
 }
 @media (max-width: 700px) {
   .info-grid { grid-template-columns: minmax(0, 1fr); }
@@ -197,5 +204,7 @@ h1 span { color: var(--amber-soft); font-weight: 500; }
   .comparison-board { min-height: 330px; }
   .house-column { flex-basis: min(82vw, 330px); }
   .deck-export-bar { align-items: stretch; flex-direction: column; }
+  .export-actions { flex-direction: column; }
+  .export-actions .button { width: 100%; }
   .site-footer { flex-direction: column; }
 }

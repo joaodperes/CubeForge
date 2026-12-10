@@ -75,41 +75,19 @@ ENHANCEMENT_KEYS: tuple[str, ...] = (
     'Enh.Discard',
     'Enh.Power',  # Draconian Measures +1 Power Counter bonus icon
 )
-HOUSE_ENHANCEMENT_KEY = 'Enh.House'
-
-# Authentic KeyForge Special / Linked card packages verified against data/cards.json.
-# Drafting the trigger card grants its linked companions as a package during deckbuilding.
+# Contributor-editable source of truth for all global linked packages.
+LINKED_CARDS_PATH = Path(__file__).resolve().parents[1] / 'data' / 'linked_cards.json'
+_LINKED_CARDS_DATA = json.loads(LINKED_CARDS_PATH.read_text(encoding='utf-8'))
+if not isinstance(_LINKED_CARDS_DATA, dict) or not all(
+    isinstance(trigger, str)
+    and isinstance(companions, list)
+    and all(isinstance(companion, str) for companion in companions)
+    for trigger, companions in _LINKED_CARDS_DATA.items()
+):
+    raise ValueError(f'Invalid linked-card mapping in {LINKED_CARDS_PATH}')
 DEFAULT_LINKED_CARDS: dict[str, list[str]] = {
-    'Horseman of Pestilence': [
-        'Horseman of Famine',
-        'Horseman of War',
-        'Horseman of Death',
-    ],
-    'Timetraveller': ['Help from Future Self'],
-    'Com. Officer Gross': ['Com. Officer Hings'],
-    'Ortannu the Chained': ['Ortannus Binding'],
-    'Igon the Terrible': ['Igon the Green'],
-    'Socraterosaurus': ['Platopelta', 'Aristotlmimus'],
-    'Omnipus': ['Tentaclid'],
-    'Thing from the Deep': ['Open the Seal'],
-    'Chenille': ['Bombyx', 'Fifalde'],
-    'Shadys': ['Purse-a-phone'],
-    'Groundbreaking Discovery': [
-        'Reckless Experimentation',
-        'Rooftop Laboratory',
-    ],
-    # Ship packages: the ship trigger carries its complete upgrade loadout.
-    'Eruption': ['Armored Spikes', 'Bigger Guns for Everyone'],
-    'Helichopper': ['Banshee Suit', 'Ethereal Adaptor'],
-    'Saucer 149': ['Gamma Blaster', 'Stealth Modifications'],
-    'Talon of Invidius': ['Pendra’s Box', 'Tomb of Agony'],
-    'Nautilus': ['Holo-Camo', 'Reallocation Accessory', 'Void Shields'],
-    'Nantucket': ['Efficient Æmber Burner', 'Lateral Thrusters', 'Torpefying Harpoon'],
-    'Æmberwind': ['Requisition Writ', 'Suggestion Box'],
-    # In Mass Mutation, these three Gigantics are always accompanied by It’s Coming...
-    'Deusillus': ['It’s Coming...'],
-    'Niffle Kong': ['It’s Coming...'],
-    'Ultra Gravitron': ['It’s Coming...'],
+    trigger: list(companions)
+    for trigger, companions in _LINKED_CARDS_DATA.items()
 }
 
 _ILLEGAL_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*]')
@@ -163,12 +141,21 @@ def parse_linked_cards_field(value) -> list[str]:
 
 
 def is_gigantic_card(card: dict) -> bool:
+    """Return the metadata's oversized-card flag without filtering by card type."""
     if not isinstance(card, dict):
         return False
-    raw = card.get('IsGigantic', card.get('is_gigantic', card.get('big', False)))
-    if isinstance(raw, bool):
-        return raw
-    return str(raw).strip().lower() in ('yes', 'true', '1')
+    # ``big`` is the source-of-truth metadata field. The other spellings support
+    # generated cube rows and older/custom inputs. Never infer from ``cardType``.
+    for key in ('big', 'IsGigantic', 'is_gigantic'):
+        if key not in card or card[key] in (None, ''):
+            continue
+        raw = card[key]
+        if isinstance(raw, bool):
+            return raw
+        if isinstance(raw, (int, float)):
+            return raw != 0
+        return str(raw).strip().casefold() in ('yes', 'true', '1', 'y')
+    return False
 
 
 def card_deck_slots(card: dict) -> int:

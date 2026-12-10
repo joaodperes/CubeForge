@@ -31,7 +31,7 @@
       <label class="control-field">
         <span>Cube preset</span>
         <select id="preset-select">
-          <option value="expanded">Expanded · 10 houses</option>
+          <option value="expanded">Experimental · 10 houses</option>
           <option value="full">Classic · 7 houses</option>
           <option value="old-school">Old School · CotA + AoA</option>
           <option value="aember-skies">Aember Skies</option>
@@ -132,8 +132,11 @@
       <div id="deck-status" class="notice" aria-live="polite">Your drafted cards will appear here after a draft.</div>
       <div id="comparison-board" class="comparison-board" aria-label="Selected house card pools"></div>
       <div class="deck-export-bar">
-        <div class="export-explainer">Gigantics use two deck slots. Linked companions are added with their trigger. House tokens fill each selected house to twelve.</div>
-        <button id="download-deck" class="button button-primary" type="button" disabled>Download legal deck JSON</button>
+        <div class="export-explainer">Cards marked oversized in metadata use two deck slots. Linked companions are added with their trigger. House tokens fill each selected house to twelve.</div>
+        <div class="export-actions">
+          <button id="generate-archon-card" class="button button-secondary" type="button" disabled>Generate Archon Card</button>
+          <button id="download-deck" class="button button-primary" type="button" disabled>Download legal deck JSON</button>
+        </div>
       </div>
     </section>
 
@@ -164,7 +167,7 @@
           <h3>36 slots across three houses</h3>
           <ul class="info-list">
             <li>Choose exactly <strong>three houses</strong>, with <strong>12 slots per house</strong> in the exported deck.</li>
-            <li>Each chosen house must contribute 6–12 effective slots: a normal card is 1; a Gigantic is 2 (both halves); each linked companion is 1.</li>
+            <li>Each chosen house must contribute 6–12 effective slots: a normal card is 1; an oversized card flagged by metadata is 2 (both halves); each linked companion is 1.</li>
             <li>House filler tokens are added automatically to bring each chosen house up to 12. Tokens are not draft picks.</li>
             <li>Unselected drafted cards stay in your sideboard; only the validated 36-card deck is exported.</li>
           </ul>
@@ -174,7 +177,7 @@
           <p class="eyebrow">03 · HOUSE ASSIGNMENT</p>
           <h3>One copy, one house</h3>
           <p>Some metadata lists more than one eligible house for a card. Each physical copy—including flexible-house specials, Skybeasts, and Anomalies—is assigned to exactly one eligible house before it enters the draft pool. Copies are balanced across the active houses where their options allow; a copy is never duplicated into several house pools.</p>
-          <p class="info-note">Cube generation is seeded and reproducible. The browser bundles use seed 42 for house assignments; the draft seed controls the subsequent pack shuffle and bot picks. A House Enhancement is separate: it visibly grants a second house to a card that has that enhancement.</p>
+          <p class="info-note">Cube generation is seeded and reproducible. The browser bundles use seed 42 for house assignments; the draft seed controls the subsequent pack shuffle and bot picks. Bonus-icon pips come only from the finite enhancement counts on source cards in the recipe and their linked companions. The generator redistributes that inventory, and printed Æmber plus assigned bonus icons still respects the five-icon ceiling.</p>
         </article>
 
         <article class="panel info-card info-card-wide">
@@ -195,6 +198,8 @@
                 <tr><td>Thing from the Deep</td><td>Open the Seal</td></tr>
                 <tr><td>Chenille</td><td>Bombyx · Fifalde</td></tr>
                 <tr><td>Shadys</td><td>Purse-a-phone</td></tr>
+                <tr><td>Flint’s Map</td><td>Flint’s Legend · Flint’s Stash · Treasure Island</td></tr>
+                <tr><td>Titan Sentry</td><td>Empyrean Charge</td></tr>
                 <tr><td>Groundbreaking Discovery</td><td>Reckless Experimentation · Rooftop Laboratory</td></tr>
                 <tr><td>Eruption</td><td>Armored Spikes · Bigger Guns for Everyone</td></tr>
                 <tr><td>Helichopper</td><td>Banshee Suit · Ethereal Adaptor</td></tr>
@@ -226,9 +231,9 @@
               <thead><tr><th scope="col">Preset</th><th scope="col">Pool and composition</th></tr></thead>
               <tbody>
                 <tr><td><strong>Classic</strong><br>7 houses</td><td>580 draftable copies in the curated classic seven-house cube, plus its seven filler-token types.</td></tr>
-                <tr><td><strong>Expanded</strong><br>10 houses</td><td>599 draftable copies across Brobnar, Dis, Logos, Mars, Sanctum, Shadows, Untamed, Saurian, Star Alliance, and Unfathomable. The original trio of Gigantics carries It’s Coming... as a linked card.</td></tr>
-                <tr><td><strong>Old School</strong><br>CotA + AoA</td><td>1,141 standalone draftable copies across Brobnar, Dis, Logos, Mars, Sanctum, Shadows, and Untamed. Unique titles are deduplicated across the two sets; copies follow 3 Common / 2 Uncommon / 1 other, with each Shard boosted to three.
-                <tr><td><strong>Æmber Skies</strong><br>7 houses</td><td>577 standalone draftable copies from the Æmber Skies pool: Brobnar, Dis, Ekwidon, Geistoid, Logos, Mars, and Skyborn. It uses 3 Common / 2 Uncommon / 1 other, with each Shard boosted to three and ship upgrades linked to their ship.</td></tr>
+                <tr><td><strong>Experimental</strong><br>10 houses</td><td>608 draftable copies across Brobnar, Dis, Logos, Mars, Sanctum, Shadows, Untamed, Saurian, Star Alliance, and Unfathomable. Every card marked <code>big: true</code> in those active houses is included from metadata; the original trio of Gigantics carries It’s Coming... as a linked card.</td></tr>
+                <tr><td><strong>Old School</strong><br>CotA + AoA</td><td>1,141 standalone draftable copies across Brobnar, Dis, Logos, Mars, Sanctum, Shadows, and Untamed. Unique titles are deduplicated across the two sets; copies follow 3 Common / 2 Uncommon / 1 other, with each Shard boosted to three.</td></tr>
+                <tr><td><strong>Æmber Skies</strong><br>7 houses</td><td>573 standalone draftable copies from the Æmber Skies pool: Brobnar, Dis, Ekwidon, Geistoid, Logos, Mars, and Skyborn. It uses 3 Common / 2 Uncommon / 1 other, with each Shard boosted to three and ship upgrades linked to their ship. Flint’s Map links Flint’s Legend, Flint’s Stash, and Treasure Island; Titan Sentry links Empyrean Charge.</td></tr>
               </tbody>
             </table>
           </div>

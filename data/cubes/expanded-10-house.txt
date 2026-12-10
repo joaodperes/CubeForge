@@ -1,7 +1,9 @@
-# CubeForge Expanded Multi-Set Cube (10 Houses, 599 Draftable Cards + 10 Filler Tokens)
+# CubeForge Experimental Multi-Set Cube (10 houses; oversized cards are metadata-driven)
 # Spans Call of the Archons through Aember Skies & Prophetic Visions.
-# Includes natural enhancement-granting cards, Gigantics, and Special/Linked packages.
-# --- Brobnar (60 cards + token) ---
+# Includes natural enhancement sources, linked packages, and all big: true cards in its active houses.
+# Current cards.json yields 608 draftable cards + 10 filler tokens.
+# @include-big
+# --- Brobnar ---
 Igon the Terrible
 Recklessness
 Hungry Hippogriff
@@ -63,7 +65,7 @@ Krump
 Foozle
 Badger
 Warrior
-# --- Dis (60 cards + token) ---
+# --- Dis ---
 Master of 1
 Ortannu the Chained
 Vapor Imp
@@ -125,7 +127,7 @@ Tendrils of Pain
 Old Yurk
 Ancient Yurk
 Snare
-# --- Logos (60 cards + token) ---
+# --- Logos ---
 Timetraveller
 Ultra Gravitron
 Horizon Saber
@@ -150,7 +152,6 @@ Sloppy Labwork
 Lethologica
 Forgive or Forget
 Entropic Swirl
-Empyrean Charge
 Eclectic Inquiry
 Nautilus
 Helper Bot
@@ -187,7 +188,7 @@ Captain Cha
 Binary Moray
 Daughter
 Chronicler
-# --- Mars (60 cards + token) ---
+# --- Mars ---
 The Red Death
 Terrible Teammates
 Glylyx Weaponsmith
@@ -249,7 +250,7 @@ Mindwarper
 John Smyth
 Irradiated mber
 Rebel
-# --- Sanctum (60 cards + token) ---
+# --- Sanctum ---
 Horseman of Pestilence
 Kassiel the Benevolent
 Bring Low
@@ -311,7 +312,7 @@ Master Tashi
 Congregate
 Clear Mind
 Defender
-# --- Shadows (60 cards + token) ---
+# --- Shadows ---
 Lurking Hob
 Splinter
 Boss Zarek
@@ -373,7 +374,7 @@ Throwing Stars
 Swindle
 Speed Sigil
 Prowler
-# --- Untamed (60 cards + token) ---
+# --- Untamed ---
 Niffle Kong
 Titanic Bumblebird
 Chenille
@@ -435,7 +436,7 @@ Enchanted Murmook
 Way of the Bear
 Fanghouse
 Twilight Pixie
-# --- Saurian (60 cards + token) ---
+# --- Saurian ---
 Deusillus
 Socraterosaurus
 Amphora Captura
@@ -496,7 +497,7 @@ Hedonistic Intent
 Beware the Ides
 Rufus Vergilius
 Senator
-# --- StarAlliance (60 cards + token) ---
+# --- StarAlliance ---
 J43G3R V
 Com. Officer Gross
 Mutagenesis Researcher
@@ -558,7 +559,7 @@ Further Investigations
 Z-Wave Emitter
 Tachyon Pulse
 Cadet
-# --- Unfathomable (60 cards + token) ---
+# --- Unfathomable ---
 Omnipus
 Thing from the Deep
 Beam of Forgetting

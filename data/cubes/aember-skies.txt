@@ -2,8 +2,8 @@
 # Per standalone title: 3 copies of each Common, 2 of each Uncommon, 1 of every other rarity.
 # Linked companions are omitted as standalone picks and come with their trigger.
 # Each of the seven included Shards is boosted to 3 copies; Shards are not linked to each other.
-# 577 standalone draftable copies (linked companions are added by triggers).
-# Linked companions omitted: Armored Spikes; Banshee Suit; Bigger Guns for Everyone; Efficient Æmber Burner; Ethereal Adaptor; Gamma Blaster; Help from Future Self; Holo-Camo; Lateral Thrusters; Pendra’s Box; Purse-a-phone; Reallocation Accessory; Requisition Writ; Stealth Modifications; Suggestion Box; Tomb of Agony; Torpefying Harpoon; Void Shields
+# 573 standalone draftable copies (linked companions are added by triggers).
+# Linked companions omitted: Armored Spikes; Banshee Suit; Bigger Guns for Everyone; Empyrean Charge; Efficient Æmber Burner; Ethereal Adaptor; Flint's Legend; Flint's Stash; Gamma Blaster; Help from Future Self; Holo-Camo; Lateral Thrusters; Pendra’s Box; Purse-a-phone; Reallocation Accessory; Requisition Writ; Stealth Modifications; Suggestion Box; Tomb of Agony; Torpefying Harpoon; Treasure Island; Void Shields
 # --- Aember Skies ---
 Belcher
 Brothers in Battle
@@ -323,7 +323,6 @@ Shard of Resurgence
 Arcenomometer
 Backup Plan
 Captain Nemo
-Empyrean Charge
 Entropic Swirl
 Harland Mindlock
 Mind Over Matter
@@ -489,7 +488,6 @@ Nomadic Insight
 Razors Gambit
 Recreational Jettison
 Refined Adhesive
-Treasure Island
 Universal Welcome
 Viscount of Aerys
 mber Airhart
@@ -553,9 +551,7 @@ Seeker Missiles
 Skulking Saboteurs
 Skulking Saboteurs
 Skulking Saboteurs
-Flint's Legend
 Flint's Map
-Flint's Stash
 Shard of Courage
 Shard of Courage
 Shard of Courage
@@ -582,4 +578,4 @@ Titanarpon
 Tyrannus Aquilae
 Volax
 Yellow mberdrake
-# 311 standalone titles -> 577 card copies
+# 307 standalone titles -> 573 card copies

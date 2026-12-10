@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from .mechanics import (
     ENHANCEMENT_KEYS,
-    HOUSE_ENHANCEMENT_KEY,
     TOKEN_NAMES,
     card_deck_slots,
     is_gigantic_card,
@@ -23,9 +22,6 @@ def export_card(card, index: int) -> dict:
         'amber': card.get('Amber', 0),
         'enhancements': {key: card.get(key, 0) for key in ENHANCEMENT_KEYS},
     }
-    enh_house = (card.get(HOUSE_ENHANCEMENT_KEY) or '').strip()
-    if enh_house:
-        payload['house_enhancement'] = enh_house
     if is_gigantic_card(card):
         payload['is_gigantic'] = True
     rarity = (card.get('Rarity') or '').strip()
@@ -184,13 +180,26 @@ def auto_build_best_deck(
     Returns None if fewer than 3 houses have >= 6 slots.
     """
     stats = stats or {}
-    by_house: dict[str, list[dict]] = {}
+    drafted_by_house: dict[str, list[dict]] = {}
     for card in drafted_cards:
         if not isinstance(card, dict):
             continue
         house = card.get('House')
         if house and house in TOKEN_NAMES:
-            by_house.setdefault(house, []).append(card)
+            drafted_by_house.setdefault(house, []).append(card)
+    by_house: dict[str, list[dict]] = {}
+    for house, cards in drafted_by_house.items():
+        linked_titles = {
+            companion
+            for card in cards
+            for companion in parse_linked_cards_field(
+                card.get('LinkedCards', card.get('linked_cards'))
+            )
+        }
+        by_house[house] = [
+            card for card in cards
+            if card.get('CardTitle', '') not in linked_titles
+        ]
 
     def card_rank(c: dict) -> float:
         title = c.get('CardTitle', '')
@@ -204,8 +213,6 @@ def auto_build_best_deck(
             + 0.4 * float(prof.get('recursion', 0.0))
         )
         enh = sum(int(c.get(k, 0) or 0) for k in ENHANCEMENT_KEYS) * 0.7
-        if c.get(HOUSE_ENHANCEMENT_KEY):
-            enh += 0.6
         if is_gigantic_card(c):
             base += 2.5
         return base + enh
@@ -223,7 +230,7 @@ def auto_build_best_deck(
             if title in reserved_linked:
                 continue
             companions = parse_linked_cards_field(card.get('LinkedCards', card.get('linked_cards')))
-            if any(comp in selected_titles for comp in companions):
+            if any(comp in selected_titles or comp in reserved_linked for comp in companions):
                 continue
             slots = card_deck_slots(card)
             if used_slots + slots <= 12:

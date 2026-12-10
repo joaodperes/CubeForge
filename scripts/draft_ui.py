@@ -14,7 +14,12 @@ from uuid import uuid4
 
 from PIL import Image, ImageDraw, ImageFont, ImageTk
 
-from .deckbuilding import build_deck, count_house_slots, export_card as serialize_card
+from .deckbuilding import (
+    auto_build_best_deck,
+    build_deck,
+    count_house_slots,
+    export_card as serialize_card,
+)
 from .draft_simulator import (
     CARDS_JSON_PATH,
     CUBE_MD_PATH,
@@ -31,14 +36,12 @@ from .draft_simulator import (
 )
 from .mechanics import (
     HOUSE_COLORS,
-    HOUSE_ENHANCEMENT_KEY,
     TOKEN_NAMES,
     card_deck_slots,
     house_display_name,
     is_gigantic_card,
     parse_linked_cards_field,
     resolve_card_image_path,
-    resolve_house_icon_path,
 )
 from .paths import (
     CARD_IMAGES_DIR,
@@ -46,7 +49,6 @@ from .paths import (
     GENERATED_BOT_PICKS_DIR,
     GENERATED_DECKS_DIR,
     GENERATED_DRAFTS_DIR,
-    HOUSE_ICONS_DIR,
     PROJECT_ROOT,
     ensure_runtime_dirs,
     load_local_env,
@@ -55,8 +57,6 @@ from .paths import (
 load_local_env()
 CARD_IMAGE_PATH = Path(os.environ.get('CUBEFORGE_CARDS_DIR', str(CARD_IMAGES_DIR)))
 ICONS_PATH = Path(os.environ.get('CUBEFORGE_ICONS_DIR', str(ENHANCEMENT_ICONS_DIR)))
-HOUSES_PATH = Path(os.environ.get('CUBEFORGE_HOUSES_DIR', str(HOUSE_ICONS_DIR)))
-
 ENH_ORDER = [
     ('Enh.Amber', 'amber.png'),
     ('Enh.Capture', 'capture.png'),
@@ -79,37 +79,6 @@ def _safe_int(val, default: int = 0) -> int:
         return int(val)
     except Exception:
         return default
-
-
-def render_house_badge(house: str, size: int = 16, houses_dir: str | Path = HOUSES_PATH) -> Image.Image:
-    """Load a bundled house icon or make a text-free geometric fallback badge."""
-    icon_path = resolve_house_icon_path(houses_dir, house)
-    if icon_path is not None:
-        try:
-            return Image.open(icon_path).convert('RGBA').resize((size, size))
-        except Exception:
-            pass
-    badge = Image.new('RGBA', (size, size), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(badge)
-    color = HOUSE_COLORS.get(house, (90, 90, 110))
-    draw.ellipse((0, 0, size - 1, size - 1), fill=(*color, 245), outline=(255, 255, 255, 230), width=1)
-    # For houses without a bundled logo, use a text-free geometric fallback.
-    cx = cy = size / 2
-    diamond = [
-        (cx, size * 0.22),
-        (size * 0.76, cy),
-        (cx, size * 0.78),
-        (size * 0.24, cy),
-    ]
-    draw.polygon(diamond, fill=(255, 255, 255, 245))
-    inner = [
-        (cx, size * 0.34),
-        (size * 0.64, cy),
-        (cx, size * 0.66),
-        (size * 0.36, cy),
-    ]
-    draw.polygon(inner, fill=(*color, 255))
-    return badge
 
 
 def render_card_placeholder(
@@ -210,7 +179,7 @@ def render_enhanced_amber_icon(amber_icon: Image.Image) -> Image.Image:
 
 
 def _draw_enhancement_marker(img: Image.Image, x: int, y: int, size: int) -> None:
-    """Draw the blue-white flare used beside added House and non-amber pips.
+    """Draw the blue-white flare used beside non-Æmber bonus pips.
 
     Enhanced Æmber uses :func:`render_enhanced_amber_icon` instead, preserving the
     regular amber pip's exact silhouette and adding its lightning effect inside it.
@@ -278,10 +247,9 @@ def overlay_enhancements_and_badges(
     card_data: dict,
     icon_size: int = 15,
     icons_dir: str | Path = ICONS_PATH,
-    houses_dir: str | Path = HOUSES_PATH,
     icon_cache: dict | None = None,
 ) -> Image.Image:
-    """Overlay enhancement pips, House Enhancement icon, and Gigantic/Linked badges."""
+    """Overlay sourced bonus-icon pips and oversized/linked badges on card art."""
     img = card_img.convert('RGBA').copy()
     card_width, card_height = img.size
     x_pos = int(card_width * 0.067)
@@ -289,7 +257,6 @@ def overlay_enhancements_and_badges(
 
     printed_amber = _safe_int(card_data.get('Amber', card_data.get('amber', 0)))
     enh_counts = {k: _safe_int(card_data.get(k, 0)) for k, _ in ENH_ORDER}
-    enh_house = (card_data.get(HOUSE_ENHANCEMENT_KEY) or '').strip()
 
     y_offset = y_start + printed_amber * (icon_size + 2)
 
@@ -320,18 +287,7 @@ def overlay_enhancements_and_badges(
             img.alpha_composite(pip_img, dest=(x_pos, y_offset))
             y_offset += icon_size + 2
 
-    # House Enhancement is the first added pip (after the card's printed Æmber icons).
-    if enh_house:
-        hkey = ('house', enh_house, icon_size)
-        if icon_cache is not None and hkey in icon_cache:
-            hbadge = icon_cache[hkey]
-        else:
-            hbadge = render_house_badge(enh_house, size=icon_size, houses_dir=houses_dir)
-            if icon_cache is not None:
-                icon_cache[hkey] = hbadge
-        paste_pip(hbadge, enhanced=True)
-
-    # Then render the standard enhancement icons, including the +1 Power Counter pip.
+    # Render the finite standard enhancement inventory, including +1 Power Counter pips.
     for enh_key, icon_file in ENH_ORDER:
         count = enh_counts.get(enh_key, 0)
         if count > 0:
@@ -388,9 +344,6 @@ def format_card_inspector_text(card: dict, profile: dict | None = None) -> str:
         for key, _ in ENH_ORDER
         if _safe_int(card.get(key, 0)) > 0
     ]
-    enh_house = (card.get(HOUSE_ENHANCEMENT_KEY) or '').strip()
-    if enh_house:
-        enh_tags.append(f'House:{house_display_name(enh_house)}')
     if enh_tags:
         parts.append('Enh: ' + ', '.join(enh_tags))
 
@@ -647,7 +600,6 @@ class DraftUI:
             card_data,
             icon_size=icon_size,
             icons_dir=ICONS_PATH,
-            houses_dir=HOUSES_PATH,
             icon_cache=self.pil_icon_cache,
         )
         return ImageTk.PhotoImage(rendered)
@@ -771,13 +723,106 @@ class DraftUI:
     def export_card(card, index: int) -> dict:
         return serialize_card(card, index)
 
+    def auto_build_drafted_deck(self):
+        """Offer a one-click legal deck export directly from Player 1's finished draft."""
+        picks = self.players[0] if self.players else []
+        try:
+            result = auto_build_best_deck(picks, stats=self.stats)
+        except (TypeError, ValueError, KeyError) as exc:
+            messagebox.showerror('Deck build failed', str(exc), parent=self.end_window or self.root)
+            return
+        if result is None:
+            by_house: dict[str, list[dict]] = {}
+            for card in picks:
+                house = self._card_house(card)
+                if house in TOKEN_NAMES:
+                    by_house.setdefault(house, []).append(card)
+            details = ', '.join(
+                f'{house_display_name(house)}: {count_house_slots(cards)} slots'
+                for house, cards in sorted(
+                    by_house.items(), key=lambda pair: count_house_slots(pair[1]), reverse=True
+                )
+            ) or 'no supported-house cards'
+            messagebox.showwarning(
+                'No legal deck found',
+                'This draft does not currently contain 6 effective slots in each of three '
+                'supported houses. Drafted pool: ' + details,
+                parent=self.end_window or self.root,
+            )
+            return
+
+        used_pick_ids = {
+            entry.get('copy_id')
+            for entry in result['cards']
+            if entry.get('copy_id')
+            and not entry.get('is_token')
+            and not entry.get('is_linked')
+            and entry.get('half') != 'bottom'
+        }
+        result['sideboard_count'] = max(0, len(picks) - len(used_pick_ids))
+        path = GENERATED_DECKS_DIR / f'deck_{uuid4().hex[:8]}.json'
+        with open(path, 'w', encoding='utf-8') as handle:
+            json.dump(result, handle, indent=2, ensure_ascii=False)
+        messagebox.showinfo(
+            'Deck exported',
+            f'A legal 36-card deck was built from your {len(picks)} drafted picks and saved to {path}.',
+            parent=self.end_window or self.root,
+        )
+
+    def _bind_house_token_tooltip(self, widget, house: str):
+        """Show a small hover tooltip naming the selected house's filler token."""
+        window_ref = {'window': None}
+
+        def show(event):
+            window = window_ref['window']
+            if window is None or not window.winfo_exists():
+                window = tk.Toplevel(widget)
+                window.overrideredirect(True)
+                window.configure(background='#353a43')
+                tk.Label(
+                    window,
+                    text=f'{house_display_name(house)} token: {TOKEN_NAMES[house]}',
+                    background='#252a34',
+                    foreground='#f4ead1',
+                    padx=8,
+                    pady=4,
+                    font=('Arial', 9),
+                ).pack()
+                window_ref['window'] = window
+            window.geometry(f'+{event.x_root + 14}+{event.y_root + 14}')
+            window.deiconify()
+            window.lift()
+
+        def hide(_event=None):
+            window = window_ref['window']
+            if window is not None and window.winfo_exists():
+                window.withdraw()
+
+        widget.bind('<Enter>', show, add='+')
+        widget.bind('<Leave>', hide, add='+')
+
     def open_deckbuilder(self):
         """Compare house pools and select three houses with 6–12 slots each."""
-        by_house: dict[str, list[dict]] = {}
+        drafted_by_house: dict[str, list[dict]] = {}
         for copy in self.players[0]:
             house = self._card_house(copy)
             if house in TOKEN_NAMES:
-                by_house.setdefault(house, []).append(copy)
+                drafted_by_house.setdefault(house, []).append(copy)
+        by_house: dict[str, list[dict]] = {}
+        for house, cards in drafted_by_house.items():
+            companion_titles = {
+                companion
+                for card in cards
+                for companion in parse_linked_cards_field(
+                    card.get('LinkedCards', card.get('linked_cards'))
+                )
+            }
+            # A companion already belongs to its trigger package; never offer it as a
+            # second manual pick (which would make the deck fail validation).
+            by_house[house] = [
+                card for card in cards
+                if card.get('CardTitle', '') not in companion_titles
+            ]
 
         eligible = [
             house
@@ -785,9 +830,17 @@ class DraftUI:
             if count_house_slots(cards) >= 6
         ]
         if len(eligible) < 3:
+            slot_summary = ', '.join(
+                f'{house_display_name(house)}: {count_house_slots(cards)}'
+                for house, cards in sorted(
+                    by_house.items(), key=lambda pair: count_house_slots(pair[1]), reverse=True
+                )
+            ) or 'no supported-house picks'
             messagebox.showwarning(
-                'Cannot build deck',
-                'You need at least six effective card slots in each of three houses.',
+                'Cannot build deck from these picks',
+                'A legal deck needs at least six effective slots in each of three houses. '
+                f'Your drafted pool has: {slot_summary}. Bonus icons do not add deck slots; '
+                'linked companions and oversized halves do count.',
             )
             return
 
@@ -972,9 +1025,11 @@ class DraftUI:
                 frame.configure(width=350)
                 frame.pack(side='left', fill='y', padx=4, pady=4)
                 frame.pack_propagate(False)
+                self._bind_house_token_tooltip(frame, house)
 
                 slot_label = tk.Label(frame, text='', font=('Arial', 10), anchor='w')
                 slot_label.pack(anchor='w', fill='x', padx=4, pady=(3, 4))
+                self._bind_house_token_tooltip(slot_label, house)
                 slot_labels[house] = slot_label
 
                 scrollbar = tk.Scrollbar(frame)
@@ -998,15 +1053,13 @@ class DraftUI:
                         for key, _icon in ENH_ORDER:
                             if _safe_int(copy.get(key, 0)) > 0:
                                 tags.append(f'{key[4:]}:{copy.get(key)}')
-                        if (copy.get(HOUSE_ENHANCEMENT_KEY) or '').strip():
-                            tags.append(f"House:{copy[HOUSE_ENHANCEMENT_KEY]}")
                         if is_gigantic_card(copy):
                             tags.append('GIGANTIC:2')
                         linked = parse_linked_cards_field(
                             copy.get('LinkedCards', copy.get('linked_cards'))
                         )
                         if linked:
-                            tags.append(f'+{len(linked)} Linked')
+                            tags.append('Linked: ' + ', '.join(linked))
                     suffix = f" [{' | '.join(tags)}]" if tags else ''
                     listbox.insert(tk.END, title + suffix)
                     if index in saved:
@@ -1028,6 +1081,7 @@ class DraftUI:
                 variable=choices[house],
                 command=refresh,
             )
+            self._bind_house_token_tooltip(checkbox, house)
             checkbox.grid(row=index // columns, column=index % columns, sticky='w', padx=6, pady=2)
 
         def export_deck():
@@ -1104,6 +1158,11 @@ class DraftUI:
             export_btn.config(state=tk.DISABLED)
         export_btn.pack(pady=5)
         tk.Button(self.end_window, text='Build 36-Card Deck', command=self.open_deckbuilder).pack(pady=5)
+        tk.Button(
+            self.end_window,
+            text='Auto-build Legal Deck from My Picks',
+            command=self.auto_build_drafted_deck,
+        ).pack(pady=5)
         tk.Button(self.end_window, text='Restart Draft', command=restart).pack(pady=5)
         tk.Button(self.end_window, text='Exit', command=self.root.quit).pack(pady=5)
 
