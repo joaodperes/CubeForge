@@ -5,16 +5,18 @@ import json
 import os
 import random
 from collections import Counter
+from io import BytesIO
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.parse import unquote
 
 from PIL import Image
 
-from scripts.build_static_site import PRESETS as STATIC_SITE_PRESETS, build_site
+from scripts.build_static_site import PRESETS as STATIC_SITE_PRESETS, _bundle_card, build_site
 from scripts.cube_definition import read_cube_definition, read_cube_titles
 from scripts.cube_generator import generate_cube
 from scripts.cubeforge import prepare_cube
@@ -45,10 +47,12 @@ from scripts.mechanics import (
     TOKEN_NAMES,
     assign_random_gigantic_supports,
     LINKED_CARDS_PATH,
+    canonical_text,
     display_text,
     is_gigantic_card,
     card_deck_slots,
     normalized_title,
+    requires_house_icon_overlay,
     resolve_card_image_path,
     resolve_house_icon_path,
     sanitize_filename,
@@ -190,8 +194,10 @@ class DraftAndMechanicsTests(unittest.TestCase):
             'Saucer 149': ['Gamma Blaster', 'Stealth Modifications'],
             'Talon of Invidius': ['Pendra’s Box', 'Tomb of Agony'],
             'Nautilus': ['Holo-Camo', 'Reallocation Accessory', 'Void Shields'],
-            'Nantucket': ['Efficient aember Burner', 'Lateral Thrusters', 'Torpefying Harpoon'],
-            'aemberwind': ['Requisition Writ', 'Suggestion Box'],
+            'Nantucket': ['Efficient Æmber Burner', 'Lateral Thrusters', 'Torpefying Harpoon'],
+            'Æmberwind': ['Requisition Writ', 'Suggestion Box'],
+            'Ortannu the Chained': ['Ortannus Binding'] * 2,
+            'Omnipus': ['Tentaclid'] * 4,
             'Thing from the Deep': ['Open the Seal'] * 3,
             'Routine Job': ['Routine Job', 'Routine Job'],
             'Groundbreaking Discovery': [
@@ -215,7 +221,15 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertEqual(by_title[aem + 'mberwind']['cardTitle'], aem + 'mberwind')
         self.assertEqual(by_title['Efficient ' + aem + 'mber Burner']['cardTitle'], 'Efficient ' + aem + 'mber Burner')
         self.assertEqual(display_text(aem + 'mberwind'), 'aemberwind')
+        self.assertEqual(canonical_text(aem + 'mberwind'), aem + 'mberwind')
+        self.assertEqual(sanitize_filename(aem + 'mberwind'), aem + 'mberwind')
         self.assertEqual(normalized_title(aem + 'mberwind'), normalized_title('aemberwind'))
+        exported = export_card({
+            'CardTitle': aem + 'mberwind',
+            'LinkedCards': [aem + 'mberwind'],
+        }, 0)
+        self.assertEqual(exported['card'], aem + 'mberwind')
+        self.assertEqual(exported['linked_cards'], [aem + 'mberwind'])
         self.assertEqual(by_title['Pendra’s Box']['cardTitle'], 'Pendra’s Box')
         self.assertEqual(by_title['It’s Coming...']['cardTitle'], 'It’s Coming...')
         self.assertIn('Dr. Verokter', by_title)
@@ -283,7 +297,7 @@ class DraftAndMechanicsTests(unittest.TestCase):
             self.assertEqual(sum(bool(card.get('is_linked')) for card in routine_entries), 2)
             self.assertEqual(deck['linked_cards_added'], 2)
 
-    def test_generated_text_uses_ae_and_url_encodes_raw_asset_paths(self):
+    def test_display_fallback_preserves_canonical_card_and_image_keys(self):
         records = json.loads((ROOT / 'data' / 'cards.json').read_text(encoding='utf-8'))
         aem = chr(0x00c6)
         card = next(record for record in records if record.get('cardTitle') == aem + 'mberwind')
@@ -306,13 +320,15 @@ class DraftAndMechanicsTests(unittest.TestCase):
                 skip_images=True,
                 seed=42,
             )
-            for output in (cube, csv_out, log):
-                text = output.read_text(encoding='utf-8')
-                self.assertNotIn(aem, text)
-                self.assertNotIn(chr(0x00e6), text)
-            self.assertIn('aemberwind', cube.read_text(encoding='utf-8'))
-            self.assertIn('%C3%86mberwind.png', cube.read_text(encoding='utf-8'))
+            cube_text = cube.read_text(encoding='utf-8')
+            csv_text = csv_out.read_text(encoding='utf-8')
+            self.assertIn(aem + 'mberwind', cube_text)
+            self.assertIn(aem + 'mberwind', csv_text)
+            self.assertIn('[aemberwind.png]', cube_text)
+            self.assertIn('Ekwidon:' + aem + 'mberwind:1', cube_text)
+            self.assertIn('%C3%86mberwind.png', cube_text)
             parsed = load_cube_md(cube)[0]
+            self.assertEqual(parsed['CardTitle'], aem + 'mberwind')
             expected_art = ROOT / 'assets' / 'cards' / 'Ekwidon' / (aem + 'mberwind.png')
             self.assertEqual(Path(parsed['ImageLink']).resolve(), expected_art.resolve())
             self.assertEqual(
@@ -614,6 +630,49 @@ class DraftAndMechanicsTests(unittest.TestCase):
             self.assertIn('card.imageHouse === card.house', app_js)
             self.assertIn('left: 2.5%', styles)
             self.assertIn('className = \'card-enhancement-stack\'', app_js)
+
+    def test_houseless_skybeasts_keep_assigned_house_badges(self):
+        records = json.loads((ROOT / 'data' / 'cards.json').read_text(encoding='utf-8'))
+        red_drake = next(card for card in records if card.get('cardTitle') == 'Red mberdrake')
+        icarus = next(card for card in records if card.get('cardTitle') == 'Icarus 2.0')
+        self.assertTrue(requires_house_icon_overlay(red_drake))
+        self.assertTrue(requires_house_icon_overlay(icarus))
+        self.assertTrue(requires_house_icon_overlay('Red Æmberdrake'))
+        self.assertFalse(requires_house_icon_overlay('Titan Sentry'))
+
+        for card, house, anchor_title in (
+            (red_drake, 'Mars', 'Mars Anchor'),
+            (icarus, 'Skyborn', 'Skyborn Anchor'),
+        ):
+            with tempfile.TemporaryDirectory() as folder:
+                base = Path(folder)
+                recipe = base / 'cube.txt'
+                metadata = base / 'cards.json'
+                recipe.write_text(f"{anchor_title}\n{card['cardTitle']}\n", encoding='utf-8')
+                metadata.write_text(json.dumps([
+                    {'cardTitle': anchor_title, 'houses': [house], 'cardType': 'Creature'},
+                    card,
+                ]), encoding='utf-8')
+                diagnostics = generate_cube(
+                    cards_txt=recipe,
+                    cards_json=metadata,
+                    output_md=base / 'cube.md',
+                    log_file=base / 'cube.log',
+                    cards_dir=ROOT / 'assets' / 'cards',
+                    stats_csv=None,
+                    seed=11,
+                    skip_images=True,
+                )
+                row = next(item for item in diagnostics['pool'] if item['title'] == card['cardTitle'])
+                bundled = _bundle_card(row, base / 'site', set())
+
+            self.assertEqual(row['house'], house)
+            self.assertEqual(row['image_house'], house)
+            self.assertTrue(row['always_show_house_badge'])
+            self.assertTrue(bundled['alwaysShowHouseBadge'])
+
+        app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
+        self.assertIn('if (card.alwaysShowHouseBadge && card.house) return true;', app_js)
 
     def test_flexible_house_copies_are_assigned_once_reproducibly_and_balanced(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -1004,6 +1063,32 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertEqual(len(open_seals), 3)
         self.assertEqual(triple_linked['linked_cards_added'], 3)
 
+        for trigger_title, house, companion_title, companion_count, regular_count in (
+            ('Ortannu the Chained', 'Dis', 'Ortannus Binding', 2, 3),
+            ('Omnipus', 'Saurian', 'Tentaclid', 4, 1),
+        ):
+            trigger = {
+                'House': house,
+                'CardTitle': trigger_title,
+                'CopyId': f'{house}-multi-link',
+                'LinkedCards': DEFAULT_LINKED_CARDS[trigger_title],
+            }
+            selected = [trigger] + [
+                {'House': house, 'CardTitle': f'{house} extra {index}', 'CopyId': f'{house}-extra-{index}'}
+                for index in range(regular_count)
+            ]
+            expanded = build_deck({
+                house: selected,
+                'Logos': [{'House': 'Logos', 'CardTitle': f'Log multi {i}', 'CopyId': f'log-multi-{i}'} for i in range(6)],
+                'Brobnar': [{'House': 'Brobnar', 'CardTitle': f'Bro multi {i}', 'CopyId': f'bro-multi-{i}'} for i in range(6)],
+            })
+            companions = [
+                card for card in expanded['cards']
+                if card['card'] == companion_title and card.get('is_linked')
+            ]
+            self.assertEqual(len(companions), companion_count)
+            self.assertEqual(expanded['linked_cards_added'], companion_count)
+
     def test_deck_rejects_wrong_house_or_duplicate_copy(self):
         chosen = {
             house: [{'House': house, 'CardTitle': 'Sample', 'CopyId': f'{house}-{i}'} for i in range(6)]
@@ -1052,6 +1137,39 @@ class DraftAndMechanicsTests(unittest.TestCase):
             self.assertEqual(report['skipped_existing'], 1)
             self.assertEqual(report['downloaded'], 0)
             self.assertEqual(report['failed'], 0)
+
+    def test_image_fetcher_keeps_ligature_in_canonical_asset_filename(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            metadata = root / 'cards.json'
+            title = 'Æmberwind'
+            metadata.write_text(json.dumps([{
+                'cardTitle': title,
+                'houses': ['Ekwidon'],
+                'cardTitleUrl': 'https://example.invalid/aemberwind.png',
+            }]), encoding='utf-8')
+            png = BytesIO()
+            Image.new('RGBA', (4, 4), 'teal').save(png, format='PNG')
+
+            class Response:
+                def __init__(self, content):
+                    self.content = content
+
+                @staticmethod
+                def raise_for_status():
+                    return None
+
+            with patch('scripts.fetch_card_images.requests.get', return_value=Response(png.getvalue())):
+                report = fetch_card_images(metadata, root / 'assets', titles=[title])
+
+            expected = root / 'assets' / 'Ekwidon' / 'Æmberwind.png'
+            self.assertEqual(report['downloaded'], 1)
+            self.assertTrue(expected.is_file())
+            self.assertIsNone(resolve_card_image_path(root / 'assets', 'Ekwidon', 'aemberwind'))
+            self.assertEqual(
+                resolve_card_image_path(root / 'assets', 'Ekwidon', title),
+                expected,
+            )
 
     def test_ui_headless_rendering_helpers(self):
         placeholder = render_card_placeholder(
@@ -1289,11 +1407,6 @@ class DraftAndMechanicsTests(unittest.TestCase):
         output_root.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='cubeforge-site-test-', dir=output_root) as temp_dir:
             site = build_site(Path(temp_dir) / 'site')
-            for text_path in site.rglob('*'):
-                if text_path.is_file() and text_path.suffix in {'.html', '.js', '.css', '.json', '.svg'}:
-                    text = text_path.read_text(encoding='utf-8')
-                    self.assertNotIn(chr(0x00c6), text, str(text_path))
-                    self.assertNotIn(chr(0x00e6), text, str(text_path))
             for preset in STATIC_SITE_PRESETS:
                 bundle = json.loads((site / 'data' / f'{preset}.json').read_text(encoding='utf-8'))
                 self.assertEqual(bundle['preset'], preset)
@@ -1335,6 +1448,19 @@ class DraftAndMechanicsTests(unittest.TestCase):
                 [card['title'] for card in routine_job_package['companions']],
                 ['Routine Job', 'Routine Job'],
             )
+            package_by_trigger = {
+                package['trigger']['title']: package
+                for package in linked_packages
+            }
+            self.assertEqual(
+                [card['title'] for card in package_by_trigger['Ortannu the Chained']['companions']],
+                ['Ortannus Binding', 'Ortannus Binding'],
+            )
+            self.assertEqual(
+                [card['title'] for card in package_by_trigger['Omnipus']['companions']],
+                ['Tentaclid'] * 4,
+            )
+            self.assertEqual(package_by_trigger['Æmberwind']['trigger']['title'], 'Æmberwind')
             dm_bundle = json.loads((site / 'data' / 'draconian-measures.json').read_text(encoding='utf-8'))
             self.assertTrue(dm_bundle['manualAssignmentsAvailable'])
             self.assertTrue(dm_bundle['manualGiganticSupportsAvailable'])
@@ -1398,6 +1524,17 @@ class DraftAndMechanicsTests(unittest.TestCase):
                 for card in aember_skies if not card['isToken']
             ))
             aember_titles = {card['title'] for card in aember_skies}
+            ligature_title = 'Æmberwind'
+            aemberwind_card = next(
+                card for card in aember_skies
+                if normalized_title(card['title']) == normalized_title(ligature_title)
+            )
+            self.assertEqual(aemberwind_card['title'], ligature_title)
+            self.assertIn('%C3%86mberwind.png', aemberwind_card['image'])
+            self.assertTrue((site / unquote(aemberwind_card['image'])).is_file())
+            houseless_cards = {card['title']: card for card in aember_skies}
+            self.assertTrue(houseless_cards['Red mberdrake']['alwaysShowHouseBadge'])
+            self.assertTrue(houseless_cards['Icarus 2.0']['alwaysShowHouseBadge'])
             aember_counts = Counter(card['title'] for card in aember_skies if not card['isToken'])
             linked_triggers = {card['title']: card['linkedCards'] for card in aember_skies if card['linkedCards']}
             self.assertEqual(linked_triggers['Timetraveller'], ['Help from Future Self'])
@@ -1416,8 +1553,8 @@ class DraftAndMechanicsTests(unittest.TestCase):
                 'Saucer 149': ['Gamma Blaster', 'Stealth Modifications'],
                 'Talon of Invidius': ['Pendra’s Box', 'Tomb of Agony'],
                 'Nautilus': ['Holo-Camo', 'Reallocation Accessory', 'Void Shields'],
-                'Nantucket': ['Efficient aember Burner', 'Lateral Thrusters', 'Torpefying Harpoon'],
-                'aemberwind': ['Requisition Writ', 'Suggestion Box'],
+                'Nantucket': ['Efficient Æmber Burner', 'Lateral Thrusters', 'Torpefying Harpoon'],
+                'Æmberwind': ['Requisition Writ', 'Suggestion Box'],
             }
             for trigger, companions in ship_packages.items():
                 self.assertEqual(linked_triggers[trigger], companions)
@@ -1467,6 +1604,9 @@ class DraftAndMechanicsTests(unittest.TestCase):
             self.assertIn('state.tokenNames', app_js)
             self.assertIn("IronyxRebels: 'rebels.png'", app_js)
             self.assertIn('function displayText(value)', app_js)
+            self.assertIn('return canonicalText(value).replace(', app_js)
+            self.assertIn('card: canonicalText(card.title)', app_js)
+            self.assertIn('linkedCards(card).map(canonicalText)', app_js)
             self.assertNotIn('Standard copy', app_js)
             self.assertIn('preview-linked-list', (ROOT / 'web' / 'index.html').read_text(encoding='utf-8'))
             styles = (ROOT / 'web' / 'styles.css').read_text(encoding='utf-8')

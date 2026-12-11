@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import unicodedata
+from urllib.parse import unquote, urlsplit
 
 # Selected filler tokens used by the deckbuilder. Ouboros is intentionally not mapped
 # yet: it is present in the updated card database, but its filler token is still pending.
@@ -47,6 +48,17 @@ HOUSE_ICON_FILENAMES: dict[str, str] = {
     'Keyraken': 'keyraken.png',
     'Elders': 'mars.png',
 }
+
+# Keyteki's houseless card faces do not carry a house icon. Match normalized
+# titles/image slugs so their actual assigned house can be overlaid in the UI.
+_HOUSE_BADGE_CARD_KEYS = frozenset({
+    'buildyourchampion', 'diggingupthemonster', 'tomesgigantica',
+    'akugyo', 'alienpuffer', 'anvilcrawler', 'beehemoth', 'blueaemberdrake',
+    'colossipede', 'falcron', 'grinderswarm', 'grizzledwyvern',
+    'hungryhippogriff', 'icarus20', 'impzilla', 'lancet', 'malifidragon',
+    'naja', 'redaemberdrake', 'rorqual', 'screeyan', 'sentientcloud',
+    'titanarpon', 'tyrannusaquilae', 'volax', 'yellowaemberdrake',
+})
 
 # Accent colors (RGB) for UI badges, placeholder cards, and charts.
 HOUSE_COLORS: dict[str, tuple[int, int, int]] = {
@@ -102,10 +114,14 @@ def house_display_name(house: str) -> str:
     return HOUSE_DISPLAY_NAMES.get(house, house)
 
 
+def canonical_text(value) -> str:
+    """Return a title exactly as stored; never use display substitutions for keys."""
+    return '' if value is None else str(value)
+
+
 def display_text(value) -> str:
-    """Replace the ligature in user-facing text with the requested ``ae`` spelling."""
-    text = '' if value is None else str(value)
-    return text.replace('\u00c6', 'ae').replace('\u00e6', 'ae')
+    """Render the ``Æ`` ligature as ``ae`` for visible text only."""
+    return canonical_text(value).replace('\u00c6', 'ae').replace('\u00e6', 'ae')
 
 
 def normalized_title(title: str) -> str:
@@ -118,11 +134,52 @@ def normalized_title(title: str) -> str:
 
 
 def sanitize_filename(title: str) -> str:
-    """Return a cross-platform safe ASCII stem for a card title."""
-    cleaned = display_text(title).replace(' ', '_').replace("'", '')
+    """Return a cross-platform safe filename stem without transliterating card keys."""
+    cleaned = canonical_text(title).replace(' ', '_').replace("'", '')
     cleaned = _ILLEGAL_FILENAME_CHARS.sub('', cleaned)
     cleaned = re.sub(r'_+', '_', cleaned).strip('._')
     return cleaned or 'card'
+
+
+def requires_house_icon_overlay(card: dict | str) -> bool:
+    """Whether this houseless card face needs its assigned house icon overlaid.
+
+    The Keyteki image service includes source-house URLs for some houseless cards,
+    so neither the URL's house directory nor the metadata's first house proves that
+    the face itself has a printed house mark. Check the source title and image slug.
+    """
+    if isinstance(card, dict):
+        candidates = [
+            card.get('cardTitle'), card.get('CardTitle'), card.get('title'),
+        ]
+        image_urls = [
+            card.get('cardTitleUrl'), card.get('imageUrl'), card.get('image_url'),
+            card.get('img_url'),
+        ]
+        expansions = card.get('expansions') or []
+        if isinstance(expansions, list):
+            for expansion in expansions:
+                if not isinstance(expansion, dict):
+                    continue
+                candidates.append(expansion.get('cardTitle'))
+                image_urls.append(expansion.get('cardTitleUrl'))
+                variant = expansion.get('card')
+                if isinstance(variant, dict):
+                    candidates.extend((variant.get('cardTitle'), variant.get('title')))
+                    image_urls.extend((variant.get('cardTitleUrl'), variant.get('imageUrl')))
+    else:
+        candidates = [card]
+        image_urls = []
+
+    keys = {normalized_title(value) for value in candidates if value}
+    for image_url in image_urls:
+        if not image_url:
+            continue
+        path = unquote(urlsplit(str(image_url)).path)
+        stem = Path(path).stem
+        if stem:
+            keys.add(normalized_title(stem))
+    return bool(keys.intersection(_HOUSE_BADGE_CARD_KEYS))
 
 
 def load_linked_cards(custom_path: str | Path | None = None) -> dict[str, list[str]]:

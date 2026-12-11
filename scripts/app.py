@@ -15,7 +15,7 @@ from PIL import ImageTk
 from .cube_definition import read_cube_titles
 from .cubeforge import prepare_cube, refresh_card_database
 from .fetch_card_images import fetch_card_images
-from .mechanics import display_text
+from .mechanics import canonical_text
 from .paths import (
     CARD_DATA_PATH,
     CARD_IMAGES_DIR,
@@ -343,7 +343,7 @@ class CubeForgeApp:
                     '1' if result['manual_gigantic_supports'] else '0'
                 ),
                 'CUBEFORGE_GIGANTIC_SUPPORT_POOL': json.dumps([
-                    display_text(title) for title in result['gigantic_support_pool']
+                    canonical_text(title) for title in result['gigantic_support_pool']
                 ]),
             })
             if settings['seed'] is not None:

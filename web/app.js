@@ -92,8 +92,13 @@
     return HOUSE_LABELS[house] || house || 'Unknown';
   }
 
+  function canonicalText(value) {
+    return String(value ?? '');
+  }
+
   function displayText(value) {
-    return String(value ?? '').replace(/[\u00c6\u00e6]/g, 'ae');
+    // Display-only fallback: keep source titles intact in image paths and saved data.
+    return canonicalText(value).replace(/[\u00c6\u00e6]/g, 'ae');
   }
 
   function escapeXml(value) {
@@ -138,6 +143,7 @@
   }
 
   function cardNeedsHouseBadge(card) {
+    if (card.alwaysShowHouseBadge && card.house) return true;
     const flexible = Boolean(
       card.isMaverick
       || card.is_maverick
@@ -317,6 +323,7 @@
       enhancements: detail.enhancements || {},
       isGigantic: Boolean(detail.isGigantic),
       isGeneric: Boolean(detail.isGeneric),
+      alwaysShowHouseBadge: Boolean(detail.alwaysShowHouseBadge),
       linkedCards: [],
     };
   }
@@ -343,7 +350,7 @@
   function serializedCard(card, index) {
     const record = {
       id: index + 1,
-      card: displayText(card.title),
+      card: canonicalText(card.title),
       copy_id: card.copyId,
       house: card.house,
       amber: card.amber || 0,
@@ -353,7 +360,7 @@
     };
     if (card.isGigantic) record.is_gigantic = true;
     if (card.rarity) record.rarity = card.rarity;
-    if (linkedCards(card).length) record.linked_cards = linkedCards(card).map(displayText);
+    if (linkedCards(card).length) record.linked_cards = linkedCards(card).map(canonicalText);
     return record;
   }
 
@@ -1147,16 +1154,16 @@
           const base = serializedCard(card, deck.length + entries.length);
           entries.push({
             ...base,
-            card: `${displayText(card.title)} (Top Half)`,
-            gigantic_title: displayText(card.title),
+            card: `${canonicalText(card.title)} (Top Half)`,
+            gigantic_title: canonicalText(card.title),
             is_gigantic: true,
             is_gigantic_half: true,
             half: 'top',
           });
           entries.push({
             id: deck.length + entries.length + 2,
-            card: `${displayText(card.title)} (Bottom Half)`,
-            gigantic_title: displayText(card.title),
+            card: `${canonicalText(card.title)} (Bottom Half)`,
+            gigantic_title: canonicalText(card.title),
             copy_id: `${card.copyId}:bottom`,
             house,
             amber: 0,
@@ -1178,7 +1185,7 @@
           linkedAdded += 1;
           entries.push({
             id: deck.length + entries.length + 1,
-            card: displayText(companion),
+            card: canonicalText(companion),
             house,
             copy_id: `linked:${card.copyId}:${companionIndex + 1}`,
             amber: 0,

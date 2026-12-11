@@ -13,6 +13,7 @@ from .deckbuilding import auto_build_best_deck
 from .mechanics import (
     ENHANCEMENT_KEYS,
     assign_random_gigantic_supports,
+    canonical_text,
     card_deck_slots,
     display_text,
     is_gigantic_card,
@@ -79,12 +80,12 @@ def safe_int(val, default: int = 0) -> int:
 
 
 def title_for(item) -> str:
-    """Return the user-facing ``ae`` spelling for a card title or plain string."""
+    """Return the canonical card title used by draft data and stats lookups."""
     if isinstance(item, dict):
         title = item.get('CardTitle') or item.get('cardTitle') or ''
     else:
         title = item
-    return display_text(title)
+    return canonical_text(title)
 
 
 def _remove_card_instance(pack: list, chosen) -> None:
