@@ -118,11 +118,15 @@ def build_deck(chosen: dict[str, list[dict]]) -> dict:
             for comp_idx, companion_title in enumerate(
                 parse_linked_cards_field(card.get('LinkedCards', card.get('linked_cards')))
             ):
-                if companion_title in selected_titles_in_house:
+                # A trigger may explicitly link extra copies of itself (for example,
+                # Routine Job). Those are additional deck entries, not manual duplicates.
+                is_self_link = companion_title == title
+                if not is_self_link and companion_title in selected_titles_in_house:
                     raise ValueError(
                         f"Linked companion '{display_text(companion_title)}' was also selected manually in {house}"
                     )
-                linked_companions_in_house.add(companion_title)
+                if not is_self_link:
+                    linked_companions_in_house.add(companion_title)
                 linked_added += 1
                 house_entries.append({
                     'id': len(deck) + len(house_entries) + 1,
@@ -196,6 +200,7 @@ def auto_build_best_deck(
             for companion in parse_linked_cards_field(
                 card.get('LinkedCards', card.get('linked_cards'))
             )
+            if companion != card.get('CardTitle', '')
         }
         by_house[house] = [
             card for card in cards
@@ -230,7 +235,13 @@ def auto_build_best_deck(
             title = card.get('CardTitle', '')
             if title in reserved_linked:
                 continue
-            companions = parse_linked_cards_field(card.get('LinkedCards', card.get('linked_cards')))
+            companions = [
+                companion
+                for companion in parse_linked_cards_field(
+                    card.get('LinkedCards', card.get('linked_cards'))
+                )
+                if companion != title
+            ]
             if any(comp in selected_titles or comp in reserved_linked for comp in companions):
                 continue
             slots = card_deck_slots(card)

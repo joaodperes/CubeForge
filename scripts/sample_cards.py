@@ -106,7 +106,7 @@ def build_sample_previews(
         rendered = overlay_enhancements_and_badges(
             base,
             card_data,
-            icon_size=max(8, round(card_size[0] * 0.09)),
+            icon_size=round(card_size[0] * 28 / 300),
             icons_dir=icons_dir,
         )
         previews.append((_caption_for(spec, record), rendered))

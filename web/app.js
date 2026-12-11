@@ -197,16 +197,28 @@
     }
 
     if (pips.length) {
+      // Mirror Keyteki's 300x420 anchors, with the 32px source pips scaled to 28px.
       const stack = document.createElement('span');
       stack.className = 'card-enhancement-stack';
       stack.setAttribute('aria-hidden', 'true');
+      stack.dataset.enhancementCount = String(pips.length);
       const printedAmber = Math.max(0, Number(card.amber) || 0);
-      stack.style.top = `${19.8 + printedAmber * 7.4}%`;
-      for (const pip of pips) {
+      const base = document.createElement('img');
+      base.className = 'card-enhancement-base';
+      base.alt = '';
+      base.draggable = false;
+      base.style.top = `${((59 + printedAmber * 30) / 420) * 100}%`;
+      base.onerror = () => base.remove();
+      base.src = `./assets/enhancements/base-${Math.min(pips.length, 5)}.png`;
+      stack.append(base);
+      const pipPitch = 31 * (28 / 32);
+      for (const [index, pip] of pips.entries()) {
         const icon = document.createElement('img');
+        icon.className = 'card-enhancement-pip';
         icon.alt = '';
         icon.title = displayText(pip.title);
         icon.draggable = false;
+        icon.style.top = `${((69 + printedAmber * 30 + index * pipPitch) / 420) * 100}%`;
         icon.onerror = () => icon.remove();
         icon.src = pip.src;
         stack.append(icon);
@@ -273,6 +285,10 @@
 
   function linkedCards(card) {
     return Array.isArray(card.linkedCards) ? card.linkedCards : [];
+  }
+
+  function nonSelfLinkedCards(card) {
+    return linkedCards(card).filter((title) => title !== card.title);
   }
 
   function assignGiganticSupports(pool, supportPool, rng) {
@@ -937,13 +953,13 @@
       if (!draftedByHouse.has(card.house)) draftedByHouse.set(card.house, []);
       draftedByHouse.get(card.house).push(card);
       if (!companionTitlesByHouse.has(card.house)) companionTitlesByHouse.set(card.house, new Set());
-      for (const companion of linkedCards(card)) companionTitlesByHouse.get(card.house).add(companion);
+      for (const companion of nonSelfLinkedCards(card)) companionTitlesByHouse.get(card.house).add(companion);
     }
 
     const byHouse = new Map();
     for (const [house, cards] of draftedByHouse) {
       const linkedTitles = companionTitlesByHouse.get(house) || new Set();
-      // Linked companions are shown beneath their trigger and must not get a second checkbox.
+      // Companion-only cards belong to their trigger; self-linked triggers stay selectable.
       byHouse.set(house, cards.filter((card) => !linkedTitles.has(card.title)));
     }
     return byHouse;
@@ -959,7 +975,7 @@
       if (slots + count > 12) continue;
       chosen.add(card.copyId);
       slots += count;
-      for (const companion of linkedCards(card)) reservedCompanions.add(companion);
+      for (const companion of nonSelfLinkedCards(card)) reservedCompanions.add(companion);
     }
     return chosen;
   }
@@ -1154,10 +1170,11 @@
         }
 
         for (const [companionIndex, companion] of linkedCards(card).entries()) {
-          if (selectedTitles.has(companion)) {
+          const isSelfLink = companion === card.title;
+          if (!isSelfLink && selectedTitles.has(companion)) {
             throw new Error(`Linked companion “${displayText(companion)}” was also selected manually in ${house}.`);
           }
-          linkedCompanions.add(companion);
+          if (!isSelfLink) linkedCompanions.add(companion);
           linkedAdded += 1;
           entries.push({
             id: deck.length + entries.length + 1,

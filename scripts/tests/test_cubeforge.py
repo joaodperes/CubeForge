@@ -37,7 +37,6 @@ from scripts.draft_ui import (
     format_card_inspector_text,
     overlay_enhancements_and_badges,
     render_card_placeholder,
-    render_enhanced_amber_icon,
 )
 from scripts.mechanics import (
     DEFAULT_LINKED_CARDS,
@@ -162,6 +161,7 @@ class DraftAndMechanicsTests(unittest.TestCase):
                 if normalized_title(trigger) in set_keys
                 for companion in companions
                 if normalized_title(companion) in set_keys
+                and normalized_title(companion) != normalized_title(trigger)
             }
             expected = Counter({
                 normalized_title(title): copies_by_rarity.get(rarity, 1)
@@ -193,6 +193,7 @@ class DraftAndMechanicsTests(unittest.TestCase):
             'Nantucket': ['Efficient aember Burner', 'Lateral Thrusters', 'Torpefying Harpoon'],
             'aemberwind': ['Requisition Writ', 'Suggestion Box'],
             'Thing from the Deep': ['Open the Seal'] * 3,
+            'Routine Job': ['Routine Job', 'Routine Job'],
             'Groundbreaking Discovery': [
                 'Reckless Experimentation', 'Rooftop Laboratory', 'Dr. Verokter',
             ],
@@ -222,6 +223,65 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertFalse(by_title['Tomes Gigantica']['big'])
         self.assertTrue(by_title['The Golden Queen']['big'])
         self.assertNotIn('Tomes Gigantica', DEFAULT_LINKED_CARDS)
+
+    def test_routine_job_self_link_adds_two_extra_copies_in_deck_export(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            recipe = base / 'routine-job.txt'
+            metadata = base / 'cards.json'
+            titles = ['Routine Job'] + [f'Shadows Card {index}' for index in range(1, 4)]
+            titles += [f'Dis Card {index}' for index in range(1, 7)]
+            titles += [f'Logos Card {index}' for index in range(1, 7)]
+            recipe.write_text('\n'.join(titles) + '\n', encoding='utf-8')
+            records = []
+            for title in titles[:4]:
+                records.append({
+                    'cardTitle': title,
+                    'houses': ['Shadows'],
+                    'cardType': 'Action' if title == 'Routine Job' else 'Creature',
+                    'amber': 0,
+                    'token': False,
+                })
+            for title in titles[4:10]:
+                records.append({
+                    'cardTitle': title,
+                    'houses': ['Dis'],
+                    'cardType': 'Creature',
+                    'amber': 0,
+                    'token': False,
+                })
+            for title in titles[10:]:
+                records.append({
+                    'cardTitle': title,
+                    'houses': ['Logos'],
+                    'cardType': 'Creature',
+                    'amber': 0,
+                    'token': False,
+                })
+            metadata.write_text(json.dumps(records), encoding='utf-8')
+            cube = base / 'cube.md'
+            diagnostics = generate_cube(
+                cards_txt=recipe,
+                cards_json=metadata,
+                output_md=cube,
+                log_file=base / 'cube.log',
+                cards_dir=base / 'assets' / 'cards',
+                stats_csv=None,
+                seed=42,
+                skip_images=True,
+            )
+            pool, _ = build_card_pool(load_cube_md(cube))
+            routine_job = next(card for card in pool if card['CardTitle'] == 'Routine Job')
+            self.assertEqual(routine_job['LinkedCards'], ['Routine Job', 'Routine Job'])
+            self.assertEqual(card_deck_slots(routine_job), 3)
+            self.assertEqual(diagnostics['linked_count'], 1)
+
+            deck = auto_build_best_deck(pool, stats={})
+            self.assertIsNotNone(deck)
+            routine_entries = [card for card in deck['cards'] if card['card'] == 'Routine Job']
+            self.assertEqual(len(routine_entries), 3)
+            self.assertEqual(sum(bool(card.get('is_linked')) for card in routine_entries), 2)
+            self.assertEqual(deck['linked_cards_added'], 2)
 
     def test_generated_text_uses_ae_and_url_encodes_raw_asset_paths(self):
         records = json.loads((ROOT / 'data' / 'cards.json').read_text(encoding='utf-8'))
@@ -305,6 +365,9 @@ class DraftAndMechanicsTests(unittest.TestCase):
             self.assertEqual(action_copy['is_gigantic'], 'Yes')
             self.assertTrue(action['IsGigantic'])
             self.assertEqual(card_deck_slots(action), 2)
+            self.assertEqual(action['LinkedCards'], [])
+            self.assertFalse(diag['manual_enhancements'])
+            self.assertEqual(diag['gigantic_support_pool'], [])
             self.assertEqual(diag['gigantic_count'], 2)
             self.assertEqual({card['House'] for card in pool}, {'Dis', 'Logos'})
 
@@ -996,35 +1059,80 @@ class DraftAndMechanicsTests(unittest.TestCase):
             profile={'cardType': 'Creature', 'amber': 0, 'power': 20, 'cardText': 'Play: Capture all amber.'},
         )
         self.assertEqual(placeholder.size, (165, 231))
-        amber_path = ROOT / 'assets' / 'enhancements' / 'amber.png'
-        regular_amber = Image.open(amber_path).convert('RGBA').resize((28, 28))
-        electric_amber = render_enhanced_amber_icon(regular_amber)
-        self.assertEqual(
-            electric_amber.getchannel('A').tobytes(),
-            regular_amber.getchannel('A').tobytes(),
-            'enhanced amber must keep the exact bundled icon silhouette',
+        expected_base_heights = (52, 87, 120, 154, 188)
+        for count, expected_height in enumerate(expected_base_heights, start=1):
+            holder_asset = Image.open(
+                ROOT / 'assets' / 'enhancements' / f'base-{count}.png'
+            ).convert('RGBA')
+            self.assertEqual(holder_asset.size, (32, expected_height))
+            self.assertIsNotNone(holder_asset.getchannel('A').getbbox())
+        expected_pip_sizes = {
+            'amber.png': (32, 25), 'capture.png': (32, 29),
+            'draw.png': (32, 33), 'damage.png': (32, 32),
+            'discard.png': (32, 33), 'power.png': (32, 32),
+        }
+        for filename, expected_size in expected_pip_sizes.items():
+            pip_asset = Image.open(ROOT / 'assets' / 'enhancements' / filename).convert('RGBA')
+            self.assertEqual(pip_asset.size, expected_size)
+            self.assertIsNotNone(pip_asset.getchannel('A').getbbox())
+        enhancement_keys = (
+            'Enh.Amber', 'Enh.Capture', 'Enh.Draw',
+            'Enh.Damage', 'Enh.Discard', 'Enh.Power',
         )
-        self.assertNotEqual(electric_amber.tobytes(), regular_amber.tobytes())
+        marker_region = (2, 36, 11, 54)
+        connector_crops = []
+        for enhancement_key in enhancement_keys:
+            card_data = {'Amber': 0, enhancement_key: 1}
+            overlaid = overlay_enhancements_and_badges(
+                placeholder, card_data, icon_size=14,
+                icons_dir=ROOT / 'assets' / 'enhancements',
+            )
+            self.assertEqual(overlaid.size, (165, 231))
+            self.assertEqual(
+                overlaid.getchannel('A').tobytes(), placeholder.getchannel('A').tobytes()
+            )
+            connector_crops.append(overlaid.crop(marker_region).tobytes())
+        self.assertTrue(
+            all(crop == connector_crops[0] for crop in connector_crops[1:]),
+            'every enhancement type must use the same blue lightning connector',
+        )
+        self.assertNotEqual(
+            connector_crops[0], placeholder.crop(marker_region).tobytes(),
+            'the blue lightning holder must be visible behind the bonus icon',
+        )
+        capture_icon = Image.open(
+            ROOT / 'assets' / 'enhancements' / 'capture.png'
+        ).convert('RGBA')
+        resampling = getattr(Image, 'Resampling', Image).LANCZOS
+        capture_icon = capture_icon.resize(
+            (14, round(14 * capture_icon.height / capture_icon.width)),
+            resample=resampling,
+        )
+        capture_overlay = overlay_enhancements_and_badges(
+            placeholder, {'Amber': 0, 'Enh.Capture': 1}, icon_size=14,
+            icons_dir=ROOT / 'assets' / 'enhancements',
+        )
+        base_x = round(placeholder.width * 14 / 300)
+        x_pos = base_x + round(14 * 7 / 32)
+        y_pos = round(placeholder.height * 69 / 420)
+        self.assertTrue(any(
+            capture_icon.getpixel((x, y))[3] == 0
+            and capture_overlay.getpixel((x_pos + x, y_pos + y))
+            != placeholder.getpixel((x_pos + x, y_pos + y))
+            for y in range(capture_icon.height)
+            for x in range(capture_icon.width)
+        ), 'the backing must remain visible beneath the pip artwork')
+        cache = {}
         card_data = {
             'House': 'Saurian', 'CardTitle': 'Deusillus', 'Amber': 0,
             'Enh.Amber': 1, 'Enh.Draw': 1, 'Enh.Power': 1,
             'IsGigantic': True, 'LinkedCards': ['Platopelta'],
         }
-        cache = {}
-        overlaid = overlay_enhancements_and_badges(
+        overlay_enhancements_and_badges(
             placeholder, card_data, icon_size=14,
             icons_dir=ROOT / 'assets' / 'enhancements', icon_cache=cache,
         )
-        self.assertEqual(overlaid.size, (165, 231))
-        self.assertEqual(overlaid.getchannel('A').tobytes(), placeholder.getchannel('A').tobytes())
         self.assertGreater(len(cache), 0)
-        # A non-amber bonus icon gets the blue-white marker; enhanced aember
-        # is lightning-treated inside the regular amber silhouette.
-        marker_region = (2, 60, 12, 78)
-        self.assertNotEqual(
-            overlaid.crop(marker_region).tobytes(),
-            placeholder.crop(marker_region).tobytes(),
-        )
         cache_keys = list(cache)
         self.assertEqual(cache_keys[0], ('icon', 'amber.png', 14))
         self.assertIn(('icon', 'power.png', 14), cache)
@@ -1091,13 +1199,38 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertIn('data/linked_cards.json', index_html)
         self.assertNotIn('<th scope="col">Use</th>', index_html)
         styles = (ROOT / 'web' / 'styles.css').read_text(encoding='utf-8')
+        app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
         self.assertIn('height: 42px', styles)
         self.assertIn('accent-color: #cbd5e1', styles)
+        self.assertIn("icon.className = 'card-enhancement-pip'", app_js)
+        self.assertIn(
+            "src: `./assets/enhancements/${encodeURIComponent(label.toLowerCase())}.png`",
+            app_js,
+        )
+        self.assertNotIn('amber-bonus.png', app_js)
+        self.assertIn('.card-enhancement-base', styles)
+        self.assertIn('left: 4.666667%', styles)
+        self.assertIn('left: 6.708333%', styles)
+        self.assertIn('width: 9.333333%', styles)
+        self.assertIn('base-${Math.min(pips.length, 5)}.png', app_js)
+        self.assertIn('base.style.top = `${((59 + printedAmber * 30) / 420) * 100}%`;', app_js)
+        self.assertIn('const pipPitch = 31 * (28 / 32);', app_js)
+        self.assertIn('icon.style.top = `${((69 + printedAmber * 30 + index * pipPitch) / 420) * 100}%`;', app_js)
+        self.assertIn('height: auto', styles)
+        self.assertIn('isolation: isolate', styles)
+        self.assertNotIn('bonus-flare.png', styles + app_js)
+        self.assertNotIn('.card-enhancement-pip::before', styles)
+        self.assertNotIn('card-enhancement-pip--', app_js + styles)
+        card_preview_readme = (ROOT / 'README.md').read_text(encoding='utf-8')
+        self.assertIn('one count-specific blue backing', card_preview_readme)
+        self.assertIn("each bonus type uses its own tightly cropped pip art", card_preview_readme)
+        self.assertIn('native aspect ratio', ' '.join(card_preview_readme.split()))
         studio_py = (ROOT / 'scripts' / 'app.py').read_text(encoding='utf-8')
         self.assertIn('per-copy Gigantic support assignments', studio_py)
         self.assertIn('Uncheck to assign a support card to each Gigantic at random.', studio_py)
         readme = (ROOT / 'README.md').read_text(encoding='utf-8')
-        self.assertIn('require an explicit mapping in this file', readme)
+        self.assertIn('data/linked_cards.json', readme)
+        self.assertIn('CubeForge does not infer ordinary packages', readme)
         self.assertIn('Decks of KeyForge', readme)
         self.assertIn('Ghost Galaxy', readme)
         self.assertIn('Use manual per-card enhancement assignments from the cube list', studio_py)
@@ -1176,6 +1309,32 @@ class DraftAndMechanicsTests(unittest.TestCase):
             ):
                 self.assertIn(guide_topic, index_html)
             self.assertTrue((site / 'favicon.svg').is_file())
+            for count in range(1, 6):
+                self.assertTrue(
+                    (site / 'assets' / 'enhancements' / f'base-{count}.png').is_file()
+                )
+            for pip_name in (
+                'amber.png', 'capture.png', 'draw.png',
+                'damage.png', 'discard.png', 'power.png',
+            ):
+                self.assertTrue((site / 'assets' / 'enhancements' / pip_name).is_file())
+            self.assertTrue(
+                (site / 'assets' / 'enhancements' / 'KEYTEKI-NOTICE.md').is_file()
+            )
+            self.assertTrue(
+                (site / 'assets' / 'enhancements' / 'KEYTEKI-AGPL-3.0.txt').is_file()
+            )
+            linked_packages = json.loads(
+                (site / 'data' / 'linked-packages.json').read_text(encoding='utf-8')
+            )
+            routine_job_package = next(
+                package for package in linked_packages
+                if package['trigger']['title'] == 'Routine Job'
+            )
+            self.assertEqual(
+                [card['title'] for card in routine_job_package['companions']],
+                ['Routine Job', 'Routine Job'],
+            )
             dm_bundle = json.loads((site / 'data' / 'draconian-measures.json').read_text(encoding='utf-8'))
             self.assertTrue(dm_bundle['manualAssignmentsAvailable'])
             self.assertTrue(dm_bundle['manualGiganticSupportsAvailable'])
@@ -1192,6 +1351,9 @@ class DraftAndMechanicsTests(unittest.TestCase):
             dm_counts = Counter(card['title'] for card in dm_cards if not card['isToken'])
             self.assertEqual(sum(not card['isToken'] for card in dm_cards), 527)
             self.assertEqual(sum(card['isToken'] for card in dm_cards), 0)
+            routine_job_copies = [card for card in dm_cards if card['title'] == 'Routine Job']
+            self.assertEqual(len(routine_job_copies), 1)
+            self.assertEqual(routine_job_copies[0]['linkedCards'], ['Routine Job', 'Routine Job'])
             self.assertTrue({'Boosted B4-RRY', 'Monster Zero', 'Kulsha', 'The Golden Queen',
                              'Hydrogan', 'Zomok', 'Gigantor'}.issubset(dm_titles))
             self.assertTrue(set(dm_bundle['giganticSupportPool']).isdisjoint(dm_titles))
@@ -1399,6 +1561,12 @@ class DraftAndMechanicsTests(unittest.TestCase):
                     players=2, simulate=1, seed=19,
                 )
             self.assertFalse(result['manual_gigantic_supports'])
+            self.assertFalse(result['diagnostics']['manual_enhancements'])
+            self.assertEqual(
+                set(result['diagnostics']['enhancement_inventory'].values()), {0},
+                'without source metadata or manual assignments, the draft gets no bonus pips',
+            )
+            self.assertEqual(result['diagnostics']['gigantic_support_pool'], ['Support A'])
             self.assertEqual(simulate.call_args.kwargs['gigantic_support_pool'], ['Support A'])
 
     def test_nine_player_aember_skies_pool_distributes_finite_icons_and_builds_decks(self):

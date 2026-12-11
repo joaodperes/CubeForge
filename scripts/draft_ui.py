@@ -132,135 +132,58 @@ def render_card_placeholder(
     return img
 
 
-def render_enhanced_amber_icon(amber_icon: Image.Image) -> Image.Image:
-    """Add an electric treatment while preserving the bundled amber pip silhouette.
+def _draw_bonus_connector(
+    img: Image.Image,
+    base_x: int,
+    base_y: int,
+    size: int,
+    enhancement_count: int,
+    icons_dir: str | Path,
+) -> None:
+    """Draw the count-specific Keyteki backing beneath the complete pip stack."""
+    base_count = min(max(1, enhancement_count), 5)
+    holder_path = Path(icons_dir) / f'base-{base_count}.png'
+    try:
+        with Image.open(holder_path) as source:
+            holder = source.convert('RGBA')
+    except Exception:
+        return
 
-    The project amber asset supplies the exact alpha mask and outline. Its orange fill
-    is recolored to an electric blue, with a small lightning bolt clipped to that same
-    mask, so the enhanced pip never changes the regular amber icon's shape.
-    """
-    icon = amber_icon.convert('RGBA').copy()
-    alpha = icon.getchannel('A')
-    width, height = icon.size
-    pixels = icon.load()
-
-    for py in range(height):
-        for px in range(width):
-            r, g, b, a = pixels[px, py]
-            if not a:
-                continue
-            luminance = (r + g + b) / 3
-            if luminance < 62:
-                # Preserve the dark outline and separators between the amber facets.
-                pixels[px, py] = (9, 18, 31, a)
-            else:
-                strength = min(1.0, max(0.0, (luminance - 62) / 193))
-                pixels[px, py] = (
-                    int(18 + 39 * strength),
-                    int(104 + 106 * strength),
-                    int(190 + 62 * strength),
-                    a,
-                )
-
-    bolt_layer = Image.new('RGBA', icon.size, (0, 0, 0, 0))
-    draw = ImageDraw.Draw(bolt_layer)
-    bolt = [
-        (width * 0.62, height * 0.05),
-        (width * 0.31, height * 0.51),
-        (width * 0.49, height * 0.51),
-        (width * 0.38, height * 0.95),
-        (width * 0.74, height * 0.40),
-        (width * 0.55, height * 0.40),
-    ]
-    draw.polygon(bolt, fill=(255, 246, 176, 255))
-    clipped_bolt = Image.new('RGBA', icon.size, (0, 0, 0, 0))
-    clipped_bolt.paste(bolt_layer, (0, 0), alpha)
-    icon = Image.alpha_composite(icon, clipped_bolt)
-    icon.putalpha(alpha)
-    return icon
-
-
-def _draw_enhancement_marker(img: Image.Image, x: int, y: int, size: int) -> None:
-    """Draw the blue-white flare used beside non-aember bonus pips.
-
-    Enhanced aember uses :func:`render_enhanced_amber_icon` instead, preserving the
-    regular amber pip's exact silhouette and adding its lightning effect inside it.
-    """
-    overlay = Image.new('RGBA', img.size, (0, 0, 0, 0))
-    draw = ImageDraw.Draw(overlay)
-    flare_w = max(5, int(round(size * 0.65)))
-    left = x - flare_w
-    top = y - max(1, int(size * 0.08))
-    bottom = y + size + max(1, int(size * 0.08))
-    mid = y + size * 0.50
-    inner = x - max(1, int(size * 0.08))
-
-    # The left point and stepped upper/lower edges form the slanted triangular
-    # spark visible in the reference; the right edge tucks beneath the icon itself.
-    flare = [
-        (left, mid),
-        (left + size * 0.22, mid - size * 0.17),
-        (left + size * 0.12, top + size * 0.18),
-        (inner, top),
-        (x + size * 0.16, top + size * 0.10),
-        (x - size * 0.01, mid - size * 0.13),
-        (x + size * 0.22, mid),
-        (x - size * 0.01, mid + size * 0.13),
-        (x + size * 0.16, bottom - size * 0.10),
-        (inner, bottom),
-        (left + size * 0.11, bottom - size * 0.18),
-        (left + size * 0.22, mid + size * 0.17),
-    ]
-    draw.polygon(
-        flare,
-        fill=(18, 45, 76, 178),
-        outline=(218, 234, 245, 235),
-        width=max(1, size // 12),
-    )
-
-    # A translucent blue core and a narrow zig-zag glint keep the flare legible
-    # against both light and dark card art, even at thumbnail scale.
-    draw.polygon(
-        [
-            (left + size * 0.12, mid),
-            (left + size * 0.34, mid - size * 0.11),
-            (inner, mid - size * 0.03),
-            (left + size * 0.35, mid + size * 0.11),
-        ],
-        fill=(75, 133, 177, 92),
-    )
-    draw.line(
-        [
-            (left + size * 0.10, mid - size * 0.14),
-            (left + size * 0.31, mid - size * 0.05),
-            (left + size * 0.20, mid),
-            (left + size * 0.34, mid + size * 0.06),
-            (left + size * 0.12, mid + size * 0.15),
-        ],
-        fill=(231, 243, 250, 220),
-        width=max(1, size // 11),
-        joint='curve',
-    )
-    img.alpha_composite(overlay)
+    source_width, source_height = holder.size
+    holder_width = max(1, int(round(size)))
+    holder_height = max(1, int(round(size * source_height / source_width)))
+    resampling = getattr(Image, 'Resampling', Image).LANCZOS
+    holder = holder.resize((holder_width, holder_height), resample=resampling)
+    img.alpha_composite(holder, dest=(base_x, base_y))
 
 
 def overlay_enhancements_and_badges(
     card_img: Image.Image,
     card_data: dict,
-    icon_size: int = 15,
+    icon_size: int | None = None,
     icons_dir: str | Path = ICONS_PATH,
     icon_cache: dict | None = None,
 ) -> Image.Image:
-    """Overlay sourced bonus-icon pips and oversized/linked badges on card art."""
+    """Overlay Keyteki-style enhancement pips and oversized/linked badges on card art."""
     img = card_img.convert('RGBA').copy()
     card_width, card_height = img.size
-    x_pos = int(card_width * 0.067)
-    y_start = int(card_height * 0.198)
+    if icon_size is None:
+        icon_size = max(1, int(round(card_width * 28 / 300)))
+    else:
+        icon_size = max(1, int(icon_size))
 
-    printed_amber = _safe_int(card_data.get('Amber', card_data.get('amber', 0)))
+    printed_amber = max(0, _safe_int(card_data.get('Amber', card_data.get('amber', 0))))
     enh_counts = {k: _safe_int(card_data.get(k, 0)) for k, _ in ENH_ORDER}
 
-    y_offset = y_start + printed_amber * (icon_size + 2)
+    # Keep Keyteki's base anchors, but render its 32px source pips at 28px per
+    # 300px card: base (14, 59 + 30a), first pip (20, 69 + 30a), scaled pitch.
+    base_x = int(round(card_width * 14 / 300))
+    base_y = int(round(card_height * (59 + 30 * printed_amber) / 420))
+    x_pos = base_x + int(round(icon_size * 7 / 32))
+    y_start = int(round(card_height * (69 + 30 * printed_amber) / 420))
+    pip_pitch = icon_size * 31 / 32
+
+    resampling = getattr(Image, 'Resampling', Image).LANCZOS
 
     def get_icon(filename: str) -> Image.Image:
         key = ('icon', filename, icon_size)
@@ -268,38 +191,32 @@ def overlay_enhancements_and_badges(
             return icon_cache[key]
         path = Path(icons_dir) / filename
         try:
-            loaded = Image.open(path).convert('RGBA').resize((icon_size, icon_size))
+            with Image.open(path) as source:
+                original = source.convert('RGBA')
+            pip_height = max(1, int(round(icon_size * original.height / original.width)))
+            loaded = original.resize((icon_size, pip_height), resample=resampling)
         except Exception:
             loaded = Image.new('RGBA', (icon_size, icon_size), (220, 180, 60, 255))
         if icon_cache is not None:
             icon_cache[key] = loaded
         return loaded
 
-    def paste_pip(
-        pip_img: Image.Image,
-        enhanced: bool = False,
-        amber_lightning: bool = False,
-    ) -> None:
-        nonlocal y_offset
-        if y_offset + icon_size <= card_height - 4:
-            if amber_lightning:
-                pip_img = render_enhanced_amber_icon(pip_img)
-            elif enhanced:
-                _draw_enhancement_marker(img, x_pos, y_offset, icon_size)
-            img.alpha_composite(pip_img, dest=(x_pos, y_offset))
-            y_offset += icon_size + 2
+    enhancement_count = sum(max(0, count) for count in enh_counts.values())
+    if enhancement_count and y_start + icon_size <= card_height - 4:
+        _draw_bonus_connector(
+            img, base_x, base_y, icon_size, enhancement_count, icons_dir
+        )
 
-    # Render the finite standard enhancement inventory, including +1 Power Counter pips.
+    pip_index = 0
     for enh_key, icon_file in ENH_ORDER:
         count = enh_counts.get(enh_key, 0)
         if count > 0:
             pip = get_icon(icon_file)
             for _ in range(count):
-                paste_pip(
-                    pip,
-                    enhanced=True,
-                    amber_lightning=(enh_key == 'Enh.Amber'),
-                )
+                pip_y = y_start + int(round(pip_index * pip_pitch))
+                if pip_y + pip.height <= card_height - 4:
+                    img.alpha_composite(pip, dest=(x_pos, pip_y))
+                pip_index += 1
 
     # Corner badges for Gigantic & Linked packages (readable at both pack & thumbnail scale)
     badge_layer = Image.new('RGBA', img.size, (0, 0, 0, 0))
@@ -612,7 +529,7 @@ class DraftUI:
         title: str,
         card_data: dict,
         size: tuple[int, int] = (165, 231),
-        icon_size: int = 14,
+        icon_size: int | None = None,
     ) -> ImageTk.PhotoImage:
         base_img = self._get_base_card_image(house, title, card_data.get('ImageLink'), size=size)
         rendered = overlay_enhancements_and_badges(
@@ -836,9 +753,10 @@ class DraftUI:
                 for companion in parse_linked_cards_field(
                     card.get('LinkedCards', card.get('linked_cards'))
                 )
+                if companion != card.get('CardTitle', '')
             }
-            # A companion already belongs to its trigger package; never offer it as a
-            # second manual pick (which would make the deck fail validation).
+            # Companions owned by a different trigger belong to that package; do not
+            # offer them as a second manual pick. A self-linked trigger stays selectable.
             by_house[house] = [
                 card for card in cards
                 if card.get('CardTitle', '') not in companion_titles
@@ -921,9 +839,11 @@ class DraftUI:
                     slots_used += slots
                     if isinstance(card, dict):
                         reserved_linked.update(
-                            parse_linked_cards_field(
+                            companion
+                            for companion in parse_linked_cards_field(
                                 card.get('LinkedCards', card.get('linked_cards'))
                             )
+                            if companion != title
                         )
             return indexes
 
