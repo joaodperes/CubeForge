@@ -206,5 +206,15 @@ marimo/_static/
 marimo/_lsp/
 __marimo__/
 
+# CubeForge local configuration, generated outputs, and runtime logs
+.env
+/output/
+/_site/
+/logs/*
+!/logs/.gitkeep
+cards/generated/
+stats/generated/
 draft_results_*.json
+deck_*.json
 bot_picks_log*.*
+bot_logs.json

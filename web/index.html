@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101218">
+  <meta name="description" content="A free, static browser mode for CubeForge drafting and deckbuilding.">
+  <title>CubeForge Lab</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <main class="app-shell">
+    <header class="masthead">
+      <div>
+        <p class="eyebrow">KEYFORGE CUBE DRAFT</p>
+        <h1>CubeForge <span>Lab</span></h1>
+        <p class="subtitle">A browser-based KeyForge cube drafting and deckbuilding workspace.</p>
+      </div>
+<!--       <div class="privacy-card" role="note">
+        <span class="privacy-icon" aria-hidden="true">◈</span>
+        <span><strong>Static · in-memory</strong><br>No account or draft server. Picks stay in this tab; files are only created when you download them.</span>
+      </div> -->
+    </header>
+
+    <section id="load-status" class="notice" aria-live="polite">
+      Loading bundled CubeForge card pools…
+    </section>
+
+    <section class="control-bar panel" aria-label="Draft settings">
+      <label class="control-field">
+        <span>Cube preset</span>
+        <select id="preset-select" aria-label="Cube preset"></select>
+      </label>
+      <label class="control-field">
+        <span>Players, including you</span>
+        <select id="players-select">
+          <option value="2">2 players</option>
+          <option value="3">3 players</option>
+          <option value="4" selected>4 players</option>
+          <option value="5">5 players</option>
+          <option value="6">6 players</option>
+          <option value="7">7 players</option>
+          <option value="8">8 players</option>
+          <option value="9">9 players</option>
+          <option value="10">10 players</option>
+        </select>
+      </label>
+      <label class="control-field seed-field">
+        <span>Draft seed <small>(optional)</small></span>
+        <input id="seed-input" type="number" inputmode="numeric" placeholder="Random each run">
+      </label>
+      <label id="manual-mode-field" class="control-field checkbox-field" hidden>
+        <span>Enhancement assignments</span>
+        <span class="checkbox-box"><input id="manual-mode-toggle" type="checkbox"><span>Use preset assignments</span></span>
+        <small>Uncheck to distribute the finite inventory at draft start.</small>
+      </label>
+      <label id="support-mode-field" class="control-field checkbox-field" hidden>
+        <span>Gigantic support assignments</span>
+        <span class="checkbox-box"><input id="support-mode-toggle" type="checkbox"><span>Use preset assignments</span></span>
+        <small>Uncheck to assign a support card to each Gigantic at random.</small>
+      </label>
+      <button id="start-draft" class="button button-primary" type="button" disabled>Start a draft</button>
+    </section>
+
+    <nav class="tabbar" aria-label="Workflows">
+      <button class="tab active" type="button" data-tab="draft-view" aria-selected="true">Draft</button>
+      <button id="deckbuilder-tab" class="tab" type="button" data-tab="deck-view" aria-selected="false" hidden>Deckbuilder</button>
+      <button class="tab" type="button" data-tab="contents-view" aria-selected="false">Cube Contents</button>
+      <button class="tab" type="button" data-tab="info-view" aria-selected="false">Info &amp; Rules</button>
+    </nav>
+
+    <section id="draft-view" class="workflow-view active" aria-labelledby="draft-title">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">THE TABLE</p>
+          <h2 id="draft-title">Your draft</h2>
+        </div>
+        <p id="draft-progress" class="progress-label">Start a draft to open your first pack.</p>
+      </div>
+      <p id="draft-seed-footnote" class="draft-seed-footnote" hidden></p>
+      <div class="draft-layout">
+        <section class="panel pack-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">CURRENT PACK</p>
+              <h3 id="pack-title">No draft in progress</h3>
+            </div>
+            <span id="pack-count" class="count-chip">—</span>
+          </div>
+          <div id="pack-grid" class="pack-grid"></div>
+          <div id="pack-empty" class="empty-state">
+            <span class="empty-mark">✦</span>
+            <p>Choose a preset and start a draft. Pick one card from each pack; the bot seats pick automatically.</p>
+          </div>
+        </section>
+        <aside class="panel picks-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">YOUR POOL</p>
+              <h3>Your picks</h3>
+            </div>
+            <span id="pick-total" class="count-chip">0 / 60</span>
+          </div>
+          <div id="pick-summary" class="pick-summary empty-copy">Your drafted cards will appear here, grouped by house.</div>
+          <div class="side-actions">
+            <button id="open-deckbuilder" class="button button-secondary" type="button" disabled hidden>Build a deck</button>
+          </div>
+        </aside>
+      </div>
+      <div id="draft-exports" class="export-row" hidden>
+        <div>
+          <strong>Draft complete.</strong>
+          <span>Files are created only when you choose a download.</span>
+        </div>
+        <button id="download-draft" class="button button-secondary" type="button">Download draft JSON</button>
+        <button id="download-bot-picks" class="button button-secondary" type="button">Download bot picks</button>
+      </div>
+    </section>
+
+    <section id="deck-view" class="workflow-view" aria-labelledby="deck-title">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">36-CARD BUILD</p>
+          <h2 id="deck-title">Compare house pools</h2>
+        </div>
+        <p id="deck-house-count" class="progress-label">Select exactly three houses to export a deck.</p>
+      </div>
+      <div class="panel house-picker-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">HOUSE COMPARISON</p>
+            <h3>Choose candidate houses</h3>
+          </div>
+          <span class="helper-text">Select more than three to compare; scroll sideways through every selected pool.</span>
+        </div>
+        <div id="house-choices" class="house-choices empty-copy">Complete a draft to populate house pools.</div>
+      </div>
+      <div id="deck-status" class="notice" aria-live="polite">Your drafted cards will appear here after a draft.</div>
+      <div id="comparison-board" class="comparison-board" aria-label="Selected house card pools"></div>
+      <div class="deck-export-bar">
+        <div class="export-explainer">Cards marked oversized in metadata use two deck slots. Linked companions are added with their trigger. House tokens fill each selected house to twelve.</div>
+        <div class="export-actions">
+          <button id="generate-archon-card" class="button button-secondary" type="button" disabled>Generate Archon Card</button>
+          <button id="download-deck" class="button button-primary" type="button" disabled>Download legal deck JSON</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="contents-view" class="workflow-view contents-view" aria-labelledby="contents-title">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">CUBE LIBRARY</p>
+          <h2 id="contents-title">Cube contents</h2>
+        </div>
+        <p id="contents-summary" class="progress-label">Load a cube to browse its draftable cards and linked companions.</p>
+      </div>
+      <article class="panel cube-description-panel">
+        <p class="eyebrow">SELECTED PRESET</p>
+        <h3 id="contents-preset-title">Loading cube…</h3>
+        <p id="contents-description" class="cube-description"></p>
+        <div class="contents-toolbar">
+          <label for="contents-search">Find a card</label>
+          <input id="contents-search" type="search" placeholder="Filter by name or house">
+          <span id="contents-count" class="count-chip">—</span>
+        </div>
+      </article>
+      <section class="panel contents-panel" aria-label="Cards in the selected cube">
+        <div id="cube-contents-list" class="cube-contents-list">
+          <p class="empty-copy">Loading the selected card pool…</p>
+        </div>
+      </section>
+    </section>
+
+    <section id="info-view" class="workflow-view info-view" aria-labelledby="info-title">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">CUBEFORGE GUIDE</p>
+          <h2 id="info-title">Info &amp; rules</h2>
+        </div>
+        <p class="progress-label">Drafting, deckbuilding, linked packages, and house tokens.</p>
+      </div>
+
+      <div class="info-grid">
+        <article class="panel info-card info-card-wide">
+          <p class="eyebrow">DRAFTING</p>
+          <h3>Six rounds, sixty picks</h3>
+          <div class="info-stat-row">
+            <span class="info-stat"><strong>6</strong> rounds</span>
+            <span class="info-stat"><strong>10</strong> cards per pack</span>
+            <span class="info-stat"><strong>60</strong> picks per player</span>
+          </div>
+          <p>Each seat starts with six 10-card packs. Choose one card on each pick; bot seats select automatically, and pack direction alternates between rounds. Reusing a draft seed reproduces enhancement placement (unless manual assignments are selected), Draconian Measures support assignment, pack order, and bot choices for the same preset build.</p>
+          <p class="info-note">This is a fan-made draft format layered over KeyForge—not an official deck-generation or tournament format.</p>
+        </article>
+
+        <article class="panel info-card">
+          <p class="eyebrow">DECKBUILDING</p>
+          <h3>36 slots across three houses</h3>
+          <ul class="info-list">
+            <li>Choose exactly <strong>three houses</strong>, with <strong>12 slots per house</strong> in the exported deck.</li>
+            <li>Each chosen house contributes 6–12 effective slots: a normal card is 1; a Gigantic flagged by metadata is 2 (both halves); each linked companion is 1.</li>
+            <li>House filler tokens are added automatically to bring each chosen house up to 12. Tokens are not draft picks.</li>
+            <li>Unselected drafted cards remain in your sideboard; only the validated 36-card deck is exported.</li>
+          </ul>
+        </article>
+
+        <article class="panel info-card">
+          <p class="eyebrow">HOUSE ASSIGNMENT</p>
+          <h3>One copy, one house</h3>
+          <p>When a card has several eligible houses, each physical copy is assigned to exactly one house before drafting. A draft seed makes these placements reproducible for the same cube build.</p>
+        </article>
+
+        <article class="panel info-card info-card-wide">
+          <p class="eyebrow">LINKED PACKAGES</p>
+          <h3>Draft the trigger; its companions come with it</h3>
+          <p>Linked cards appear in the card list beneath their trigger and are added automatically during deckbuilding. They are not separate draft picks; each companion uses one slot in the trigger’s assigned house.</p>
+          <div class="info-table-wrap">
+            <table class="info-table">
+              <thead><tr><th scope="col">Trigger</th><th scope="col">Automatically linked cards</th></tr></thead>
+              <tbody id="linked-packages-body"><tr><td colspan="2">Loading the explicit linked-package registry…</td></tr></tbody>
+            </table>
+          </div>
+          <p class="info-note">Ordinary linked packages use explicit mappings in <code>data/linked_cards.json</code>. Gigantic support candidates and each preset per-copy assignment are declared in that cube’s recipe. Uncheck “Use preset assignments” to choose a support at random, with replacement, from the recipe’s pool when the draft starts.</p>
+        </article>
+
+        <article class="panel info-card">
+          <p class="eyebrow">SHARDS</p>
+          <h3>Shard frequency</h3>
+          <p>Shard frequency was increased to 3x the standard, but are not a linked package.</p>
+        </article>
+
+        <article class="panel info-card info-card-wide token-reference-card">
+          <p class="eyebrow">FILLER TOKENS</p>
+          <h3>Configured house filler tokens</h3>
+          <p>Token cards fill remaining slots to twelve. This table follows the configured token mapping; hover a card name or image for a larger preview.</p>
+          <p class="info-note">Ouboros cards are draftable in Draconian Measures, but no Ouboros filler token is configured, so Ouboros cannot yet be used in deck export.</p>
+          <div class="info-table-wrap">
+            <table class="info-table token-table">
+              <thead><tr><th scope="col">House</th><th scope="col">Filler token</th><th scope="col">Card preview</th></tr></thead>
+              <tbody id="filler-tokens-body"><tr><td colspan="3">Loading configured filler tokens…</td></tr></tbody>
+            </table>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <footer class="site-footer">
+      <span>Card-data credit: <a href="https://decksofkeyforge.com/" target="_blank" rel="noopener noreferrer">Decks of KeyForge</a>. <a href="https://keyforging.com/" target="_blank" rel="noopener noreferrer">Ghost Galaxy</a> owns the KeyForge IP. This is an unofficial fan project, not affiliated with, sponsored by, or endorsed by either.</span>
+      <span>Draft results are not stored, but you may download them at the end.</span>
+    </footer>
+  </main>
+  <div id="card-preview" class="card-preview" hidden aria-hidden="true">
+    <div id="preview-image-wrap"></div>
+    <div id="preview-caption" class="card-preview-caption"></div>
+    <div id="preview-linked" class="card-preview-linked" hidden>
+      <strong>Brings with it</strong>
+      <ul id="preview-linked-list"></ul>
+    </div>
+  </div>
+</body>
+</html>

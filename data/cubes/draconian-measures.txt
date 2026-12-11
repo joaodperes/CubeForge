@@ -1,0 +1,541 @@
+# Draconic Measures rarity-weighted draft recipe.
+# Unique set titles; reprints deduplicated. Common ×3, Uncommon ×2, Rare/Special ×1.
+# Tokens, linked companions, and Gigantic support-only cards are not standalone picks.
+# 527 standalone physical picks; explicit linked companions are added with their triggers.
+# Ouboros cards remain draftable, but no Ouboros filler-token mapping is configured for deck export.
+# Manual enhancement assignments below freeze the finite seed-42 allocation per physical copy.
+# Assigned pips: Enh.Amber=12, Enh.Capture=29, Enh.Draw=3, Enh.Damage=14, Enh.Discard=19, Enh.Power=45.
+# Support candidates belong to this cube only; these are not standalone draft picks.
+# Preset assignments use the seed-42 per-copy choices below; uncheck to reroll at draft time.
+# @gigantic-support-pool: Build Your Champion
+# @gigantic-support-pool: Digging Up the Monster
+# @gigantic-support-pool: Tomes Gigantica
+# @manual-gigantic-supports
+# @manual-enhancements
+Art Project
+Barter and Games
+Elenya the Charming
+Even Swap
+Fiat Transcoder
+Forged Currency
+Freelancer | Enh.Capture=1
+Game Changer | Enh.Power=1
+Midyear Festivities
+Oni-Lars
+Talent Scout
+The Golden Queen | GiganticSupport=Tomes Gigantica
+Three Sheets to the Wind
+Zavel, Archaeologist | Enh.Power=1
+mbitrage
+Authorized Requisitions
+Authorized Requisitions
+Change Agent
+Change Agent
+Dapper Chapeau
+Dapper Chapeau
+Drastic Measures
+Drastic Measures
+Exeldon Yash
+Exeldon Yash
+Fortune Reverser | Enh.Amber=1
+Fortune Reverser
+Gegrrk Sapper | Enh.Capture=1
+Gegrrk Sapper
+Krisper Ruld
+Krisper Ruld | Enh.Amber=1
+Pen Pal
+Pen Pal | Enh.Amber=1; Enh.Discard=1
+Reap the Wild Wind
+Reap the Wild Wind
+Technorachnophobia
+Technorachnophobia
+Waspscream
+Waspscream
+Ble-Frh
+Ble-Frh
+Ble-Frh
+Bypass Burglar
+Bypass Burglar
+Bypass Burglar | Enh.Capture=1
+Chromatic Guardian | Enh.Power=1
+Chromatic Guardian | Enh.Damage=1
+Chromatic Guardian
+Cnrd Fisiqu
+Cnrd Fisiqu
+Cnrd Fisiqu
+Gemcoat Vendor
+Gemcoat Vendor
+Gemcoat Vendor | Enh.Power=1
+Golden Dagger
+Golden Dagger
+Golden Dagger
+Hoist Operations | Enh.Discard=1
+Hoist Operations
+Hoist Operations
+Hot Bunk
+Hot Bunk
+Hot Bunk
+Nada Tax
+Nada Tax
+Nada Tax
+Now and Later
+Now and Later | Enh.Discard=1
+Now and Later
+Permanent Record
+Permanent Record
+Permanent Record | Enh.Damage=1
+Vst Stik
+Vst Stik | Enh.Discard=1
+Vst Stik
+Aurascope
+Empathic Malice
+Future is Past
+Ghost Town
+Gigantor | GiganticSupport=Build Your Champion
+Holographic Banshee | Enh.Capture=1
+Jahneerie | Enh.Damage=1
+Miss Chievous
+P.K.E. Syphonator
+Phantasm Cloak
+Poltergeistoids
+Protective Playmate
+Shell of a Ghost
+Trash Heap
+Varad the Indulgent | Enh.Amber=1
+Varghasts Vengeance
+Apoptosis
+Apoptosis
+Boiler | Enh.Power=1
+Boiler | Enh.Capture=1
+Crepuscular Rays | Enh.Amber=1
+Crepuscular Rays
+Dammater
+Dammater
+Out of Ideas | Enh.Capture=1
+Out of Ideas
+Paranormal Palisade
+Paranormal Palisade
+Return to Rubble | Enh.Damage=1
+Return to Rubble | Enh.Amber=1; Enh.Capture=1
+Spontaneous Awakening
+Spontaneous Awakening
+Techno-Shade
+Techno-Shade
+Thoughtcatcher | Enh.Power=1
+Thoughtcatcher
+Titan Apparition | Enh.Power=1
+Titan Apparition | Enh.Power=1
+Tribute Collector | Enh.Power=1
+Tribute Collector | Enh.Amber=1
+Ecto-Charge
+Ecto-Charge
+Ecto-Charge
+Fading Apparition
+Fading Apparition
+Fading Apparition
+Hammer Smythe
+Hammer Smythe
+Hammer Smythe
+Haunting Deck
+Haunting Deck
+Haunting Deck
+Haunting Measures | Enh.Capture=1
+Haunting Measures
+Haunting Measures
+Janky Jimmy
+Janky Jimmy
+Janky Jimmy
+Memette
+Memette | Enh.Power=1
+Memette | Enh.Power=1
+Ol Switcheroo
+Ol Switcheroo
+Ol Switcheroo
+Recyclops
+Recyclops | Enh.Power=1
+Recyclops
+Reduce, Reuse | Enh.Amber=1
+Reduce, Reuse
+Reduce, Reuse
+Spikey Goeff
+Spikey Goeff
+Spikey Goeff
+Wraith Construct | Enh.Power=1
+Wraith Construct
+Wraith Construct | Enh.Power=1
+Iyxrenu the Clever | Enh.Power=1
+Iyxrenu the Clever
+Shark Bait
+Shark Bait
+Bartos the Ruiner
+Brain Stem Antenna
+Eldest Batchminder
+Emperor Memrox
+Extinction | Enh.Capture=1
+Hypnotic Command
+Martian Propagation
+Mass Abduction
+Monster Zero | Enh.Capture=1; GiganticSupport=Build Your Champion
+Psychic Haze
+Tangrant
+The Body Snatchers | Enh.Damage=1
+Urxym the Diplomat | Enh.Discard=1
+Zzyszzs Compactor
+All Are Mars
+All Are Mars
+Destroy Them All!
+Destroy Them All!
+Edifice for Mars
+Edifice for Mars
+Empowered Zark | Enh.Discard=1
+Empowered Zark
+Golden K1-TT13 | Enh.Power=1
+Golden K1-TT13
+Key Drain
+Key Drain
+Nyzyk Resonator
+Nyzyk Resonator
+Orbital Bombardment
+Orbital Bombardment
+The Red Death
+The Red Death
+lyylyug
+lyylyug
+Agent Buuff
+Agent Buuff
+Agent Buuff
+Arbiter Vyynx
+Arbiter Vyynx
+Arbiter Vyynx
+Collector Worm
+Collector Worm | Enh.Draw=1
+Collector Worm
+Digital Manipulation
+Digital Manipulation
+Digital Manipulation
+Harmonic Pack
+Harmonic Pack
+Harmonic Pack | Enh.Capture=1
+Kaboom!
+Kaboom!
+Kaboom!
+Klyyhnug | Enh.Power=1
+Klyyhnug
+Klyyhnug
+Operator Olluyyg
+Operator Olluyyg | Enh.Power=1
+Operator Olluyyg
+Productive Trash
+Productive Trash | Enh.Discard=1
+Productive Trash
+Replacement Targ | Enh.Discard=1
+Replacement Targ
+Replacement Targ
+Transmutation
+Transmutation | Enh.Capture=1
+Transmutation
+Ujkyytr Prime
+Ujkyytr Prime | Enh.Capture=1
+Ujkyytr Prime | Enh.Discard=1
+Agorim | Enh.Capture=1
+Ashwing Protocol
+Chlorodoze Vapor
+Cyn Dynasty | Enh.Amber=1
+Dray Conis
+Gilded Burden
+Hoardgouge
+Kulsha | GiganticSupport=Tomes Gigantica
+Nizak, The Forgotten | Enh.Damage=1
+Prime Authority | Enh.Discard=1
+Seda the Sleeper
+Sleepwither
+Spherular Gem
+Tranquil Reiner | Enh.Capture=1; Enh.Damage=1
+Treok, The Wise | Enh.Power=1
+Bastionclaw
+Bastionclaw | Enh.Power=1
+Caspart
+Caspart
+DRAGONS!!!
+DRAGONS!!!
+Doze Wing
+Doze Wing
+Glittering Horde
+Glittering Horde
+Ignitus | Enh.Amber=1; Enh.Discard=1
+Ignitus
+Noxious Ionox
+Noxious Ionox | Enh.Power=2
+Parasitic Charge
+Parasitic Charge
+Thermal Depletion
+Thermal Depletion
+Timequake
+Timequake
+Voltash Coilbreath | Enh.Power=1
+Voltash Coilbreath | Enh.Power=1
+Zartoo, the Swift
+Zartoo, the Swift
+Arcane Relief
+Arcane Relief
+Arcane Relief
+Clawcloak Swipe
+Clawcloak Swipe
+Clawcloak Swipe
+Cosmicrux | Enh.Capture=1
+Cosmicrux
+Cosmicrux
+Daring Delt | Enh.Discard=1
+Daring Delt | Enh.Discard=1
+Daring Delt
+Hoarding the Goods | Enh.Discard=1
+Hoarding the Goods
+Hoarding the Goods
+Ley Lines
+Ley Lines
+Ley Lines | Enh.Amber=1
+Pip the Pilferer
+Pip the Pilferer
+Pip the Pilferer | Enh.Capture=2; Enh.Damage=1
+Ria Bevy Gress
+Ria Bevy Gress
+Ria Bevy Gress | Enh.Power=1
+Shadow Gloomcoil
+Shadow Gloomcoil
+Shadow Gloomcoil
+Snapper Dyn
+Snapper Dyn
+Snapper Dyn
+Sparkscheme
+Sparkscheme
+Sparkscheme | Enh.Damage=1
+Vanguard Wounds
+Vanguard Wounds
+Vanguard Wounds
+Boosted B4-RRY | Enh.Draw=1; GiganticSupport=Digging Up the Monster
+Bulleteye | Enh.Power=1
+Cheval de Frise
+Easy Marks
+Finishing Blow
+Honorable Abagnale
+Keep the Change
+Luis Compre
+Ransom
+Rein and Cycle
+Rigged Lottery
+Routine Job
+Selwyn the Fence
+Sneklifter
+Widespread Corruption
+Blank Check
+Blank Check
+Blatant Thievery
+Blatant Thievery
+Chain Gang
+Chain Gang
+Counterfeit Controversy
+Counterfeit Controversy
+Ditch the Loot | Enh.Discard=1
+Ditch the Loot
+Ox Sarbane
+Ox Sarbane
+Perplexing Sophistry
+Perplexing Sophistry
+Reckless Rizzo
+Reckless Rizzo
+Subtle Chain
+Subtle Chain | Enh.Discard=1
+The Watch
+The Watch
+Too Much to Protect
+Too Much to Protect
+Vaelra Whisperfang | Enh.Power=1
+Vaelra Whisperfang
+Victor Flux
+Victor Flux
+Achromatic Basilisk
+Achromatic Basilisk
+Achromatic Basilisk
+Caught You Napping | Enh.Capture=1
+Caught You Napping
+Caught You Napping
+Clay More
+Clay More | Enh.Capture=1
+Clay More
+Colt Sleven
+Colt Sleven | Enh.Power=1
+Colt Sleven | Enh.Capture=1
+Fallguy
+Fallguy
+Fallguy
+Grammy Taps
+Grammy Taps
+Grammy Taps
+Life for a Life
+Life for a Life
+Life for a Life
+Nightmare Urchin
+Nightmare Urchin | Enh.Damage=1
+Nightmare Urchin | Enh.Power=1
+Pincher Malloy
+Pincher Malloy | Enh.Power=1
+Pincher Malloy | Enh.Capture=1
+Pyrotechnic Flash
+Pyrotechnic Flash
+Pyrotechnic Flash | Enh.Draw=1
+Take a Break
+Take a Break
+Take a Break | Enh.Damage=1
+Throwing Stars
+Throwing Stars
+Throwing Stars
+Aviatrix Virtuosa
+Cloudburst Command
+Flip Stallard | Enh.Damage=1
+Forged Bolt
+Han Peregrine
+Long Way Home
+Malforge | Enh.Power=1
+Maqui Expedition
+Razors Gambit
+Recreational Jettison
+Refined Adhesive | Enh.Capture=1
+Universal Welcome | Enh.Discard=1
+Viscount of Aerys | Enh.Capture=1; Enh.Damage=1
+Zomok | Enh.Power=1; GiganticSupport=Build Your Champion
+mber Airhart
+Cabochon
+Cabochon
+Edge of the World
+Edge of the World
+Embered Purse
+Embered Purse
+Gilt Em Good
+Gilt Em Good
+Hannibals Mark
+Hannibals Mark
+Navigator Ketarr
+Navigator Ketarr
+Pirate Champion
+Pirate Champion
+Red Skies
+Red Skies
+Silver Linings
+Silver Linings
+Sir Lorcas | Enh.Discard=1
+Sir Lorcas
+Tur-bo-prop
+Tur-bo-prop
+Ty Lourd | Enh.Power=1
+Ty Lourd
+Against All Flags
+Against All Flags
+Against All Flags
+Barrel Roll
+Barrel Roll
+Barrel Roll
+Bloodwing
+Bloodwing | Enh.Power=1
+Bloodwing
+Cold Ropes
+Cold Ropes
+Cold Ropes
+Deep Blue Bryn
+Deep Blue Bryn | Enh.Capture=1; Enh.Power=1
+Deep Blue Bryn
+Jeen Peary
+Jeen Peary | Enh.Amber=1; Enh.Capture=1
+Jeen Peary
+Jump Start
+Jump Start
+Jump Start
+Leftenant Chars
+Leftenant Chars
+Leftenant Chars
+Prop Dusting
+Prop Dusting
+Prop Dusting
+Remmi Hound
+Remmi Hound
+Remmi Hound | Enh.Power=1
+Ruby Rackham
+Ruby Rackham | Enh.Power=1
+Ruby Rackham
+Skulking Saboteurs
+Skulking Saboteurs
+Skulking Saboteurs
+Brackish Shoreline
+Corrode
+Dazed and Confused
+Deep Priest Glebe | Enh.Power=1
+Flash Freeze
+Hydrogan | GiganticSupport=Build Your Champion
+Lateral Shift
+Plunder | Enh.Capture=1
+Sand In Your Eye
+Sibyl Waimare
+Starpatch
+Thalassophobia
+The Chosen One | Enh.Damage=1
+Thing from the Deep
+Weak Link
+Addlefish
+Addlefish
+Allusions of Grandeur
+Allusions of Grandeur | Enh.Capture=1
+Azure Basin Outpost
+Azure Basin Outpost
+Catch and Release | Enh.Discard=1
+Catch and Release
+Dreamcall
+Dreamcall
+Fathomshare
+Fathomshare
+Hukaru Icefin
+Hukaru Icefin
+Kaipo
+Kaipo
+Malina
+Malina
+Sparkfist | Enh.Power=1
+Sparkfist
+Tsunami
+Tsunami
+Under Pressure
+Under Pressure
+Abyssal Sight
+Abyssal Sight
+Abyssal Sight
+Brine Reckoning
+Brine Reckoning
+Brine Reckoning
+Call of the Void
+Call of the Void
+Call of the Void
+Frigorific Rod
+Frigorific Rod
+Frigorific Rod
+Hemogrith
+Hemogrith | Enh.Power=1
+Hemogrith | Enh.Power=1
+Keenu
+Keenu
+Keenu | Enh.Power=1
+Knuckler | Enh.Power=1
+Knuckler
+Knuckler
+Paralysis Synan
+Paralysis Synan
+Paralysis Synan
+Priestess Leilani
+Priestess Leilani
+Priestess Leilani | Enh.Capture=1
+Siphon Maw
+Siphon Maw | Enh.Power=1
+Siphon Maw
+Slapdash Enamel
+Slapdash Enamel
+Slapdash Enamel
+"Bubbles"
+"Bubbles"
+"Bubbles" | Enh.Power=1

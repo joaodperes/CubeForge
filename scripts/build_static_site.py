@@ -1,0 +1,346 @@
+"""Build the browser-only CubeForge draft/deckbuilder for static hosting.
+
+The canonical cube lists and bundled metadata remain under data/. This script turns
+those inputs into compact, deterministic JSON bundles and copies just the images used
+by the shipped web presets into the output site directory.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+from urllib.parse import quote, urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.cube_definition import read_cube_definition
+from scripts.cube_generator import ENH_KEYS, generate_cube
+from scripts.mechanics import (
+    DEFAULT_LINKED_CARDS,
+    HOUSE_ICON_FILENAMES,
+    TOKEN_NAMES,
+    display_text,
+    house_display_name,
+    normalized_title,
+    resolve_card_image_path,
+)
+from scripts.paths import (
+    CARD_DATA_PATH,
+    CARD_IMAGES_DIR,
+    CUBE_LISTS,
+    CUBE_PRESETS,
+    ENHANCEMENT_ICONS_DIR,
+    HOUSE_ICONS_DIR,
+)
+
+
+# The catalog is the only preset list; paths.py has already removed entries whose
+# matching data/cubes/<name>.txt recipe is missing.
+PRESETS = tuple(
+    preset['name'] for preset in CUBE_PRESETS if preset.get('includeInLab', True)
+)
+
+
+def _safe_image_url(value: str) -> str:
+    """Retain only HTTPS fallback art URLs from the bundled metadata."""
+    if not value:
+        return ''
+    parsed = urlsplit(value)
+    return value if parsed.scheme == 'https' and parsed.netloc else ''
+
+
+def _bundle_card(pool_row: dict, site_root: Path, copied_images: set[str]) -> dict:
+    relative_image = ''
+    source_image = CARD_IMAGES_DIR / pool_row['img_path']
+    if source_image.is_file():
+        relative_path = Path(pool_row['img_path'])
+        destination = site_root / 'assets' / 'cards' / relative_path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if relative_path.as_posix() not in copied_images:
+            shutil.copy2(source_image, destination)
+            copied_images.add(relative_path.as_posix())
+        relative_image = 'assets/cards/' + '/'.join(quote(part) for part in relative_path.parts)
+
+    enhancements = {
+        label: int(pool_row['enh_counts'].get(key, 0) or 0)
+        for key, label in ENH_KEYS
+    }
+    return {
+        'copyId': pool_row['copy_id'],
+        'title': display_text(pool_row['title']),
+        'house': pool_row['house'],
+        'imageHouse': pool_row.get('image_house') or pool_row['house'],
+        'houseOptions': list(pool_row.get('house_options') or []),
+        'isGeneric': bool(pool_row.get('is_generic', False)),
+        'isMaverick': bool(pool_row.get('is_maverick', False)),
+        'cardType': pool_row['card_type'],
+        'image': relative_image,
+        'imageUrl': '' if relative_image else _safe_image_url(pool_row.get('img_url', '')),
+        'isToken': pool_row['is_token'] == 'Yes',
+        'isGigantic': pool_row['is_gigantic'] == 'Yes',
+        'rarity': pool_row['rarity'],
+        'linkedCards': [display_text(title) for title in pool_row['linked_cards']],
+        'amber': int(pool_row['amber'] or 0),
+        'enhancements': enhancements,
+        'stats': {
+            'amberControl': pool_row['amber_control'],
+            'expectedAmber': pool_row['expected_amber'],
+            'artifactControl': pool_row['artifact_control'],
+            'creatureControl': pool_row['creature_control'],
+            'efficiency': pool_row['efficiency'],
+            'recursion': pool_row['recursion'],
+        },
+    }
+
+
+def _bundle_linked_card(
+    title: str,
+    cards_by_title: dict[str, dict],
+    site_root: Path,
+    copied_images: set[str],
+) -> dict:
+    """Copy local art and preview metadata for a linked, non-draftable card."""
+    card = cards_by_title.get(normalized_title(title), {})
+    raw_houses = card.get('houses') or card.get('house') or []
+    if isinstance(raw_houses, str):
+        raw_houses = [raw_houses]
+    houses = list(dict.fromkeys(
+        str(house).strip() for house in raw_houses if str(house).strip()
+    )) if isinstance(raw_houses, (list, tuple)) else []
+    image_house = houses[0] if houses else ''
+    image_path = ''
+    if card:
+        source_image = resolve_card_image_path(
+            CARD_IMAGES_DIR,
+            image_house,
+            title,
+            candidate_houses=houses,
+        )
+        if source_image is not None:
+            try:
+                relative_path = source_image.relative_to(CARD_IMAGES_DIR)
+                destination = site_root / 'assets' / 'cards' / relative_path
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                if relative_path.as_posix() not in copied_images:
+                    shutil.copy2(source_image, destination)
+                    copied_images.add(relative_path.as_posix())
+                image_path = 'assets/cards/' + '/'.join(quote(part) for part in relative_path.parts)
+                image_house = relative_path.parts[0] if relative_path.parts else image_house
+            except ValueError:
+                pass
+    return {
+        'title': display_text(card.get('cardTitle') or title),
+        'house': image_house,
+        'imageHouse': image_house,
+        'houseOptions': houses,
+        'cardType': str(card.get('cardType') or ''),
+        'image': image_path,
+        'imageUrl': _safe_image_url(str(card.get('imageUrl') or card.get('image_url') or '')),
+        'amber': int(card.get('amber') or 0),
+        'isGigantic': False,
+        'linkedCards': [],
+        'enhancements': {label: 0 for _key, label in ENH_KEYS},
+    }
+
+
+def _bundle_linked_packages(
+    cards_by_title: dict[str, dict],
+    site_root: Path,
+    copied_images: set[str],
+) -> list[dict]:
+    """Build the Info-page package catalog from the canonical linked-card registry."""
+    packages = []
+    for trigger, companion_titles in DEFAULT_LINKED_CARDS.items():
+        trigger_card = _bundle_linked_card(trigger, cards_by_title, site_root, copied_images)
+        trigger_card['linkedCards'] = list(companion_titles)
+        packages.append({
+            'trigger': trigger_card,
+            'companions': [
+                _bundle_linked_card(title, cards_by_title, site_root, copied_images)
+                for title in companion_titles
+            ],
+        })
+    return packages
+
+
+def _house_icon_asset(house: str) -> str:
+    filename = HOUSE_ICON_FILENAMES.get(house, f'{house.casefold()}.png')
+    if not (HOUSE_ICONS_DIR / filename).is_file():
+        return ''
+    return 'assets/houses/' + quote(filename)
+
+
+def _bundle_filler_tokens(
+    cards_by_title: dict[str, dict],
+    site_root: Path,
+    copied_images: set[str],
+) -> list[dict]:
+    """Build filler-token reference data from mechanics.TOKEN_NAMES and card metadata."""
+    return [
+        {
+            'house': house,
+            'houseName': house_display_name(house),
+            'houseIcon': _house_icon_asset(house),
+            'token': _bundle_linked_card(title, cards_by_title, site_root, copied_images),
+        }
+        for house, title in TOKEN_NAMES.items()
+    ]
+
+
+def build_site(output_dir: str | Path) -> Path:
+    """Create a ready-to-publish static site and return its directory."""
+    site_root = Path(output_dir).expanduser().resolve()
+    if site_root == ROOT or ROOT not in site_root.parents:
+        raise ValueError(f'Output must be a child directory of the repository, not {site_root}')
+    if site_root.exists():
+        shutil.rmtree(site_root)
+    site_root.mkdir(parents=True)
+
+    web_root = ROOT / 'web'
+    for filename in ('index.html', 'app.js', 'styles.css', 'favicon.svg'):
+        shutil.copy2(web_root / filename, site_root / filename)
+
+    for name, source in (
+        ('houses', HOUSE_ICONS_DIR),
+        ('enhancements', ENHANCEMENT_ICONS_DIR),
+    ):
+        destination = site_root / 'assets' / name
+        if source.is_dir():
+            shutil.copytree(source, destination)
+
+    data_root = site_root / 'data'
+    data_root.mkdir(parents=True, exist_ok=True)
+    copied_images: set[str] = set()
+    card_records = json.loads(CARD_DATA_PATH.read_text(encoding='utf-8'))
+    cards_by_title: dict[str, dict] = {}
+    for card in card_records:
+        if isinstance(card, dict) and card.get('cardTitle'):
+            cards_by_title.setdefault(normalized_title(card['cardTitle']), card)
+
+    site_presets = [
+        preset for preset in CUBE_PRESETS
+        if preset['name'] in PRESETS
+        and preset['name'] in CUBE_LISTS
+        and CUBE_LISTS[preset['name']].is_file()
+    ]
+    if not site_presets:
+        raise ValueError('No CubeForge Lab presets have matching data/cubes/<name>.txt recipes.')
+    (data_root / 'presets.json').write_text(
+        json.dumps(site_presets, ensure_ascii=False, separators=(',', ':')),
+        encoding='utf-8',
+    )
+    linked_packages = _bundle_linked_packages(cards_by_title, site_root, copied_images)
+    (data_root / 'linked-packages.json').write_text(
+        json.dumps(linked_packages, ensure_ascii=False, separators=(',', ':')),
+        encoding='utf-8',
+    )
+    filler_tokens = _bundle_filler_tokens(cards_by_title, site_root, copied_images)
+    (data_root / 'filler-tokens.json').write_text(
+        json.dumps(filler_tokens, ensure_ascii=False, separators=(',', ':')),
+        encoding='utf-8',
+    )
+
+    for preset_entry in site_presets:
+        preset = preset_entry['name']
+        recipe = CUBE_LISTS[preset]
+        definition = read_cube_definition(recipe, cards=card_records)
+        manual_available = bool(definition['manual_enhancements'])
+        with tempfile.TemporaryDirectory(prefix='cubeforge-static-') as temp_dir:
+            temp_root = Path(temp_dir)
+            diagnostics = generate_cube(
+                cards_txt=recipe,
+                cards_json=CARD_DATA_PATH,
+                output_md=temp_root / f'{preset}-automatic.md',
+                log_file=temp_root / f'{preset}-automatic.log',
+                cards_dir=CARD_IMAGES_DIR,
+                stats_csv=None,
+                enable_enhancements=True,
+                seed=42,
+                skip_images=True,
+                manual_enhancements=False,
+            )
+            manual_diagnostics = None
+            if manual_available:
+                manual_diagnostics = generate_cube(
+                    cards_txt=recipe,
+                    cards_json=CARD_DATA_PATH,
+                    output_md=temp_root / f'{preset}-manual.md',
+                    log_file=temp_root / f'{preset}-manual.log',
+                    cards_dir=CARD_IMAGES_DIR,
+                    stats_csv=None,
+                    enable_enhancements=True,
+                    seed=42,
+                    skip_images=True,
+                    manual_enhancements=True,
+                )
+
+        records = [
+            _bundle_card(row, site_root, copied_images)
+            for row in diagnostics['pool']
+        ]
+        manual_records = [
+            _bundle_card(row, site_root, copied_images)
+            for row in manual_diagnostics['pool']
+        ] if manual_diagnostics else None
+        gigantic_support_pool = [
+            display_text(title) for title in diagnostics['gigantic_support_pool']
+        ]
+        linked_titles = sorted({
+            companion
+            for row in diagnostics['pool']
+            for companion in row.get('linked_cards', [])
+        } | set(diagnostics['gigantic_support_pool']))
+        linked_details = {
+            display_text(title): _bundle_linked_card(title, cards_by_title, site_root, copied_images)
+            for title in linked_titles
+        }
+        bundle = {
+            'preset': preset,
+            'seed': 42,
+            'manualAssignmentsAvailable': manual_available,
+            'manualAssignmentSource': recipe.name if manual_available else '',
+            'manualGiganticSupportsAvailable': bool(definition['manual_gigantic_supports']),
+            'enhancementInventory': {
+                label: int(diagnostics['enhancement_inventory'].get(key, 0))
+                for key, label in ENH_KEYS
+            },
+            'giganticSupportPool': gigantic_support_pool,
+            'linkedCardDetails': linked_details,
+            'cards': records,
+        }
+        if manual_records is not None:
+            bundle['manualCards'] = manual_records
+        (data_root / f'{preset}.json').write_text(
+            json.dumps(bundle, ensure_ascii=False, separators=(',', ':')),
+            encoding='utf-8',
+        )
+        if diagnostics['missing_titles']:
+            raise RuntimeError(
+                f'{preset} static bundle has unknown cards: {diagnostics["missing_titles"][:10]}'
+            )
+
+    print(f'Built static CubeForge site: {site_root}')
+    print(f'Bundled {len(copied_images)} local card images; no user draft output is created.')
+    return site_root
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        '--output',
+        type=Path,
+        default=ROOT / 'output' / 'site',
+        help='destination directory (must be inside the repository; replaced on rebuild)',
+    )
+    args = parser.parse_args()
+    build_site(args.output)
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

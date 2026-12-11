@@ -1,0 +1,32 @@
+[
+  {
+    "id": 1,
+    "name": "full",
+    "displayName": "Classic",
+    "description": "Curated classic cube with the original seven houses and the standard card list.",
+    "outputStem": "classic-7-house",
+    "includeInLab": true,
+    "defaultInStudio": true,
+    "defaultInLab": false
+  },
+  {
+    "id": 2,
+    "name": "aember-skies",
+    "displayName": "Aember Skies",
+    "description": "A rarity-weighted aember Skies sample across its seven active houses, with verified linked ship packages.",
+    "outputStem": "aember-skies",
+    "includeInLab": true,
+    "defaultInStudio": false,
+    "defaultInLab": false
+  },
+  {
+    "id": 3,
+    "name": "draconian-measures",
+    "displayName": "Draconian Measures",
+    "description": "Rarity-weighted Draconian Measures draft; per-copy enhancements and preset Gigantic supports are frozen in the recipe, with optional seeded support rerolls per draft.",
+    "outputStem": "draconian-measures",
+    "includeInLab": true,
+    "defaultInStudio": false,
+    "defaultInLab": true
+  }
+]
