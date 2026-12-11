@@ -225,7 +225,9 @@ same recipe and metadata. Leave the seed blank for a fresh run.
 - **Update card metadata** refreshes `data/cards.json` from Decks of KeyForge and requires
   `DOK_API_KEY`.
 - **Fetch missing images** uses URLs already in `data/cards.json` and skips valid local files. The
-  selected-cube action checks recipe titles; the all-cards action checks every metadata record.
+  selected-cube action checks recipe titles; the all-cards action checks every metadata record. For
+  Keyteki house-scoped URLs, each eligible house is checked independently so an existing face in
+  one house cannot hide a missing or different face for another house.
 
 Preset names and UI labels come from `data/cube_presets.json`. Add a catalog entry and a matching
 `data/cubes/<name>.txt` recipe to add a preset; entries without recipe files are omitted. A one-off

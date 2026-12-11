@@ -16,8 +16,25 @@ from PIL import Image
 import requests
 
 from .cube_definition import read_cube_titles
-from .mechanics import display_text, normalized_title, resolve_card_image_path, sanitize_filename
+from .mechanics import (
+    card_image_url_for_house,
+    display_text,
+    is_house_scoped_image_url,
+    normalized_title,
+    resolve_card_image_path,
+    sanitize_filename,
+)
 from .paths import CARD_DATA_PATH, CARD_IMAGES_DIR, CUBE_LISTS
+
+
+def _record_houses(row: dict) -> list[str]:
+    """Return a record's distinct house labels without treating a string as an array."""
+    raw = row.get('houses') or row.get('house') or []
+    if isinstance(raw, str):
+        raw = [raw]
+    if not isinstance(raw, (list, tuple)):
+        return []
+    return list(dict.fromkeys(str(house).strip() for house in raw if str(house).strip()))
 
 
 def _choose_records(records: list[dict], titles: list[str] | None) -> tuple[list[dict], list[str]]:
@@ -45,7 +62,8 @@ def _choose_records(records: list[dict], titles: list[str] | None) -> tuple[list
             else:
                 missing.append(display_text(requested) + ' (ambiguous title)')
                 continue
-        house = (row.get('houses') or [row.get('house') or ''])[0]
+        houses = _record_houses(row)
+        house = houses[0] if houses else ''
         selected[(str(house), str(row.get('cardTitle')))] = row
     return list(selected.values()), missing
 
@@ -57,11 +75,13 @@ def fetch_card_images(
     request_timeout: int = 30,
     progress: Callable[[int, int, str], None] | None = None,
 ) -> dict:
-    """Download missing card art and return fetched/skipped/failed counts.
+    """Download missing house-appropriate art and return image counts.
 
     A title list limits work to a cube definition. If ``titles`` is ``None``, all
-    unique card records in cards.json are considered. The data's first house is used
-    as the image subfolder, matching cube generation and asset resolution.
+    unique card records in cards.json are considered. For house-scoped Keyteki URLs,
+    each metadata house is a distinct image task: a valid file for one house must not
+    suppress another house's potentially different printed face. Shared URLs without
+    a house directory are downloaded once under their first metadata house.
     """
     cards_path = Path(cards_json)
     target_root = Path(output_dir)
@@ -77,34 +97,51 @@ def fetch_card_images(
         missing_titles = []
 
     # Stable de-duplication also protects against metadata feeds containing multiple
-    # versions of a title in the future.
-    unique: dict[tuple[str, str], dict] = {}
+    # versions of a title in the future. Keep the full house list in the key because
+    # it determines the per-house image tasks below.
+    unique: dict[tuple[tuple[str, ...], str], dict] = {}
     for row in records:
         title = str(row.get('cardTitle') or '').strip()
-        houses = row.get('houses') or row.get('house') or []
-        house = houses[0] if isinstance(houses, list) and houses else houses if isinstance(houses, str) else ''
-        if title and house:
-            unique.setdefault((str(house), title), row)
-    work = list(unique.values())
+        houses = _record_houses(row)
+        if title and houses:
+            unique.setdefault((tuple(houses), title), row)
+
+    work: list[tuple[dict, str]] = []
+    for row in unique.values():
+        houses = _record_houses(row)
+        base_url = str(row.get('cardTitleUrl') or '').strip()
+        image_houses = houses if is_house_scoped_image_url(base_url) else houses[:1]
+        work.extend((row, house) for house in image_houses)
 
     fetched = skipped = failed = 0
     failures: list[dict] = []
     total = len(work)
     target_root.mkdir(parents=True, exist_ok=True)
 
-    for index, row in enumerate(work, start=1):
+    for index, (row, house) in enumerate(work, start=1):
         title = str(row.get('cardTitle') or '').strip()
-        houses = row.get('houses') or row.get('house') or []
-        house = houses[0] if isinstance(houses, list) and houses else houses if isinstance(houses, str) else ''
-        image_url = str(row.get('cardTitleUrl') or '').strip()
+        base_url = str(row.get('cardTitleUrl') or '').strip()
+        image_url = card_image_url_for_house(base_url, house)
         if not title or not house or not image_url.startswith(('https://', 'http://')):
             failed += 1
-            failures.append({'title': display_text(title), 'reason': 'Missing title, house, or usable cardTitleUrl'})
+            failures.append({
+                'title': display_text(title),
+                'house': house,
+                'reason': 'Missing title, house, or usable cardTitleUrl',
+            })
             if progress:
                 progress(index, total, display_text(title))
             continue
 
-        existing = resolve_card_image_path(target_root, str(house), title)
+        # Check only this house's destination. Falling back to another eligible
+        # house here is exactly how an existing Rebels face used to hide a missing
+        # Mars-specific Shark Bait download.
+        existing = resolve_card_image_path(
+            target_root,
+            house,
+            title,
+            allow_candidate_houses=False,
+        )
         if existing is not None and existing.stat().st_size > 0:
             try:
                 with Image.open(existing) as image:
@@ -117,7 +154,7 @@ def fetch_card_images(
                 # An invalid/partial file is repaired from the source URL below.
                 pass
 
-        destination = target_root / str(house) / f'{sanitize_filename(title)}.png'
+        destination = target_root / house / f'{sanitize_filename(title)}.png'
         try:
             response = requests.get(image_url, timeout=request_timeout)
             response.raise_for_status()
@@ -133,7 +170,7 @@ def fetch_card_images(
             fetched += 1
         except Exception as exc:
             failed += 1
-            failures.append({'title': display_text(title), 'reason': str(exc)})
+            failures.append({'title': display_text(title), 'house': house, 'reason': str(exc)})
         finally:
             if progress:
                 progress(index, total, display_text(title))
@@ -154,7 +191,7 @@ def main(argv=None) -> int:
     parser.add_argument('--cards-json', type=Path, default=CARD_DATA_PATH)
     parser.add_argument('--output-dir', type=Path, default=CARD_IMAGES_DIR)
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument('--all', action='store_true', help='Check every unique house/card title in cards.json')
+    group.add_argument('--all', action='store_true', help='Check every card and house-specific image in cards.json')
     group.add_argument('--list', type=Path, help='Check titles from one cube definition text file')
     group.add_argument('--preset', choices=list(CUBE_LISTS))
     args = parser.parse_args(argv)

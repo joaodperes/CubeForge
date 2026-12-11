@@ -48,8 +48,10 @@ from scripts.mechanics import (
     assign_random_gigantic_supports,
     LINKED_CARDS_PATH,
     canonical_text,
+    card_image_url_for_house,
     display_text,
     is_gigantic_card,
+    is_house_scoped_image_url,
     card_deck_slots,
     normalized_title,
     requires_house_icon_overlay,
@@ -631,19 +633,99 @@ class DraftAndMechanicsTests(unittest.TestCase):
             self.assertIn('left: 2.5%', styles)
             self.assertIn('className = \'card-enhancement-stack\'', app_js)
 
-    def test_houseless_skybeasts_keep_assigned_house_badges(self):
+    def test_cube_generation_uses_assigned_house_specific_face(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            recipe = base / 'cube.txt'
+            metadata = base / 'cards.json'
+            cards_dir = base / 'assets' / 'cards'
+            recipe.write_text('Mars Anchor\nShark Bait\n', encoding='utf-8')
+            metadata.write_text(json.dumps([
+                {'cardTitle': 'Mars Anchor', 'houses': ['Mars'], 'cardType': 'Creature'},
+                {
+                    'cardTitle': 'Shark Bait',
+                    'houses': ['IronyxRebels', 'Mars'],
+                    'cardType': 'Action',
+                    'cardTitleUrl': (
+                        'https://keyforge-card-images.s3-us-west-2.amazonaws.com/'
+                        'card-images-houses/ironyxrebels/shark-bait.png'
+                    ),
+                },
+            ]), encoding='utf-8')
+            rebels_path = cards_dir / 'IronyxRebels' / 'Shark_Bait.png'
+            rebels_path.parent.mkdir(parents=True)
+            Image.new('RGBA', (4, 4), 'red').save(rebels_path)
+
+            diagnostics = generate_cube(
+                cards_txt=recipe,
+                cards_json=metadata,
+                output_md=base / 'cube.md',
+                log_file=base / 'cube.log',
+                cards_dir=cards_dir,
+                stats_csv=None,
+                seed=19,
+                skip_images=True,
+            )
+
+            shark_bait = next(row for row in diagnostics['pool'] if row['title'] == 'Shark Bait')
+            self.assertEqual(shark_bait['house'], 'Mars')
+            self.assertEqual(shark_bait['image_house'], 'Mars')
+            self.assertEqual(shark_bait['img_path'], 'Mars/Shark_Bait.png')
+            self.assertEqual(
+                shark_bait['img_url'],
+                'https://keyforge-card-images.s3-us-west-2.amazonaws.com/'
+                'card-images-houses/mars/shark-bait.png',
+            )
+            self.assertIsNone(resolve_card_image_path(
+                cards_dir,
+                'Mars',
+                'Shark Bait',
+                candidate_houses=['IronyxRebels'],
+                allow_candidate_houses=False,
+            ))
+
+    def test_shark_bait_mars_art_is_a_distinct_house_face(self):
+        cards_dir = ROOT / 'assets' / 'cards'
+        rebels = cards_dir / 'IronyxRebels' / 'Shark_Bait.png'
+        mars = cards_dir / 'Mars' / 'Shark_Bait.png'
+        self.assertTrue(rebels.is_file())
+        self.assertTrue(mars.is_file())
+        self.assertNotEqual(rebels.read_bytes(), mars.read_bytes())
+        self.assertEqual(
+            resolve_card_image_path(
+                cards_dir,
+                'Mars',
+                'Shark Bait',
+                candidate_houses=['IronyxRebels', 'Mars'],
+                allow_candidate_houses=False,
+            ),
+            mars,
+        )
+
+    def test_generic_multihouse_cards_keep_assigned_house_badges(self):
         records = json.loads((ROOT / 'data' / 'cards.json').read_text(encoding='utf-8'))
-        red_drake = next(card for card in records if card.get('cardTitle') == 'Red mberdrake')
-        icarus = next(card for card in records if card.get('cardTitle') == 'Icarus 2.0')
-        self.assertTrue(requires_house_icon_overlay(red_drake))
-        self.assertTrue(requires_house_icon_overlay(icarus))
+        by_title = {card.get('cardTitle'): card for card in records}
+        card_specs = (
+            ('Naja', 'Dis', 'Dis Anchor', 'Mars'),
+            ('Hungry Hippogriff', 'Brobnar', 'Brobnar Anchor', 'Skyborn'),
+            ('Red mberdrake', 'Mars', 'Mars Anchor', 'Skyborn'),
+            ('Volax', 'Skyborn', 'Skyborn Anchor', 'Mars'),
+            ('Icarus 2.0', 'Skyborn', 'Skyborn Anchor', 'Mars'),
+        )
+        for title, _house, _anchor, alternate_house in card_specs:
+            card = by_title[title]
+            self.assertTrue(requires_house_icon_overlay(card), title)
+            self.assertIn(alternate_house, card['houses'])
+            source_slug = card['cardTitleUrl'].rsplit('/', 1)[-1]
+            alternate_url = card_image_url_for_house(card['cardTitleUrl'], alternate_house)
+            self.assertIn(f'/card-images-houses/{alternate_house.lower()}/', alternate_url)
+            self.assertTrue(alternate_url.endswith(source_slug))
         self.assertTrue(requires_house_icon_overlay('Red Æmberdrake'))
         self.assertFalse(requires_house_icon_overlay('Titan Sentry'))
 
-        for card, house, anchor_title in (
-            (red_drake, 'Mars', 'Mars Anchor'),
-            (icarus, 'Skyborn', 'Skyborn Anchor'),
-        ):
+        for title, house, anchor_title, _alternate_house in card_specs:
+            card = by_title[title]
+            self.assertIn(house, card['houses'])
             with tempfile.TemporaryDirectory() as folder:
                 base = Path(folder)
                 recipe = base / 'cube.txt'
@@ -667,7 +749,6 @@ class DraftAndMechanicsTests(unittest.TestCase):
                 bundled = _bundle_card(row, base / 'site', set())
 
             self.assertEqual(row['house'], house)
-            self.assertEqual(row['image_house'], house)
             self.assertTrue(row['always_show_house_badge'])
             self.assertTrue(bundled['alwaysShowHouseBadge'])
 
@@ -1138,6 +1219,84 @@ class DraftAndMechanicsTests(unittest.TestCase):
             self.assertEqual(report['downloaded'], 0)
             self.assertEqual(report['failed'], 0)
 
+    def test_house_scoped_image_urls_change_only_the_house_directory(self):
+        shark_bait_url = (
+            'https://keyforge-card-images.s3-us-west-2.amazonaws.com/'
+            'card-images-houses/ironyxrebels/shark-bait.png?size=large#front'
+        )
+        self.assertTrue(is_house_scoped_image_url(shark_bait_url))
+        self.assertEqual(
+            card_image_url_for_house(shark_bait_url, 'Mars'),
+            'https://keyforge-card-images.s3-us-west-2.amazonaws.com/'
+            'card-images-houses/mars/shark-bait.png?size=large#front',
+        )
+        self.assertEqual(card_image_url_for_house(shark_bait_url, 'IronyxRebels'), shark_bait_url)
+
+        # The card's URL slug is canonical source data; it is not regenerated from
+        # the display title, which may contain a ligature or imperfect metadata text.
+        red_drake_url = (
+            'https://keyforge-card-images.s3-us-west-2.amazonaws.com/'
+            'card-images-houses/mars/red-aemberdrake.png'
+        )
+        self.assertEqual(
+            card_image_url_for_house(red_drake_url, 'Skyborn'),
+            'https://keyforge-card-images.s3-us-west-2.amazonaws.com/'
+            'card-images-houses/skyborn/red-aemberdrake.png',
+        )
+        self.assertFalse(is_house_scoped_image_url('https://example.invalid/shared.png'))
+        self.assertEqual(
+            card_image_url_for_house('https://example.invalid/shared.png', 'Mars'),
+            'https://example.invalid/shared.png',
+        )
+
+    def test_house_scoped_image_fetcher_checks_each_house_even_if_first_exists(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            metadata = root / 'cards.json'
+            url = (
+                'https://keyforge-card-images.s3-us-west-2.amazonaws.com/'
+                'card-images-houses/ironyxrebels/shark-bait.png'
+            )
+            metadata.write_text(json.dumps([{
+                'cardTitle': 'Shark Bait',
+                'houses': ['IronyxRebels', 'Mars'],
+                'cardTitleUrl': url,
+            }]), encoding='utf-8')
+            rebels_path = root / 'assets' / 'IronyxRebels' / 'Shark_Bait.png'
+            rebels_path.parent.mkdir(parents=True)
+            Image.new('RGBA', (4, 4), 'red').save(rebels_path)
+            mars_png = BytesIO()
+            Image.new('RGBA', (4, 4), 'blue').save(mars_png, format='PNG')
+
+            class Response:
+                def __init__(self, content):
+                    self.content = content
+
+                @staticmethod
+                def raise_for_status():
+                    return None
+
+            mars_url = url.replace('/ironyxrebels/', '/mars/')
+            with patch(
+                'scripts.fetch_card_images.requests.get',
+                return_value=Response(mars_png.getvalue()),
+            ) as get:
+                report = fetch_card_images(
+                    metadata,
+                    root / 'assets',
+                    titles=['Shark Bait'],
+                )
+
+            get.assert_called_once_with(mars_url, timeout=30)
+            mars_path = root / 'assets' / 'Mars' / 'Shark_Bait.png'
+            self.assertTrue(mars_path.is_file())
+            self.assertEqual(report['considered'], 2)
+            self.assertEqual(report['skipped_existing'], 1)
+            self.assertEqual(report['downloaded'], 1)
+            self.assertEqual(report['failed'], 0)
+            with Image.open(mars_path) as image:
+                self.assertEqual(image.getpixel((0, 0)), (0, 0, 255, 255))
+
     def test_image_fetcher_keeps_ligature_in_canonical_asset_filename(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1414,6 +1573,8 @@ class DraftAndMechanicsTests(unittest.TestCase):
             index_html = (site / 'index.html').read_text(encoding='utf-8')
             self.assertIn('data-tab="info-view"', index_html)
             self.assertIn('id="info-view"', index_html)
+            self.assertIn('Keyteki', index_html)
+            self.assertIn('assets/enhancements/KEYTEKI-NOTICE.md', index_html)
             for guide_topic in (
                 'Six rounds, sixty picks', 'House filler tokens',
                 'One copy, one house', 'Draft the trigger; its companions come with it',

@@ -25,7 +25,9 @@ from scripts.mechanics import (
     HOUSE_ICON_FILENAMES,
     TOKEN_NAMES,
     canonical_text,
+    card_image_url_for_house,
     house_display_name,
+    is_house_scoped_image_url,
     normalized_title,
     requires_house_icon_overlay,
     resolve_card_image_path,
@@ -116,12 +118,20 @@ def _bundle_linked_card(
     )) if isinstance(raw_houses, (list, tuple)) else []
     image_house = houses[0] if houses else ''
     image_path = ''
+    source_url = str(
+        card.get('cardTitleUrl') or card.get('imageUrl') or card.get('image_url') or ''
+    )
+    image_url = card_image_url_for_house(source_url, image_house)
     if card:
         source_image = resolve_card_image_path(
             CARD_IMAGES_DIR,
             image_house,
             title,
             candidate_houses=houses,
+            allow_candidate_houses=(
+                not is_house_scoped_image_url(source_url)
+                or requires_house_icon_overlay(card)
+            ),
         )
         if source_image is not None:
             try:
@@ -142,7 +152,7 @@ def _bundle_linked_card(
         'houseOptions': houses,
         'cardType': str(card.get('cardType') or ''),
         'image': image_path,
-        'imageUrl': _safe_image_url(str(card.get('imageUrl') or card.get('image_url') or '')),
+        'imageUrl': _safe_image_url(image_url),
         'amber': int(card.get('amber') or 0),
         'isGigantic': False,
         'alwaysShowHouseBadge': requires_house_icon_overlay(card),

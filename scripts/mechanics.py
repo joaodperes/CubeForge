@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import re
 import unicodedata
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 # Selected filler tokens used by the deckbuilder. Ouboros is intentionally not mapped
 # yet: it is present in the updated card database, but its filler token is still pending.
@@ -139,6 +139,39 @@ def sanitize_filename(title: str) -> str:
     cleaned = _ILLEGAL_FILENAME_CHARS.sub('', cleaned)
     cleaned = re.sub(r'_+', '_', cleaned).strip('._')
     return cleaned or 'card'
+
+
+def is_house_scoped_image_url(image_url: str | None) -> bool:
+    """Whether a card image URL has a Keyteki per-house directory component."""
+    path = unquote(urlsplit(str(image_url or '').strip()).path)
+    return any(part.casefold() == 'card-images-houses' for part in path.split('/'))
+
+
+def card_image_url_for_house(image_url: str | None, house: str | None) -> str:
+    """Select Keyteki's per-house card-face URL without changing its card slug.
+
+    Keyteki stores house-specific printings below
+    ``card-images-houses/<house>/<card-slug>.png``. Only the house directory is
+    replaced; the source slug (which can intentionally differ from the canonical
+    card title, including Æmber card names) and any query/fragment are preserved.
+    URLs outside that structure remain unchanged.
+    """
+    url = str(image_url or '').strip()
+    if not url or not house:
+        return url
+    parsed = urlsplit(url)
+    if parsed.scheme not in {'http', 'https'} or not parsed.netloc:
+        return url
+
+    house_slug = ''.join(char.casefold() for char in str(house) if char.isalnum())
+    if not house_slug:
+        return url
+    parts = parsed.path.split('/')
+    for index, part in enumerate(parts[:-1]):
+        if unquote(part).casefold() == 'card-images-houses':
+            parts[index + 1] = quote(house_slug, safe='-')
+            return urlunsplit((parsed.scheme, parsed.netloc, '/'.join(parts), parsed.query, parsed.fragment))
+    return url
 
 
 def requires_house_icon_overlay(card: dict | str) -> bool:
@@ -292,12 +325,15 @@ def resolve_card_image_path(
     title: str,
     image_link: str | None = None,
     candidate_houses: list[str] | tuple[str, ...] | None = None,
+    allow_candidate_houses: bool = True,
 ) -> Path | None:
-    """Find local card art, falling back to another metadata-eligible house folder.
+    """Find local art, optionally reusing a shared face from another house folder.
 
-    Flexible-house cards often have one shared image file stored beneath only one
-    house directory. Prefer art in the assigned house, then try the card's other
-    eligible metadata houses rather than rendering a missing-image placeholder.
+    ``candidate_houses`` retains the legacy fallback for shared/multi-house faces.
+    Callers that know the source URL has per-house printings should set
+    ``allow_candidate_houses=False``: borrowing (for example) Ironyx Rebels Shark
+    Bait for a Mars copy silently shows the wrong printed face. An explicit
+    ``image_link`` remains first so generated cube rows keep their resolved asset.
     """
     base = Path(cards_dir)
     candidates: list[Path] = []
@@ -305,7 +341,9 @@ def resolve_card_image_path(
         candidates.append(base / image_link)
     raw_space = title.replace(' ', '_')
     san = sanitize_filename(title)
-    house_candidates = ([house] if house else []) + list(candidate_houses or [])
+    house_candidates = ([house] if house else [])
+    if allow_candidate_houses:
+        house_candidates.extend(candidate_houses or [])
     houses = list(dict.fromkeys(house_candidates))
     for stem in dict.fromkeys([raw_space, san, title.replace("'", '').replace(' ', '_')]):
         for house_name in houses:

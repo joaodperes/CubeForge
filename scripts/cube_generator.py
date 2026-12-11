@@ -13,8 +13,10 @@ import requests
 from .cube_definition import read_cube_definition
 from .mechanics import (
     canonical_text,
+    card_image_url_for_house,
     display_text,
     is_gigantic_card,
+    is_house_scoped_image_url,
     load_linked_cards,
     normalized_title,
     requires_house_icon_overlay,
@@ -483,8 +485,20 @@ def generate_cube(
             img_name = f'{safe_name}.png'
             relative_img_path = f'{house}/{img_name}'
             image_house = house
+            image_url_for_house = card_image_url_for_house(card.get('cardTitleUrl'), house)
+            # A source URL under Keyteki's house-specific image directory may point
+            # to a different printed face for every house. Shared-face cards retain
+            # the cross-house fallback and receive their assigned-house badge.
+            allow_shared_fallback = (
+                not is_house_scoped_image_url(card.get('cardTitleUrl'))
+                or requires_house_icon_overlay(card)
+            )
             existing_img = resolve_card_image_path(
-                cards_dir, house, title, candidate_houses=house_options,
+                cards_dir,
+                house,
+                title,
+                candidate_houses=house_options,
+                allow_candidate_houses=allow_shared_fallback,
             )
             if existing_img is not None:
                 try:
@@ -551,7 +565,7 @@ def generate_cube(
                 'max_enh': max_enh,
                 'current_enh_total': sum(enhancement_counts.values()),
                 'enh_counts': enhancement_counts,
-                'img_url': card.get('cardTitleUrl') or '',
+                'img_url': image_url_for_house,
                 # AERC stats for CubeStats CSV export
                 'amber_control': safe_float(get_field(card, 'extraCardInfo.amberControl', 0.0)),
                 'expected_amber': safe_float(get_field(card, 'extraCardInfo.expectedAmber', 0.0)),
