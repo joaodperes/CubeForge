@@ -1,7 +1,6 @@
 """Tkinter control center for normal CubeForge use."""
 from __future__ import annotations
 
-import json
 import os
 import queue
 import subprocess
@@ -15,7 +14,6 @@ from PIL import ImageTk
 from .cube_definition import read_cube_titles
 from .cubeforge import prepare_cube, refresh_card_database
 from .fetch_card_images import fetch_card_images
-from .mechanics import canonical_text
 from .paths import (
     CARD_DATA_PATH,
     CARD_IMAGES_DIR,
@@ -74,8 +72,7 @@ class CubeForgeApp:
         self.players = tk.StringVar(value='3')
         self.seed = tk.StringVar(value='')
         self.simulations = tk.StringVar(value='10')
-        self.manual_enhancements = tk.BooleanVar(value=False)
-        self.manual_gigantic_supports = tk.BooleanVar(value=True)
+        self.assignment_mode = tk.StringVar(value='as-designed')
 
         ttk.Label(setup, text='Cube list').grid(row=0, column=0, sticky='w', padx=(0, 8), pady=5)
         preset_box = ttk.Combobox(
@@ -99,26 +96,33 @@ class CubeForgeApp:
         ttk.Entry(setup, textvariable=self.seed, width=13).grid(row=1, column=3, sticky='w', pady=5)
         ttk.Label(setup, text='Simulation drafts').grid(row=2, column=0, sticky='w', padx=(0, 8), pady=5)
         ttk.Spinbox(setup, from_=1, to=1000, textvariable=self.simulations, width=7).grid(row=2, column=1, sticky='w', pady=5)
-        ttk.Checkbutton(
-            setup,
-            text='Use manual per-card enhancement assignments from the cube list',
-            variable=self.manual_enhancements,
-        ).grid(row=3, column=0, columnspan=4, sticky='w', pady=(7, 2))
+        ttk.Label(setup, text='Variable-component assignments').grid(
+            row=3, column=0, sticky='nw', padx=(0, 8), pady=(7, 2)
+        )
+        mode_frame = ttk.Frame(setup)
+        mode_frame.grid(row=3, column=1, columnspan=3, sticky='w', pady=(7, 2))
+        ttk.Radiobutton(
+            mode_frame,
+            text='As designed',
+            value='as-designed',
+            variable=self.assignment_mode,
+        ).pack(side='left', padx=(0, 14))
+        ttk.Radiobutton(
+            mode_frame,
+            text='Randomized',
+            value='randomized',
+            variable=self.assignment_mode,
+        ).pack(side='left')
         ttk.Label(
             setup,
-            text='With this enabled, annotate copies as “Card Name | Enh.Draw=1”; unannotated copies get no bonus pips.',
+            text=(
+                'As designed honors recipe House=…, Enh.*=…, Enh.House=…, and GiganticSupport=… annotations; '
+                'unassigned components use their normal seeded defaults. Randomized mode rerolls all variable '
+                'components from the seed. House Enhancement rate is set in the recipe.'
+            ),
             wraplength=self.window_width - 75,
+            justify='left',
         ).grid(row=4, column=0, columnspan=4, sticky='w', pady=(0, 4))
-        ttk.Checkbutton(
-            setup,
-            text='Use the preset Gigantic-support assignments from the cube recipe',
-            variable=self.manual_gigantic_supports,
-        ).grid(row=5, column=0, columnspan=4, sticky='w', pady=(4, 2))
-        ttk.Label(
-            setup,
-            text='Uncheck to assign a support card to each Gigantic at random. The draft seed makes those choices repeatable.',
-            wraplength=self.window_width - 75,
-        ).grid(row=6, column=0, columnspan=4, sticky='w', pady=(0, 4))
 
         actions = ttk.LabelFrame(outer, text='Run CubeForge', padding=12)
         actions.pack(fill='x', pady=(12, 0))
@@ -159,7 +163,7 @@ class CubeForgeApp:
                 'Only the explicit “Update card metadata” action needs DOK_API_KEY in .env. '
                 'Image fetching uses the URLs already in cards.json and skips existing image files. '
                 'Ordinary linked packages require explicit mappings in data/linked_cards.json; links are not inferred. '
-                'Cube-specific candidates and per-copy Gigantic support assignments are declared in each cube recipe; unchecking the option rerolls from that recipe pool. '
+                'Cube-specific Gigantic support pools and per-copy assignments are declared in each cube recipe; randomized mode rerolls supports from that pool. '
                 'Card-data credit: Decks of KeyForge (https://decksofkeyforge.com/). Ghost Galaxy (https://keyforging.com/) owns the KeyForge IP. This is an unofficial fan project, not affiliated with or endorsed by either.'
             ),
             wraplength=self.window_width - 55,
@@ -250,8 +254,7 @@ class CubeForgeApp:
             'preset': key,
             'players': players,
             'seed': seed,
-            'manual_enhancements': self.manual_enhancements.get(),
-            'manual_gigantic_supports': self.manual_gigantic_supports.get(),
+            'assignment_mode': self.assignment_mode.get(),
         }
 
     def _settings_or_error(self) -> dict | None:
@@ -339,12 +342,7 @@ class CubeForgeApp:
                 'CUBEFORGE_NUM_PLAYERS': str(settings['players']),
                 'CUBEFORGE_LOG_DIR': str(PROJECT_ROOT / 'logs'),
                 'CUBEFORGE_PRESET': str(settings['preset']),
-                'CUBEFORGE_MANUAL_GIGANTIC_SUPPORTS': (
-                    '1' if result['manual_gigantic_supports'] else '0'
-                ),
-                'CUBEFORGE_GIGANTIC_SUPPORT_POOL': json.dumps([
-                    canonical_text(title) for title in result['gigantic_support_pool']
-                ]),
+                'CUBEFORGE_ASSIGNMENT_MODE': settings['assignment_mode'],
             })
             if settings['seed'] is not None:
                 env['CUBEFORGE_SEED'] = str(settings['seed'])
@@ -355,14 +353,15 @@ class CubeForgeApp:
             support_note = ''
             if result['gigantic_support_pool']:
                 support_note = (
-                    ' The recipe’s preset per-copy Gigantic-support assignments will be used.'
+                    ' Recipe-pinned Gigantic supports are honored; unpinned copies use seeded fallbacks.'
                     if result['manual_gigantic_supports'] else
-                    ' One support will be selected at random for each physical Gigantic at draft start.'
+                    ' Gigantic supports are selected with replacement from the recipe pool.'
                 )
+            house_pip_count = result['diagnostics']['house_enhancements_assigned']
             return (
                 f"Draft window opened with {result['pool_size']} card copies from "
-                f"{result['output'].name}; {icon_count} bonus icons were assigned from "
-                'the finite inventory granted by source cards and linked companions.'
+                f"{result['output'].name} ({settings['assignment_mode']} mode); "
+                f"{icon_count} standard bonus icons and {house_pip_count} House Enhancements were assigned."
                 + support_note
             )
 

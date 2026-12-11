@@ -18,7 +18,6 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts.cube_definition import read_cube_definition
 from scripts.cube_generator import ENH_KEYS, generate_cube
 from scripts.mechanics import (
     DEFAULT_LINKED_CARDS,
@@ -58,16 +57,29 @@ def _safe_image_url(value: str) -> str:
 
 
 def _bundle_card(pool_row: dict, site_root: Path, copied_images: set[str]) -> dict:
-    relative_image = ''
-    source_image = CARD_IMAGES_DIR / pool_row['img_path']
-    if source_image.is_file():
-        relative_path = Path(pool_row['img_path'])
+    def bundle_image(image_path: str) -> str:
+        if not image_path:
+            return ''
+        relative_path = Path(image_path)
+        source_image = CARD_IMAGES_DIR / relative_path
+        if not source_image.is_file():
+            return ''
         destination = site_root / 'assets' / 'cards' / relative_path
         destination.parent.mkdir(parents=True, exist_ok=True)
         if relative_path.as_posix() not in copied_images:
             shutil.copy2(source_image, destination)
             copied_images.add(relative_path.as_posix())
-        relative_image = 'assets/cards/' + '/'.join(quote(part) for part in relative_path.parts)
+        return 'assets/cards/' + '/'.join(quote(part) for part in relative_path.parts)
+
+    relative_image = bundle_image(pool_row.get('img_path', ''))
+    image_variants = {}
+    for house, variant in (pool_row.get('image_variants') or {}).items():
+        variant_image = bundle_image(variant.get('img_path', ''))
+        image_variants[house] = {
+            'image': variant_image,
+            'imageUrl': '' if variant_image else _safe_image_url(variant.get('img_url', '')),
+            'imageHouse': variant.get('image_house') or house,
+        }
 
     enhancements = {
         label: int(pool_row['enh_counts'].get(key, 0) or 0)
@@ -75,10 +87,13 @@ def _bundle_card(pool_row: dict, site_root: Path, copied_images: set[str]) -> di
     }
     return {
         'copyId': pool_row['copy_id'],
+        'copyIndex': int(pool_row.get('copy_index', 1)),
         'title': canonical_text(pool_row['title']),
         'house': pool_row['house'],
         'imageHouse': pool_row.get('image_house') or pool_row['house'],
         'houseOptions': list(pool_row.get('house_options') or []),
+        'assignmentHouses': list(pool_row.get('assignment_houses') or pool_row.get('house_options') or []),
+        'imageVariants': image_variants,
         'isGeneric': bool(pool_row.get('is_generic', False)),
         'isMaverick': bool(pool_row.get('is_maverick', False)),
         'alwaysShowHouseBadge': bool(pool_row.get('always_show_house_badge', False)),
@@ -91,6 +106,7 @@ def _bundle_card(pool_row: dict, site_root: Path, copied_images: set[str]) -> di
         'linkedCards': [canonical_text(title) for title in pool_row['linked_cards']],
         'amber': int(pool_row['amber'] or 0),
         'enhancements': enhancements,
+        'houseEnhancement': canonical_text(pool_row.get('enh_house') or ''),
         'stats': {
             'amberControl': pool_row['amber_control'],
             'expectedAmber': pool_row['expected_amber'],
@@ -261,45 +277,28 @@ def build_site(output_dir: str | Path) -> Path:
     for preset_entry in site_presets:
         preset = preset_entry['name']
         recipe = CUBE_LISTS[preset]
-        definition = read_cube_definition(recipe, cards=card_records)
-        manual_available = bool(definition['manual_enhancements'])
         with tempfile.TemporaryDirectory(prefix='cubeforge-static-') as temp_dir:
             temp_root = Path(temp_dir)
+            # Keep the as-designed copy in the static bundle. The browser assigns
+            # houses, standard/House enhancements, and random Gigantic supports at
+            # draft start from the user's seed, so rebuilds are not needed to reroll.
             diagnostics = generate_cube(
                 cards_txt=recipe,
                 cards_json=CARD_DATA_PATH,
-                output_md=temp_root / f'{preset}-automatic.md',
-                log_file=temp_root / f'{preset}-automatic.log',
+                output_md=temp_root / f'{preset}-as-designed.md',
+                log_file=temp_root / f'{preset}-as-designed.log',
                 cards_dir=CARD_IMAGES_DIR,
                 stats_csv=None,
                 enable_enhancements=True,
                 seed=42,
                 skip_images=True,
-                manual_enhancements=False,
+                as_designed=True,
             )
-            manual_diagnostics = None
-            if manual_available:
-                manual_diagnostics = generate_cube(
-                    cards_txt=recipe,
-                    cards_json=CARD_DATA_PATH,
-                    output_md=temp_root / f'{preset}-manual.md',
-                    log_file=temp_root / f'{preset}-manual.log',
-                    cards_dir=CARD_IMAGES_DIR,
-                    stats_csv=None,
-                    enable_enhancements=True,
-                    seed=42,
-                    skip_images=True,
-                    manual_enhancements=True,
-                )
 
         records = [
             _bundle_card(row, site_root, copied_images)
             for row in diagnostics['pool']
         ]
-        manual_records = [
-            _bundle_card(row, site_root, copied_images)
-            for row in manual_diagnostics['pool']
-        ] if manual_diagnostics else None
         gigantic_support_pool = [
             canonical_text(title) for title in diagnostics['gigantic_support_pool']
         ]
@@ -314,10 +313,11 @@ def build_site(output_dir: str | Path) -> Path:
         }
         bundle = {
             'preset': preset,
-            'seed': 42,
-            'manualAssignmentsAvailable': manual_available,
-            'manualAssignmentSource': recipe.name if manual_available else '',
-            'manualGiganticSupportsAvailable': bool(definition['manual_gigantic_supports']),
+            'asDesignedAvailable': True,
+            'asDesignedSource': recipe.name,
+            'assignmentMode': 'runtime',
+            'housesInCube': diagnostics['houses_in_cube'],
+            'houseEnhancementRate': diagnostics['house_enhancement_rate'],
             'enhancementInventory': {
                 label: int(diagnostics['enhancement_inventory'].get(key, 0))
                 for key, label in ENH_KEYS
@@ -326,8 +326,6 @@ def build_site(output_dir: str | Path) -> Path:
             'linkedCardDetails': linked_details,
             'cards': records,
         }
-        if manual_records is not None:
-            bundle['manualCards'] = manual_records
         (data_root / f'{preset}.json').write_text(
             json.dumps(bundle, ensure_ascii=False, separators=(',', ':')),
             encoding='utf-8',

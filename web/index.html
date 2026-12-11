@@ -51,15 +51,10 @@
         <span>Draft seed <small>(optional)</small></span>
         <input id="seed-input" type="number" inputmode="numeric" placeholder="Random each run">
       </label>
-      <label id="manual-mode-field" class="control-field checkbox-field" hidden>
-        <span>Enhancement assignments</span>
-        <span class="checkbox-box"><input id="manual-mode-toggle" type="checkbox"><span>Use preset assignments</span></span>
-        <small>Uncheck to distribute the finite inventory at draft start.</small>
-      </label>
-      <label id="support-mode-field" class="control-field checkbox-field" hidden>
-        <span>Gigantic support assignments</span>
-        <span class="checkbox-box"><input id="support-mode-toggle" type="checkbox"><span>Use preset assignments</span></span>
-        <small>Uncheck to assign a support card to each Gigantic at random.</small>
+      <label id="assignment-mode-field" class="control-field checkbox-field" hidden>
+        <span>Variable components</span>
+        <span class="checkbox-box"><input id="as-designed-toggle" type="checkbox" checked><span>Use as-designed assignments</span></span>
+        <small>Uncheck to randomize houses, standard and House Enhancements, and Gigantic supports from the seed.</small>
       </label>
       <button id="start-draft" class="button button-primary" type="button" disabled>Start a draft</button>
     </section>
@@ -191,7 +186,7 @@
             <span class="info-stat"><strong>10</strong> cards per pack</span>
             <span class="info-stat"><strong>60</strong> picks per player</span>
           </div>
-          <p>Each seat starts with six 10-card packs. Choose one card on each pick; bot seats select automatically, and pack direction alternates between rounds. Reusing a draft seed reproduces enhancement placement (unless manual assignments are selected), Draconian Measures support assignment, pack order, and bot choices for the same preset build.</p>
+          <p>Each seat starts with six 10-card packs. Choose one card on each pick; bot seats select automatically, and pack direction alternates between rounds. Reusing a draft seed with the same preset and assignment mode reproduces randomized house placements, standard and House Enhancement placement, Gigantic supports, pack order, and bot choices.</p>
           <p class="info-note">This is a fan-made draft format layered over KeyForge—not an official deck-generation or tournament format.</p>
         </article>
 
@@ -209,7 +204,7 @@
         <article class="panel info-card">
           <p class="eyebrow">HOUSE ASSIGNMENT</p>
           <h3>One copy, one house</h3>
-          <p>When a card has several eligible houses, each physical copy is assigned to exactly one house before drafting. A draft seed makes these placements reproducible for the same cube build.</p>
+          <p>When a card has several eligible houses, each physical copy is assigned to exactly one house before drafting. As-designed mode honors recipe assignments; randomized mode balances eligible houses with a seeded tie-break. House Enhancements add one pip of another house and count toward the five-icon limit.</p>
         </article>
 
         <article class="panel info-card info-card-wide">
@@ -222,7 +217,7 @@
               <tbody id="linked-packages-body"><tr><td colspan="2">Loading the explicit linked-package registry…</td></tr></tbody>
             </table>
           </div>
-          <p class="info-note">Ordinary linked packages use explicit mappings in <code>data/linked_cards.json</code>. Gigantic support candidates and each preset per-copy assignment are declared in that cube’s recipe. Uncheck “Use preset assignments” to choose a support at random, with replacement, from the recipe’s pool when the draft starts.</p>
+          <p class="info-note">Ordinary linked packages use explicit mappings in <code>data/linked_cards.json</code>. Gigantic support candidates and any preset per-copy assignments are declared in that cube’s recipe. The single assignment-mode control applies recipe-authored choices in as-designed mode or rerolls available variable components in randomized mode.</p>
         </article>
 
         <article class="panel info-card">

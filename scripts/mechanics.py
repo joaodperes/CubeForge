@@ -89,6 +89,7 @@ ENHANCEMENT_KEYS: tuple[str, ...] = (
     'Enh.Discard',
     'Enh.Power',  # Draconian Measures +1 Power Counter bonus icon
 )
+HOUSE_ENHANCEMENT_KEY = 'Enh.House'
 DRACONIAN_MEASURES_EXPANSION = 'DRACONIAN_MEASURES'
 # Contributor-editable source of truth for ordinary trigger-to-companion packages.
 # Cube-specific Gigantic supports are declared and assigned in each cube recipe.

@@ -12,6 +12,7 @@ from uuid import uuid4
 from .deckbuilding import auto_build_best_deck
 from .mechanics import (
     ENHANCEMENT_KEYS,
+    HOUSE_ENHANCEMENT_KEY,
     assign_random_gigantic_supports,
     canonical_text,
     card_deck_slots,
@@ -184,6 +185,9 @@ def load_cube_md(md_path) -> list[dict]:
                 ))),
                 0,
             ),
+            HOUSE_ENHANCEMENT_KEY: str(
+                row.get(HOUSE_ENHANCEMENT_KEY, row.get('HouseEnhancement', '')) or ''
+            ).strip(),
         }
         cards.append(cc)
     return cards
@@ -262,6 +266,7 @@ def load_card_stats_from_json(json_path) -> tuple[dict, dict]:
 def enhancement_score(
     candidate,
     current_stats: dict | None = None,
+    top_houses: list[str] | None = None,
 ) -> float:
     """Marginal value of the finite bonus icons assigned to this card copy.
 
@@ -285,6 +290,9 @@ def enhancement_score(
         weights[key] * max(0, safe_int(candidate.get(key, 0)))
         for key in weights
     )
+    house_enhancement = str(candidate.get(HOUSE_ENHANCEMENT_KEY) or '').strip()
+    if house_enhancement:
+        score += 1.15 if house_enhancement in (top_houses or []) else 0.45
     return score
 
 
@@ -413,6 +421,10 @@ def bot_pick(pack, picked_cards, stats, house_map, bot_index: int):
         # 3) House commitment weight (using effective deck slots, including Gigantics/linked)
         slot_count = house_slot_counts.get(house, 0)
         cand_slots = card_deck_slots(candidate) if isinstance(candidate, dict) else 1
+        house_enhancement = (
+            str(candidate.get(HOUSE_ENHANCEMENT_KEY) or '').strip()
+            if isinstance(candidate, dict) else ''
+        )
 
         if slot_count >= 12:
             house_weight = 0.30
@@ -424,6 +436,8 @@ def bot_pick(pack, picked_cards, stats, house_map, bot_index: int):
                 house_weight = 1.0 + min(slot_count, 11) * 0.045
         elif len(top_houses) >= 3:
             house_weight = fourth_house_weight
+            if house_enhancement and house_enhancement in top_houses:
+                house_weight = min(0.80, house_weight + 0.20)
         else:
             house_weight = 1.0
 
@@ -437,7 +451,7 @@ def bot_pick(pack, picked_cards, stats, house_map, bot_index: int):
         stat_value += 0.08 * parse_float(profile.get('recursion', 0.0))
 
         # 5) Finite standard bonus icons assigned from source-card inventory
-        enhancements = enhancement_score(candidate, current_stats)
+        enhancements = enhancement_score(candidate, current_stats, top_houses)
 
         # 6) Special mechanics: Gigantics & Linked packages
         mechanics_bonus = 0.0
@@ -597,6 +611,9 @@ def simulate_drafts(
                 for key in ('amberControl', 'expectedAmber', 'artifactControl', 'creatureControl', 'efficiency', 'recursion'):
                     aerc_totals[key] += parse_float(prof.get(key, 0.0))
                 total_enh_pips_in_decks += sum(entry.get('enhancements', {}).values())
+                total_enh_pips_in_decks += bool(
+                    str(entry.get('house_enhancement') or entry.get(HOUSE_ENHANCEMENT_KEY) or '').strip()
+                )
 
     avg_aerc = {
         key: round(aerc_totals[key] / legal_decks, 2) if legal_decks else 0.0

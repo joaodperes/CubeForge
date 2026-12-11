@@ -36,14 +36,15 @@ from .draft_simulator import (
 )
 from .mechanics import (
     HOUSE_COLORS,
+    HOUSE_ENHANCEMENT_KEY,
     TOKEN_NAMES,
-    assign_random_gigantic_supports,
     card_deck_slots,
     display_text,
     house_display_name,
     is_gigantic_card,
     parse_linked_cards_field,
     resolve_card_image_path,
+    resolve_house_icon_path,
 )
 from .paths import (
     CARD_IMAGES_DIR,
@@ -51,6 +52,7 @@ from .paths import (
     GENERATED_BOT_PICKS_DIR,
     GENERATED_DECKS_DIR,
     GENERATED_DRAFTS_DIR,
+    HOUSE_ICONS_DIR,
     PROJECT_ROOT,
     ensure_runtime_dirs,
     load_local_env,
@@ -59,6 +61,7 @@ from .paths import (
 load_local_env()
 CARD_IMAGE_PATH = Path(os.environ.get('CUBEFORGE_CARDS_DIR', str(CARD_IMAGES_DIR)))
 ICONS_PATH = Path(os.environ.get('CUBEFORGE_ICONS_DIR', str(ENHANCEMENT_ICONS_DIR)))
+HOUSES_PATH = Path(os.environ.get('CUBEFORGE_HOUSES_DIR', str(HOUSE_ICONS_DIR)))
 ENH_ORDER = [
     ('Enh.Amber', 'amber.png'),
     ('Enh.Capture', 'capture.png'),
@@ -157,6 +160,39 @@ def _draw_bonus_connector(
     img.alpha_composite(holder, dest=(base_x, base_y))
 
 
+def render_house_enhancement_icon(
+    house: str,
+    size: int,
+    houses_dir: str | Path = HOUSES_PATH,
+) -> Image.Image:
+    """Return a house logo pip, with a text-free geometric fallback if art is absent."""
+    size = max(1, int(size))
+    icon_path = resolve_house_icon_path(houses_dir, house)
+    if icon_path is not None:
+        try:
+            with Image.open(icon_path) as source:
+                icon = source.convert('RGBA')
+            resampling = getattr(Image, 'Resampling', Image).LANCZOS
+            return icon.resize((size, size), resample=resampling)
+        except Exception:
+            pass
+
+    color = HOUSE_COLORS.get(house, (90, 96, 108))
+    icon = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(icon)
+    draw.ellipse((0, 0, size - 1, size - 1), fill=(*color, 250), outline=(255, 255, 255, 235), width=1)
+    cx = cy = size / 2
+    draw.polygon(
+        [(cx, size * 0.18), (size * 0.82, cy), (cx, size * 0.82), (size * 0.18, cy)],
+        fill=(245, 247, 251, 245),
+    )
+    draw.polygon(
+        [(cx, size * 0.34), (size * 0.66, cy), (cx, size * 0.66), (size * 0.34, cy)],
+        fill=(*color, 255),
+    )
+    return icon
+
+
 def overlay_enhancements_and_badges(
     card_img: Image.Image,
     card_data: dict,
@@ -174,6 +210,7 @@ def overlay_enhancements_and_badges(
 
     printed_amber = max(0, _safe_int(card_data.get('Amber', card_data.get('amber', 0))))
     enh_counts = {k: _safe_int(card_data.get(k, 0)) for k, _ in ENH_ORDER}
+    house_enhancement = str(card_data.get(HOUSE_ENHANCEMENT_KEY, '') or '').strip()
 
     # Keep Keyteki's base anchors, but render its 32px source pips at 28px per
     # 300px card: base (14, 59 + 30a), first pip (20, 69 + 30a), scaled pitch.
@@ -201,13 +238,28 @@ def overlay_enhancements_and_badges(
             icon_cache[key] = loaded
         return loaded
 
-    enhancement_count = sum(max(0, count) for count in enh_counts.values())
+    def get_house_icon(house: str) -> Image.Image:
+        key = ('house-icon', house, icon_size)
+        if icon_cache is not None and key in icon_cache:
+            return icon_cache[key]
+        loaded = render_house_enhancement_icon(house, icon_size, HOUSES_PATH)
+        if icon_cache is not None:
+            icon_cache[key] = loaded
+        return loaded
+
+    enhancement_count = sum(max(0, count) for count in enh_counts.values()) + bool(house_enhancement)
     if enhancement_count and y_start + icon_size <= card_height - 4:
         _draw_bonus_connector(
             img, base_x, base_y, icon_size, enhancement_count, icons_dir
         )
 
     pip_index = 0
+    if house_enhancement:
+        house_pip = get_house_icon(house_enhancement)
+        house_y = y_start + int(round(pip_index * pip_pitch))
+        if house_y + house_pip.height <= card_height - 4:
+            img.alpha_composite(house_pip, dest=(x_pos, house_y))
+        pip_index += 1
     for enh_key, icon_file in ENH_ORDER:
         count = enh_counts.get(enh_key, 0)
         if count > 0:
@@ -263,6 +315,9 @@ def format_card_inspector_text(card: dict, profile: dict | None = None) -> str:
         for key, _ in ENH_ORDER
         if _safe_int(card.get(key, 0)) > 0
     ]
+    house_enhancement = str(card.get(HOUSE_ENHANCEMENT_KEY, '') or '').strip()
+    if house_enhancement:
+        enh_tags.insert(0, f'House: {house_display_name(house_enhancement)}')
     if enh_tags:
         parts.append('Enh: ' + ', '.join(enh_tags))
 
@@ -334,23 +389,8 @@ class DraftUI:
         seed = os.environ.get('CUBEFORGE_SEED')
         seed_value = int(seed) if seed is not None and seed != '' else None
         rng = random.Random(seed_value) if seed_value is not None else random
-        manual_supports = os.environ.get('CUBEFORGE_MANUAL_GIGANTIC_SUPPORTS', '').strip().casefold() in {
-            '1', 'true', 'yes', 'y',
-        }
-        try:
-            support_pool = json.loads(os.environ.get('CUBEFORGE_GIGANTIC_SUPPORT_POOL', '[]'))
-        except json.JSONDecodeError:
-            support_pool = []
-        if not isinstance(support_pool, list) or not all(isinstance(title, str) for title in support_pool):
-            support_pool = []
-        if support_pool and not manual_supports:
-            support_rng = (
-                random.Random(seed_value ^ 0x9E3779B9)
-                if seed_value is not None else random
-            )
-            self.card_pool = assign_random_gigantic_supports(
-                self.card_pool, support_pool, support_rng,
-            )
+        # House, enhancement, and Gigantic-support assignments are already frozen in
+        # the generated cube table; this seed now controls only the draft itself.
         pool_copy = list(self.card_pool)
         rng.shuffle(pool_copy)
         self.packs = [[pool_copy.pop() for _ in range(PACK_SIZE)] for _ in range(self.total_packs)]
@@ -993,6 +1033,9 @@ class DraftUI:
                         for key, _icon in ENH_ORDER:
                             if _safe_int(copy.get(key, 0)) > 0:
                                 tags.append(f'{key[4:]}:{copy.get(key)}')
+                        house_enhancement = str(copy.get(HOUSE_ENHANCEMENT_KEY, '') or '').strip()
+                        if house_enhancement:
+                            tags.append(f'House:{house_display_name(house_enhancement)}')
                         if is_gigantic_card(copy):
                             tags.append('GIGANTIC:2')
                         linked = parse_linked_cards_field(
