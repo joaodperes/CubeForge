@@ -18,7 +18,7 @@ from PIL import Image
 
 from scripts.build_static_site import PRESETS as STATIC_SITE_PRESETS, _bundle_card, build_site
 from scripts.cube_definition import read_cube_definition, read_cube_titles
-from scripts.cube_generator import generate_cube
+from scripts.cube_generator import generate_cube, main as cube_generator_main
 from scripts.cubeforge import prepare_cube
 from scripts.deckbuilding import auto_build_best_deck, build_deck, count_house_slots, export_card
 from scripts.draft_simulator import (
@@ -44,12 +44,15 @@ from scripts.mechanics import (
     DEFAULT_LINKED_CARDS,
     DRACONIAN_MEASURES_EXPANSION,
     ENHANCEMENT_KEYS,
+    HOUSE_ENHANCEMENT_KEY,
     TOKEN_NAMES,
     assign_random_gigantic_supports,
     LINKED_CARDS_PATH,
     canonical_text,
+    card_image_url_for_house,
     display_text,
     is_gigantic_card,
+    is_house_scoped_image_url,
     card_deck_slots,
     normalized_title,
     requires_house_icon_overlay,
@@ -200,6 +203,7 @@ class DraftAndMechanicsTests(unittest.TestCase):
             'Omnipus': ['Tentaclid'] * 4,
             'Thing from the Deep': ['Open the Seal'] * 3,
             'Routine Job': ['Routine Job', 'Routine Job'],
+            'Dreamcall': ['Dreamcall', 'Dreamcall'],
             'Groundbreaking Discovery': [
                 'Reckless Experimentation', 'Rooftop Laboratory', 'Dr. Verokter',
             ],
@@ -237,6 +241,36 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertFalse(by_title['Tomes Gigantica']['big'])
         self.assertTrue(by_title['The Golden Queen']['big'])
         self.assertNotIn('Tomes Gigantica', DEFAULT_LINKED_CARDS)
+
+    def test_self_linked_trigger_adds_exactly_its_declared_extra_copies(self):
+        trigger = {
+            'House': 'Dis', 'CardTitle': 'Self-Link Trigger', 'CopyId': 'trigger-1',
+            'LinkedCards': ['Self-Link Trigger', 'Self-Link Trigger'],
+        }
+        chosen = {
+            'Dis': [trigger] + [
+                {'House': 'Dis', 'CardTitle': f'Dis Filler {index}', 'CopyId': f'dis-{index}'}
+                for index in range(5)
+            ],
+            'Logos': [
+                {'House': 'Logos', 'CardTitle': f'Logos Filler {index}', 'CopyId': f'logos-{index}'}
+                for index in range(6)
+            ],
+            'Brobnar': [
+                {'House': 'Brobnar', 'CardTitle': f'Brobnar Filler {index}', 'CopyId': f'brobnar-{index}'}
+                for index in range(6)
+            ],
+        }
+        deck = build_deck(chosen)
+        linked = [
+            card for card in deck['cards']
+            if card.get('is_linked') and card['card'] == 'Self-Link Trigger'
+        ]
+        self.assertEqual(deck['linked_cards_added'], 2)
+        self.assertEqual(len(linked), 2)
+        self.assertEqual({card['house'] for card in linked}, {'Dis'})
+        self.assertEqual(deck['tokens_per_house']['Dis'], 4)
+        self.assertEqual(len(deck['cards']), 36)
 
     def test_routine_job_self_link_adds_two_extra_copies_in_deck_export(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -587,6 +621,218 @@ class DraftAndMechanicsTests(unittest.TestCase):
                     manual_enhancements=True,
                 )
 
+    def test_variable_assignments_share_as_designed_and_seeded_random_modes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            recipe = base / 'variable-recipe.txt'
+            metadata = base / 'cards.json'
+            recipe.write_text(
+                '# @house-enhancement-rate: 0.5\n'
+                '# @gigantic-support-pool: Support A\n'
+                '# @gigantic-support-pool: Support B\n'
+                'Alpha Anchor\n'
+                'Beta Anchor\n'
+                'Flexible Card | House=HouseBeta; Enh.Draw=1; Enh.House=HouseAlpha\n'
+                'Flexible Card\n'
+                'Big Unit | GiganticSupport=Support A\n'
+                'Big Unit\n',
+                encoding='utf-8',
+            )
+            records = [
+                {
+                    'cardTitle': 'Alpha Anchor', 'houses': ['HouseAlpha'], 'cardType': 'Creature',
+                    'amber': 4, 'extraCardInfo': {'enhancementAmber': 2},
+                },
+                {'cardTitle': 'Beta Anchor', 'houses': ['HouseBeta'], 'cardType': 'Creature', 'amber': 0},
+                {'cardTitle': 'Flexible Card', 'houses': ['HouseAlpha', 'HouseBeta'], 'cardType': 'Action', 'amber': 0},
+                {'cardTitle': 'Big Unit', 'houses': ['HouseAlpha'], 'cardType': 'Creature', 'big': True, 'amber': 0},
+                {'cardTitle': 'Support A', 'houses': ['HouseBeta'], 'cardType': 'Action'},
+                {'cardTitle': 'Support B', 'houses': ['HouseAlpha'], 'cardType': 'Action'},
+            ]
+            metadata.write_text(json.dumps(records), encoding='utf-8')
+            definition = read_cube_definition(recipe, cards=records)
+            self.assertTrue(definition['manual_assignments'])
+            self.assertTrue(definition['manual_house_assignments'])
+            self.assertTrue(definition['manual_house_enhancements'])
+            self.assertTrue(definition['manual_gigantic_supports'])
+            self.assertFalse(definition['require_manual_gigantic_supports'])
+            self.assertEqual(definition['entries'][2]['house'], 'HouseBeta')
+            self.assertEqual(definition['entries'][2]['house_enhancement'], 'HouseAlpha')
+
+            as_designed = generate_cube(
+                cards_txt=recipe, cards_json=metadata,
+                output_md=base / 'as-designed.md', log_file=base / 'as-designed.log',
+                stats_csv=base / 'as-designed.csv', seed=31, skip_images=True, as_designed=True,
+            )
+            flexible_copies = [row for row in as_designed['pool'] if row['title'] == 'Flexible Card']
+            self.assertEqual([row['house'] for row in flexible_copies], ['HouseBeta', 'HouseAlpha'])
+            self.assertEqual(flexible_copies[0]['enh_counts']['extraCardInfo.enhancementDraw'], 1)
+            self.assertEqual(flexible_copies[1]['enh_counts']['extraCardInfo.enhancementDraw'], 0)
+            self.assertEqual(flexible_copies[0]['enh_house'], 'HouseAlpha')
+            self.assertEqual(as_designed['house_enhancements_assigned'], 1)
+            stats_csv_text = (base / 'as-designed.csv').read_text(encoding='utf-8')
+            self.assertIn('Enh.House', stats_csv_text.splitlines()[0])
+            self.assertIn(';HouseAlpha', stats_csv_text)
+            as_designed_bigs = [row for row in as_designed['pool'] if row['title'] == 'Big Unit']
+            self.assertEqual(len(as_designed_bigs), 2)
+            self.assertEqual(as_designed_bigs[0]['linked_cards'], ['Support A'])
+            self.assertIn(as_designed_bigs[1]['linked_cards'][-1], {'Support A', 'Support B'})
+            self.assertTrue(as_designed['manual_gigantic_supports'])
+
+            required_recipe = base / 'required-supports.txt'
+            required_recipe.write_text(
+                '# @gigantic-support-pool: Support A\n'
+                '# @gigantic-support-pool: Support B\n'
+                '# @manual-gigantic-supports\n'
+                'Big Unit | GiganticSupport=Support A\n'
+                'Big Unit\n',
+                encoding='utf-8',
+            )
+            with self.assertRaisesRegex(ValueError, 'for every physical copy'):
+                generate_cube(
+                    cards_txt=required_recipe, cards_json=metadata,
+                    output_md=base / 'required.md', log_file=base / 'required.log',
+                    stats_csv=None, seed=31, skip_images=True, as_designed=True,
+                )
+
+            randomized_runs = []
+            for suffix in ('first', 'repeat'):
+                randomized_runs.append(generate_cube(
+                    cards_txt=recipe, cards_json=metadata,
+                    output_md=base / f'{suffix}.md', log_file=base / f'{suffix}.log',
+                    stats_csv=None, seed=31, skip_images=True, as_designed=False,
+                ))
+            self.assertFalse(randomized_runs[0]['manual_enhancements'])
+            self.assertFalse(randomized_runs[0]['manual_gigantic_supports'])
+            self.assertEqual(randomized_runs[0]['enh_assigned']['extraCardInfo.enhancementAmber'], 2)
+            self.assertEqual(randomized_runs[0]['enh_assigned']['extraCardInfo.enhancementDraw'], 0)
+            self.assertEqual(randomized_runs[0]['house_enhancements_assigned'], 3)
+            for run in randomized_runs:
+                for row in run['pool']:
+                    total_icons = (
+                        sum(row['enh_counts'].values()) + bool(row['enh_house']) + row['amber']
+                    )
+                    self.assertLessEqual(total_icons, 5)
+                    if row['enh_house']:
+                        self.assertNotEqual(row['enh_house'], row['house'])
+                big_copies = [row for row in run['pool'] if row['title'] == 'Big Unit']
+                self.assertEqual(len(big_copies), 2)
+                self.assertTrue(all(
+                    row['linked_cards'][-1] in {'Support A', 'Support B'}
+                    for row in big_copies
+                ))
+            signature = lambda run: [
+                (row['copy_id'], row['house'], row['enh_house'], row['enh_counts'], row['linked_cards'])
+                for row in run['pool']
+            ]
+            self.assertEqual(signature(randomized_runs[0]), signature(randomized_runs[1]))
+            exact_count = generate_cube(
+                cards_txt=recipe, cards_json=metadata,
+                output_md=base / 'exact-count.md', log_file=base / 'exact-count.log',
+                stats_csv=None, seed=31, skip_images=True, as_designed=False,
+                house_enhancement_rate=1,
+            )
+            self.assertEqual(exact_count['house_enhancements_assigned'], 1)
+            self.assertEqual(exact_count['house_enhancement_target'], 1)
+
+    def test_generator_entry_point_passes_randomized_mode_and_house_rate(self):
+        with (
+            patch.dict(os.environ, {
+                'CUBEFORGE_ASSIGNMENT_MODE': 'randomized',
+                'CUBEFORGE_HOUSE_ENHANCEMENT_RATE': '0.1',
+            }, clear=True),
+            patch('scripts.cube_generator.load_local_env'),
+            patch('scripts.cube_generator.generate_cube', return_value={
+                'output_md': 'generated.md', 'log_file': 'generated.log',
+            }) as generate,
+        ):
+            cube_generator_main()
+
+        kwargs = generate.call_args.kwargs
+        self.assertFalse(kwargs['as_designed'])
+        self.assertEqual(kwargs['house_enhancement_rate'], '0.1')
+        self.assertTrue(Path(kwargs['output_md']).stem.endswith('-randomized'))
+        self.assertEqual(
+            Path(kwargs['stats_csv']),
+            Path(kwargs['output_md']).with_suffix('.csv'),
+        )
+
+    def test_house_enhancement_is_counted_in_statistics(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            csv_path = base / 'cube-stats.csv'
+            csv_path.write_text(
+                'House;CardTitle;CopyId;IsToken;IsGigantic;Rarity;'
+                'AmberControl;ExpectedAmber;ArtifactControl;CreatureControl;Efficiency;Recursion;'
+                'Amber;Enh.Amber;Enh.Capture;Enh.Draw;Enh.Damage;Enh.Discard;Enh.Power;Enh.House\n'
+                'HouseAlpha;Card With House Pip;copy-1;No;No;;0;0;0;0;0;0;0;0;0;0;0;0;0;HouseBeta\n'
+                'HouseBeta;Plain Card;copy-2;No;No;;0;0;0;0;0;0;0;0;0;0;0;0;0;\n',
+                encoding='utf-8',
+            )
+            report = generate_cube_stats_report(
+                out_dir=base / 'report', csv_path=csv_path,
+            )
+            self.assertEqual(report['enhancements_total']['Enh.House'], 1)
+            by_house = {row['House']: row for row in report['per_house']}
+            self.assertEqual(by_house['HouseAlpha']['HouseEnhancements'], 1)
+            self.assertEqual(by_house['HouseAlpha']['EnhPips'], 1)
+            self.assertEqual(by_house['HouseBeta']['HouseEnhancements'], 0)
+
+    def test_house_enhancement_contributes_to_auto_deck_priority(self):
+        token_names = {
+            'HouseAlpha': 'Alpha Filler',
+            'HouseBeta': 'Beta Filler',
+            'HouseGamma': 'Gamma Filler',
+        }
+        drafted = [
+            {
+                'House': 'HouseAlpha', 'CardTitle': f'Alpha {index}',
+                'CopyId': f'alpha-{index}',
+            }
+            for index in range(12)
+        ]
+        drafted.append({
+            'House': 'HouseAlpha', 'CardTitle': 'Alpha House-Pip', 'CopyId': 'alpha-house-pip',
+            HOUSE_ENHANCEMENT_KEY: 'HouseGamma',
+        })
+        for house, slug in (('HouseBeta', 'beta'), ('HouseGamma', 'gamma')):
+            drafted.extend({
+                'House': house, 'CardTitle': f'{slug.title()} {index}',
+                'CopyId': f'{slug}-{index}',
+            } for index in range(6))
+
+        with patch('scripts.deckbuilding.TOKEN_NAMES', token_names):
+            deck = auto_build_best_deck(drafted)
+        self.assertIsNotNone(deck)
+        selected = [card for card in deck['cards'] if card.get('copy_id') == 'alpha-house-pip']
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(selected[0]['house_enhancement'], 'HouseGamma')
+
+    def test_simulation_counts_house_enhancements_as_pips(self):
+        synthetic_pick = {
+            'House': 'HouseAlpha', 'CardTitle': 'Synthetic Copy',
+            'CopyId': 'synthetic-copy-1', HOUSE_ENHANCEMENT_KEY: 'HouseBeta',
+        }
+        synthetic_deck = {
+            'houses': [],
+            'cards': [{
+                'card': 'Synthetic Copy',
+                'enhancements': {'Enh.Draw': 2},
+                'house_enhancement': 'HouseBeta',
+            }],
+            'tokens_per_house': {},
+            'gigantic_count': 0,
+            'linked_cards_added': 0,
+        }
+        with (
+            patch('scripts.draft_simulator.run_draft', return_value=[[synthetic_pick]]),
+            patch('scripts.draft_simulator.auto_build_best_deck', return_value=synthetic_deck),
+        ):
+            report = simulate_drafts(
+                [synthetic_pick], stats={}, house_map={}, num_players=1, num_drafts=1,
+            )
+        self.assertEqual(report['avg_enh_pips_per_deck'], 3.0)
+
     def test_assigned_house_badge_and_flexible_card_art_stay_distinct(self):
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder)
@@ -631,19 +877,99 @@ class DraftAndMechanicsTests(unittest.TestCase):
             self.assertIn('left: 2.5%', styles)
             self.assertIn('className = \'card-enhancement-stack\'', app_js)
 
-    def test_houseless_skybeasts_keep_assigned_house_badges(self):
+    def test_cube_generation_uses_assigned_house_specific_face(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            recipe = base / 'cube.txt'
+            metadata = base / 'cards.json'
+            cards_dir = base / 'assets' / 'cards'
+            recipe.write_text('Mars Anchor\nShark Bait\n', encoding='utf-8')
+            metadata.write_text(json.dumps([
+                {'cardTitle': 'Mars Anchor', 'houses': ['Mars'], 'cardType': 'Creature'},
+                {
+                    'cardTitle': 'Shark Bait',
+                    'houses': ['IronyxRebels', 'Mars'],
+                    'cardType': 'Action',
+                    'cardTitleUrl': (
+                        'https://keyforge-card-images.s3-us-west-2.amazonaws.com/'
+                        'card-images-houses/ironyxrebels/shark-bait.png'
+                    ),
+                },
+            ]), encoding='utf-8')
+            rebels_path = cards_dir / 'IronyxRebels' / 'Shark_Bait.png'
+            rebels_path.parent.mkdir(parents=True)
+            Image.new('RGBA', (4, 4), 'red').save(rebels_path)
+
+            diagnostics = generate_cube(
+                cards_txt=recipe,
+                cards_json=metadata,
+                output_md=base / 'cube.md',
+                log_file=base / 'cube.log',
+                cards_dir=cards_dir,
+                stats_csv=None,
+                seed=19,
+                skip_images=True,
+            )
+
+            shark_bait = next(row for row in diagnostics['pool'] if row['title'] == 'Shark Bait')
+            self.assertEqual(shark_bait['house'], 'Mars')
+            self.assertEqual(shark_bait['image_house'], 'Mars')
+            self.assertEqual(shark_bait['img_path'], 'Mars/Shark_Bait.png')
+            self.assertEqual(
+                shark_bait['img_url'],
+                'https://keyforge-card-images.s3-us-west-2.amazonaws.com/'
+                'card-images-houses/mars/shark-bait.png',
+            )
+            self.assertIsNone(resolve_card_image_path(
+                cards_dir,
+                'Mars',
+                'Shark Bait',
+                candidate_houses=['IronyxRebels'],
+                allow_candidate_houses=False,
+            ))
+
+    def test_shark_bait_mars_art_is_a_distinct_house_face(self):
+        cards_dir = ROOT / 'assets' / 'cards'
+        rebels = cards_dir / 'IronyxRebels' / 'Shark_Bait.png'
+        mars = cards_dir / 'Mars' / 'Shark_Bait.png'
+        self.assertTrue(rebels.is_file())
+        self.assertTrue(mars.is_file())
+        self.assertNotEqual(rebels.read_bytes(), mars.read_bytes())
+        self.assertEqual(
+            resolve_card_image_path(
+                cards_dir,
+                'Mars',
+                'Shark Bait',
+                candidate_houses=['IronyxRebels', 'Mars'],
+                allow_candidate_houses=False,
+            ),
+            mars,
+        )
+
+    def test_generic_multihouse_cards_keep_assigned_house_badges(self):
         records = json.loads((ROOT / 'data' / 'cards.json').read_text(encoding='utf-8'))
-        red_drake = next(card for card in records if card.get('cardTitle') == 'Red mberdrake')
-        icarus = next(card for card in records if card.get('cardTitle') == 'Icarus 2.0')
-        self.assertTrue(requires_house_icon_overlay(red_drake))
-        self.assertTrue(requires_house_icon_overlay(icarus))
+        by_title = {card.get('cardTitle'): card for card in records}
+        card_specs = (
+            ('Naja', 'Dis', 'Dis Anchor', 'Mars'),
+            ('Hungry Hippogriff', 'Brobnar', 'Brobnar Anchor', 'Skyborn'),
+            ('Red mberdrake', 'Mars', 'Mars Anchor', 'Skyborn'),
+            ('Volax', 'Skyborn', 'Skyborn Anchor', 'Mars'),
+            ('Icarus 2.0', 'Skyborn', 'Skyborn Anchor', 'Mars'),
+        )
+        for title, _house, _anchor, alternate_house in card_specs:
+            card = by_title[title]
+            self.assertTrue(requires_house_icon_overlay(card), title)
+            self.assertIn(alternate_house, card['houses'])
+            source_slug = card['cardTitleUrl'].rsplit('/', 1)[-1]
+            alternate_url = card_image_url_for_house(card['cardTitleUrl'], alternate_house)
+            self.assertIn(f'/card-images-houses/{alternate_house.lower()}/', alternate_url)
+            self.assertTrue(alternate_url.endswith(source_slug))
         self.assertTrue(requires_house_icon_overlay('Red Æmberdrake'))
         self.assertFalse(requires_house_icon_overlay('Titan Sentry'))
 
-        for card, house, anchor_title in (
-            (red_drake, 'Mars', 'Mars Anchor'),
-            (icarus, 'Skyborn', 'Skyborn Anchor'),
-        ):
+        for title, house, anchor_title, _alternate_house in card_specs:
+            card = by_title[title]
+            self.assertIn(house, card['houses'])
             with tempfile.TemporaryDirectory() as folder:
                 base = Path(folder)
                 recipe = base / 'cube.txt'
@@ -667,7 +993,6 @@ class DraftAndMechanicsTests(unittest.TestCase):
                 bundled = _bundle_card(row, base / 'site', set())
 
             self.assertEqual(row['house'], house)
-            self.assertEqual(row['image_house'], house)
             self.assertTrue(row['always_show_house_badge'])
             self.assertTrue(bundled['alwaysShowHouseBadge'])
 
@@ -787,8 +1112,14 @@ class DraftAndMechanicsTests(unittest.TestCase):
             self.assertEqual(len(pool), 2)
             self.assertEqual(pool[0]['CopyId'], 'c-1')
             self.assertTrue(pool[0]['IsGigantic'])
-            self.assertNotIn('Enh.House', pool[0])
+            self.assertEqual(pool[0]['Enh.House'], 'Logos')
             self.assertEqual(card_deck_slots(pool[0]), 2)
+            self.assertEqual(export_card(pool[0], 0)['house_enhancement'], 'Logos')
+            self.assertIn('House: Logos', format_card_inspector_text(pool[0]))
+            self.assertGreater(
+                enhancement_score(pool[0], top_houses=['Logos']),
+                enhancement_score(pool[0], top_houses=[]),
+            )
             self.assertEqual(len(pool[1]['LinkedCards']), 3)
             self.assertEqual(card_deck_slots(pool[1]), 4)
 
@@ -865,8 +1196,8 @@ class DraftAndMechanicsTests(unittest.TestCase):
                     card['Amber'] + sum(card.get(key, 0) for key in ENHANCEMENT_KEYS),
                     5,
                 )
-                self.assertNotIn('Enh.House', card)
-            self.assertNotIn('Enh.House', cube.read_text(encoding='utf-8').splitlines()[0])
+                self.assertEqual(card['Enh.House'], '')
+            self.assertIn('Enh.House', cube.read_text(encoding='utf-8').splitlines()[0])
 
     def test_power_counter_pips_are_assigned_only_to_creatures(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -966,12 +1297,12 @@ class DraftAndMechanicsTests(unittest.TestCase):
             tokens = [c for c in all_rows if c['IsToken']]
             self.assertEqual(len(tokens), 1)
             self.assertEqual(tokens[0]['Enh.Draw'], 0)
-            self.assertNotIn('Enh.House', tokens[0])
+            self.assertEqual(tokens[0]['Enh.House'], '')
 
             pool, _ = build_card_pool(all_rows)
             self.assertEqual(len(pool), 4)
             self.assertEqual(sum(c['Enh.Draw'] for c in pool), 4)
-            self.assertTrue(all('Enh.House' not in card for card in pool))
+            self.assertTrue(all(card['Enh.House'] == '' for card in pool))
 
     def test_build_deck_preserves_enhancements_and_adds_tokens_for_multi_house_samples(self):
         chosen = {}
@@ -1138,6 +1469,84 @@ class DraftAndMechanicsTests(unittest.TestCase):
             self.assertEqual(report['downloaded'], 0)
             self.assertEqual(report['failed'], 0)
 
+    def test_house_scoped_image_urls_change_only_the_house_directory(self):
+        shark_bait_url = (
+            'https://keyforge-card-images.s3-us-west-2.amazonaws.com/'
+            'card-images-houses/ironyxrebels/shark-bait.png?size=large#front'
+        )
+        self.assertTrue(is_house_scoped_image_url(shark_bait_url))
+        self.assertEqual(
+            card_image_url_for_house(shark_bait_url, 'Mars'),
+            'https://keyforge-card-images.s3-us-west-2.amazonaws.com/'
+            'card-images-houses/mars/shark-bait.png?size=large#front',
+        )
+        self.assertEqual(card_image_url_for_house(shark_bait_url, 'IronyxRebels'), shark_bait_url)
+
+        # The card's URL slug is canonical source data; it is not regenerated from
+        # the display title, which may contain a ligature or imperfect metadata text.
+        red_drake_url = (
+            'https://keyforge-card-images.s3-us-west-2.amazonaws.com/'
+            'card-images-houses/mars/red-aemberdrake.png'
+        )
+        self.assertEqual(
+            card_image_url_for_house(red_drake_url, 'Skyborn'),
+            'https://keyforge-card-images.s3-us-west-2.amazonaws.com/'
+            'card-images-houses/skyborn/red-aemberdrake.png',
+        )
+        self.assertFalse(is_house_scoped_image_url('https://example.invalid/shared.png'))
+        self.assertEqual(
+            card_image_url_for_house('https://example.invalid/shared.png', 'Mars'),
+            'https://example.invalid/shared.png',
+        )
+
+    def test_house_scoped_image_fetcher_checks_each_house_even_if_first_exists(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            metadata = root / 'cards.json'
+            url = (
+                'https://keyforge-card-images.s3-us-west-2.amazonaws.com/'
+                'card-images-houses/ironyxrebels/shark-bait.png'
+            )
+            metadata.write_text(json.dumps([{
+                'cardTitle': 'Shark Bait',
+                'houses': ['IronyxRebels', 'Mars'],
+                'cardTitleUrl': url,
+            }]), encoding='utf-8')
+            rebels_path = root / 'assets' / 'IronyxRebels' / 'Shark_Bait.png'
+            rebels_path.parent.mkdir(parents=True)
+            Image.new('RGBA', (4, 4), 'red').save(rebels_path)
+            mars_png = BytesIO()
+            Image.new('RGBA', (4, 4), 'blue').save(mars_png, format='PNG')
+
+            class Response:
+                def __init__(self, content):
+                    self.content = content
+
+                @staticmethod
+                def raise_for_status():
+                    return None
+
+            mars_url = url.replace('/ironyxrebels/', '/mars/')
+            with patch(
+                'scripts.fetch_card_images.requests.get',
+                return_value=Response(mars_png.getvalue()),
+            ) as get:
+                report = fetch_card_images(
+                    metadata,
+                    root / 'assets',
+                    titles=['Shark Bait'],
+                )
+
+            get.assert_called_once_with(mars_url, timeout=30)
+            mars_path = root / 'assets' / 'Mars' / 'Shark_Bait.png'
+            self.assertTrue(mars_path.is_file())
+            self.assertEqual(report['considered'], 2)
+            self.assertEqual(report['skipped_existing'], 1)
+            self.assertEqual(report['downloaded'], 1)
+            self.assertEqual(report['failed'], 0)
+            with Image.open(mars_path) as image:
+                self.assertEqual(image.getpixel((0, 0)), (0, 0, 255, 255))
+
     def test_image_fetcher_keeps_ligature_in_canonical_asset_filename(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1218,6 +1627,16 @@ class DraftAndMechanicsTests(unittest.TestCase):
             connector_crops[0], placeholder.crop(marker_region).tobytes(),
             'the blue lightning holder must be visible behind the bonus icon',
         )
+        house_pip_card = overlay_enhancements_and_badges(
+            placeholder,
+            {'Amber': 0, 'Enh.House': 'Logos'},
+            icon_size=14,
+            icons_dir=ROOT / 'assets' / 'enhancements',
+        )
+        self.assertEqual(
+            house_pip_card.getchannel('A').tobytes(), placeholder.getchannel('A').tobytes()
+        )
+        self.assertNotEqual(house_pip_card.tobytes(), placeholder.tobytes())
         capture_icon = Image.open(
             ROOT / 'assets' / 'enhancements' / 'capture.png'
         ).convert('RGBA')
@@ -1274,8 +1693,8 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertIn("elements.downloadDeck.addEventListener('click', exportDeck)", app_js)
         self.assertIn("elements.generateArchonCard.addEventListener('click', generateArchonCard)", app_js)
         self.assertIn('function generateArchonCard()', app_js)
-        self.assertNotIn('houseEnhancement', app_js)
-        self.assertNotIn('house_enhancement', app_js)
+        self.assertIn('houseEnhancement', app_js)
+        self.assertIn('house_enhancement', app_js)
         self.assertIn('card.house && cardNeedsHouseBadge(card)', app_js)
         self.assertIn('function cardNeedsHouseBadge(card)', app_js)
         self.assertIn('deck-linked-row', app_js)
@@ -1283,11 +1702,13 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertNotIn('attachCardPreview(button, card)', app_js)
         self.assertNotIn('Draft complete. Nothing has been saved', app_js)
         self.assertIn('Linked · +1 slot', app_js)
-        self.assertIn('assignEnhancements(state.pool', app_js)
+        self.assertIn('assignHouses(state.pool', app_js)
+        self.assertIn('assignHouseEnhancements(', app_js)
+        self.assertIn('assignEnhancements(', app_js)
         self.assertIn("switchTab('draft-view');", app_js)
         self.assertIn('elements.deckTab.hidden = false', app_js)
         self.assertIn('filler token: ${state.tokenNames[house]}', app_js)
-        self.assertIn('elements.draftSeedFootnote.textContent = `Draft seed: ${state.seed}', app_js)
+        self.assertIn('Draft seed: ${state.seed}', app_js)
         self.assertIn("_meta: { preset: state.preset, seed: state.seed", app_js)
         self.assertIn('context.fillText(`DRAFT SEED · ${state.seed}`', app_js)
         self.assertNotIn('THREE HOUSES · 36 CARDS', app_js)
@@ -1299,10 +1720,12 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertIn('id="generate-archon-card"', index_html)
         self.assertIn('Generate Archon Card', index_html)
         self.assertIn('href="./favicon.svg"', index_html)
-        self.assertIn('id="manual-mode-toggle"', index_html)
-        self.assertIn('id="support-mode-toggle"', index_html)
+        self.assertIn('id="assignment-mode-field"', index_html)
+        self.assertIn('id="as-designed-toggle"', index_html)
+        self.assertNotIn('id="manual-mode-toggle"', index_html)
+        self.assertNotIn('id="support-mode-toggle"', index_html)
         self.assertIn('<h1>CubeForge <span>Lab</span></h1>', index_html)
-        self.assertIn('Uncheck to assign a support card to each Gigantic at random', index_html)
+        self.assertIn('Uncheck to randomize houses, standard and House Enhancements, and Gigantic supports from the seed', index_html)
         self.assertIn('Draft results are not stored, but you may download them at the end.', index_html)
         self.assertNotIn('CubeForge is an unofficial fan-made KeyForge drafting tool', index_html)
         self.assertIn('<title>CubeForge Lab</title>', index_html)
@@ -1344,25 +1767,27 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertIn("each bonus type uses its own tightly cropped pip art", card_preview_readme)
         self.assertIn('native aspect ratio', ' '.join(card_preview_readme.split()))
         studio_py = (ROOT / 'scripts' / 'app.py').read_text(encoding='utf-8')
-        self.assertIn('per-copy Gigantic support assignments', studio_py)
-        self.assertIn('Uncheck to assign a support card to each Gigantic at random.', studio_py)
+        self.assertIn('Variable-component assignments', studio_py)
+        self.assertIn('Randomized mode rerolls all variable ', studio_py)
+        self.assertIn('components from the seed.', studio_py)
         readme = (ROOT / 'README.md').read_text(encoding='utf-8')
         self.assertIn('data/linked_cards.json', readme)
         self.assertIn('CubeForge does not infer ordinary packages', readme)
         self.assertIn('Decks of KeyForge', readme)
         self.assertIn('Ghost Galaxy', readme)
-        self.assertIn('Use manual per-card enhancement assignments from the cube list', studio_py)
-        self.assertIn("'manual_enhancements': self.manual_enhancements.get()", studio_py)
-        self.assertIn("'manual_gigantic_supports': self.manual_gigantic_supports.get()", studio_py)
+        self.assertIn('value=\'as-designed\'', studio_py)
+        self.assertIn("'assignment_mode': self.assignment_mode.get()", studio_py)
+        self.assertNotIn('self.manual_enhancements', studio_py)
+        self.assertNotIn('self.manual_gigantic_supports', studio_py)
         cli_py = (ROOT / 'scripts' / 'cubeforge.py').read_text(encoding='utf-8')
         self.assertIn("'--manual-enhancements'", cli_py)
         self.assertIn("'--manual-gigantic-supports'", cli_py)
         self.assertIn("'--random-gigantic-supports'", cli_py)
 
-    def test_static_lab_detects_manual_assignments_and_packages_both_modes(self):
+    def test_static_lab_bundles_one_as_designed_pool_for_runtime_assignment_modes(self):
         output_root = ROOT / 'output'
         output_root.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix='cubeforge-lab-manual-', dir=output_root) as folder:
+        with tempfile.TemporaryDirectory(prefix='cubeforge-lab-modes-', dir=output_root) as folder:
             base = Path(folder)
             recipe = base / 'manual.txt'
             metadata = base / 'cards.json'
@@ -1370,7 +1795,8 @@ class DraftAndMechanicsTests(unittest.TestCase):
             card_images.mkdir()
             recipe.write_text(
                 '# @manual-enhancements\n'
-                'Dis Creature | Enh.Draw=1\n'
+                '# @house-enhancement-rate: 0.5\n'
+                'Dis Creature | Enh.Draw=1; Enh.House=Logos\n'
                 'Dis Creature\n'
                 'Logos Creature\n',
                 encoding='utf-8',
@@ -1390,16 +1816,21 @@ class DraftAndMechanicsTests(unittest.TestCase):
             ):
                 site = build_site(base / 'site')
             bundle = json.loads((site / 'data' / 'full.json').read_text(encoding='utf-8'))
-            self.assertTrue(bundle['manualAssignmentsAvailable'])
-            self.assertEqual(bundle['manualAssignmentSource'], 'manual.txt')
-            self.assertEqual(len(bundle['manualCards']), 3)
-            manual_dis = [card for card in bundle['manualCards'] if card['title'] == 'Dis Creature']
-            self.assertEqual(manual_dis[0]['enhancements']['Enh.Draw'], 1)
-            self.assertEqual(manual_dis[1]['enhancements']['Enh.Draw'], 0)
-            self.assertTrue(any(
-                card['enhancements']['Enh.Amber']
-                for card in bundle['cards'] if card['title'] == 'Dis Creature'
-            ))
+            self.assertTrue(bundle['asDesignedAvailable'])
+            self.assertEqual(bundle['asDesignedSource'], 'manual.txt')
+            self.assertEqual(bundle['assignmentMode'], 'runtime')
+            self.assertEqual(bundle['housesInCube'], ['Dis', 'Logos'])
+            self.assertEqual(bundle['houseEnhancementRate'], 0.5)
+            self.assertEqual(len(bundle['cards']), 3)
+            self.assertNotIn('manualCards', bundle)
+            dis_copies = [card for card in bundle['cards'] if card['title'] == 'Dis Creature']
+            self.assertEqual(dis_copies[0]['enhancements']['Enh.Draw'], 1)
+            self.assertEqual(dis_copies[1]['enhancements']['Enh.Draw'], 0)
+            self.assertEqual(dis_copies[0]['houseEnhancement'], 'Logos')
+            self.assertEqual(dis_copies[1]['houseEnhancement'], '')
+            self.assertEqual(bundle['enhancementInventory']['Enh.Amber'], 2)
+            self.assertTrue(all('assignmentHouses' in card for card in bundle['cards']))
+            self.assertIn('assignHouses(state.pool', (site / 'app.js').read_text(encoding='utf-8'))
 
     def test_browser_site_bundles_sample_presets_and_enhancement_icons(self):
         self.assertEqual(STATIC_SITE_PRESETS, ('full', 'aember-skies', 'draconian-measures'))
@@ -1414,6 +1845,8 @@ class DraftAndMechanicsTests(unittest.TestCase):
             index_html = (site / 'index.html').read_text(encoding='utf-8')
             self.assertIn('data-tab="info-view"', index_html)
             self.assertIn('id="info-view"', index_html)
+            self.assertIn('Keyteki', index_html)
+            self.assertIn('assets/enhancements/KEYTEKI-NOTICE.md', index_html)
             for guide_topic in (
                 'Six rounds, sixty picks', 'House filler tokens',
                 'One copy, one house', 'Draft the trigger; its companions come with it',
@@ -1461,10 +1894,16 @@ class DraftAndMechanicsTests(unittest.TestCase):
                 ['Tentaclid'] * 4,
             )
             self.assertEqual(package_by_trigger['Æmberwind']['trigger']['title'], 'Æmberwind')
+            self.assertEqual(
+                [card['title'] for card in package_by_trigger['Dreamcall']['companions']],
+                ['Dreamcall', 'Dreamcall'],
+            )
             dm_bundle = json.loads((site / 'data' / 'draconian-measures.json').read_text(encoding='utf-8'))
-            self.assertTrue(dm_bundle['manualAssignmentsAvailable'])
-            self.assertTrue(dm_bundle['manualGiganticSupportsAvailable'])
-            self.assertEqual(dm_bundle['manualAssignmentSource'], 'draconian-measures.txt')
+            self.assertTrue(dm_bundle['asDesignedAvailable'])
+            self.assertEqual(dm_bundle['asDesignedSource'], 'draconian-measures.txt')
+            self.assertEqual(dm_bundle['assignmentMode'], 'runtime')
+            self.assertEqual(dm_bundle['houseEnhancementRate'], 0.05)
+            self.assertNotIn('manualCards', dm_bundle)
             self.assertEqual(dm_bundle['giganticSupportPool'], [
                 'Build Your Champion', 'Digging Up the Monster', 'Tomes Gigantica',
             ])
@@ -1480,6 +1919,11 @@ class DraftAndMechanicsTests(unittest.TestCase):
             routine_job_copies = [card for card in dm_cards if card['title'] == 'Routine Job']
             self.assertEqual(len(routine_job_copies), 1)
             self.assertEqual(routine_job_copies[0]['linkedCards'], ['Routine Job', 'Routine Job'])
+            dreamcall_copies = [card for card in dm_cards if card['title'] == 'Dreamcall']
+            self.assertEqual(len(dreamcall_copies), 2)
+            self.assertTrue(all(
+                card['linkedCards'] == ['Dreamcall', 'Dreamcall'] for card in dreamcall_copies
+            ))
             self.assertTrue({'Boosted B4-RRY', 'Monster Zero', 'Kulsha', 'The Golden Queen',
                              'Hydrogan', 'Zomok', 'Gigantor'}.issubset(dm_titles))
             self.assertTrue(set(dm_bundle['giganticSupportPool']).isdisjoint(dm_titles))
@@ -1507,18 +1951,18 @@ class DraftAndMechanicsTests(unittest.TestCase):
             }
             self.assertEqual(dm_bundle['enhancementInventory'], dm_inventory)
             manual_totals = Counter()
-            for card in dm_bundle['manualCards']:
+            for card in dm_cards:
                 for key, count in card['enhancements'].items():
                     manual_totals[key] += int(count or 0)
             self.assertEqual(dict(manual_totals), dm_inventory)
-            self.assertTrue(all('houseEnhancement' not in card for card in dm_cards))
+            self.assertTrue(all(card['houseEnhancement'] == '' for card in dm_cards))
             self.assertTrue((site / 'favicon.svg').is_file())
             for token_card in ('Brobnar/Warrior.png', 'Logos/Chronicler.png', 'Mars/Researcher.png'):
                 self.assertTrue((site / 'assets' / 'cards' / token_card).is_file())
             aember_bundle = json.loads((site / 'data' / 'aember-skies.json').read_text(encoding='utf-8'))
             aember_skies = aember_bundle['cards']
-            self.assertNotIn('houseEnhancementRate', aember_bundle)
-            self.assertTrue(all('houseEnhancement' not in card for card in aember_skies))
+            self.assertEqual(aember_bundle['houseEnhancementRate'], 0.05)
+            self.assertTrue(all(card['houseEnhancement'] == '' for card in aember_skies))
             self.assertTrue(any(
                 any(int(count) > 0 for count in (card.get('enhancements') or {}).values())
                 for card in aember_skies if not card['isToken']
@@ -1725,7 +2169,7 @@ class DraftAndMechanicsTests(unittest.TestCase):
             pool, _ = build_card_pool(load_cube_md(prepared['output']))
             self.assertEqual(len(pool), 573)
             self.assertTrue(any(any(card.get(key, 0) for key in ENHANCEMENT_KEYS) for card in pool))
-            self.assertTrue(all('Enh.House' not in card for card in pool))
+            self.assertTrue(all(card['Enh.House'] == '' for card in pool))
 
             stats, house_map = load_card_stats_from_json(ROOT / 'data' / 'cards.json')
             initialize_bot_logs(9)
@@ -1781,7 +2225,7 @@ class DraftAndMechanicsTests(unittest.TestCase):
 
             pool, _ = build_card_pool(load_cube_md(cube_md))
             self.assertEqual(len(pool), 527)
-            self.assertTrue(all('Enh.House' not in card for card in pool))
+            self.assertTrue(all(card['Enh.House'] == '' for card in pool))
             stats_data, house_map = load_card_stats_from_json(ROOT / 'data' / 'cards.json')
             supports = diag['gigantic_support_pool']
 

@@ -23,7 +23,7 @@ import pandas as pd
 import seaborn as sns
 
 from ..draft_simulator import load_card_stats_from_json, load_cube_md
-from ..mechanics import ENHANCEMENT_KEYS, is_gigantic_card
+from ..mechanics import ENHANCEMENT_KEYS, HOUSE_ENHANCEMENT_KEY, is_gigantic_card
 
 NUMERIC_COLS = [
     'AmberControl',
@@ -62,6 +62,10 @@ def load_dataframe_from_csv(csv_path: str | Path) -> pd.DataFrame:
         df = df[df['IsToken'].fillna('').astype(str).str.lower() != 'yes'].copy()
     for col in (*ENHANCEMENT_KEYS, 'Amber'):
         df[col] = pd.to_numeric(df[col], errors='coerce').fillna(0).astype(int) if col in df.columns else 0
+    if HOUSE_ENHANCEMENT_KEY in df.columns:
+        df['HasHouseEnh'] = df[HOUSE_ENHANCEMENT_KEY].fillna('').astype(str).str.strip().ne('')
+    else:
+        df['HasHouseEnh'] = False
     if 'IsGigantic' not in df.columns:
         df['IsGigantic'] = False
     else:
@@ -103,6 +107,8 @@ def load_dataframe_from_cube(
             'Enh.Damage': int(card.get('Enh.Damage', 0) or 0),
             'Enh.Discard': int(card.get('Enh.Discard', 0) or 0),
             'Enh.Power': int(card.get('Enh.Power', 0) or 0),
+            HOUSE_ENHANCEMENT_KEY: str(card.get(HOUSE_ENHANCEMENT_KEY, '') or ''),
+            'HasHouseEnh': bool(str(card.get(HOUSE_ENHANCEMENT_KEY, '') or '').strip()),
             'IsGigantic': is_gigantic_card(card),
             'LinkedCount': len(card.get('LinkedCards') or []),
             'Rarity': card.get('Rarity', ''),
@@ -134,7 +140,9 @@ def generate_cube_stats_report(
         raise ValueError('Cube contains no non-token cards to analyze.')
 
     df = df.copy()
-    df['TotalEnhPips'] = df[list(ENHANCEMENT_KEYS)].sum(axis=1)
+    if 'HasHouseEnh' not in df.columns:
+        df['HasHouseEnh'] = False
+    df['TotalEnhPips'] = df[list(ENHANCEMENT_KEYS)].sum(axis=1) + df['HasHouseEnh'].astype(int)
 
     grouped = (
         df.groupby('House', as_index=False)
@@ -148,6 +156,7 @@ def generate_cube_stats_report(
             AvgEfficiency=('Efficiency', 'mean'),
             AvgRecursion=('Recursion', 'mean'),
             EnhPips=('TotalEnhPips', 'sum'),
+            HouseEnhancements=('HasHouseEnh', 'sum'),
             Gigantics=('IsGigantic', 'sum'),
             LinkedTriggers=('LinkedCount', lambda s: int((s > 0).sum())),
         )
@@ -173,7 +182,8 @@ def generate_cube_stats_report(
         generated_files.append(str(target))
 
     # 2) Enhancement distribution chart (stacked by type + pip histogram)
-    enh_by_house = df.groupby('House')[list(ENHANCEMENT_KEYS)].sum()
+    enh_by_house = df.groupby('House')[list(ENHANCEMENT_KEYS) + ['HasHouseEnh']].sum()
+    enh_by_house = enh_by_house.rename(columns={'HasHouseEnh': HOUSE_ENHANCEMENT_KEY})
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 5.5))
     if int(enh_by_house.values.sum()) > 0:
         enh_by_house.plot(kind='bar', stacked=True, ax=ax1, colormap='Set2')
@@ -267,6 +277,7 @@ def generate_cube_stats_report(
 
     # Build structured summary JSON + Markdown
     enh_totals = {col: int(df[col].sum()) for col in ENHANCEMENT_KEYS}
+    enh_totals[HOUSE_ENHANCEMENT_KEY] = int(df['HasHouseEnh'].sum())
 
     # Balance spread across houses (lower std dev = more balanced houses)
     house_copy_std = round(float(grouped['TotalCopies'].std(ddof=0)), 2) if len(grouped) > 1 else 0.0
@@ -305,8 +316,8 @@ def generate_cube_stats_report(
         '',
         '## Per-House Summary',
         '',
-        '| House | Copies | Unique | Avg AmberCtrl | Avg ExpAmber | Avg ArtCtrl | Avg CrtrCtrl | Avg Eff | Avg Rec | Enh Pips | Gigantics |',
-        '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+        '| House | Copies | Unique | Avg AmberCtrl | Avg ExpAmber | Avg ArtCtrl | Avg CrtrCtrl | Avg Eff | Avg Rec | Enh Pips | House Enh | Gigantics |',
+        '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
     ]
     for row in report['per_house']:
         md_lines.append(
@@ -314,7 +325,7 @@ def generate_cube_stats_report(
             f"| {row['AvgAmberControl']:.2f} | {row['AvgExpectedAmber']:.2f} "
             f"| {row['AvgArtifactControl']:.2f} | {row['AvgCreatureControl']:.2f} "
             f"| {row['AvgEfficiency']:.2f} | {row['AvgRecursion']:.2f} "
-            f"| {row['EnhPips']} | {row['Gigantics']} |"
+            f"| {row['EnhPips']} | {row['HouseEnhancements']} | {row['Gigantics']} |"
         )
 
     if simulation_results:

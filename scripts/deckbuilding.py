@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from .mechanics import (
     ENHANCEMENT_KEYS,
+    HOUSE_ENHANCEMENT_KEY,
     TOKEN_NAMES,
     canonical_text,
     display_text,
@@ -24,6 +25,9 @@ def export_card(card, index: int) -> dict:
         'amber': card.get('Amber', 0),
         'enhancements': {key: card.get(key, 0) for key in ENHANCEMENT_KEYS},
     }
+    house_enhancement = str(card.get(HOUSE_ENHANCEMENT_KEY) or '').strip()
+    if house_enhancement:
+        payload['house_enhancement'] = house_enhancement
     if is_gigantic_card(card):
         payload['is_gigantic'] = True
     rarity = (card.get('Rarity') or '').strip()
@@ -219,7 +223,9 @@ def auto_build_best_deck(
             + 0.5 * float(prof.get('efficiency', 0.0))
             + 0.4 * float(prof.get('recursion', 0.0))
         )
-        enh = sum(int(c.get(k, 0) or 0) for k in ENHANCEMENT_KEYS) * 0.7
+        enhancement_pips = sum(int(c.get(k, 0) or 0) for k in ENHANCEMENT_KEYS)
+        enhancement_pips += bool(str(c.get(HOUSE_ENHANCEMENT_KEY) or '').strip())
+        enh = enhancement_pips * 0.7
         if is_gigantic_card(c):
             base += 2.5
         return base + enh

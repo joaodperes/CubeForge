@@ -130,7 +130,9 @@ Recipe syntax:
 - One card title per physical copy; repeated lines are repeated copies.
 - Lines beginning with `#` are comments or directives. `# @include-big` adds eligible
   metadata-marked Gigantics for the houses represented by the recipe.
-- A recipe may annotate a particular copy, for example `Card Name | Enh.Draw=1`.
+- A recipe may annotate a particular copy, for example `Flexible Card | House=Logos; Enh.Draw=1; Enh.House=Dis`.
+- `# @house-enhancement-rate: 0.05` sets the randomized House Enhancement rate (fraction below 1) or
+  an exact whole-number count (1 or greater); `0` disables randomized House Enhancements.
 - Generated Markdown tables and CSV files are outputs under `output/cubes/`; do not use them as
   source lists. `data/cards.json` is the bundled metadata database, not a second cube list.
 
@@ -152,29 +154,41 @@ CubeForge recognizes six bonus-icon keys: `Enh.Amber`, `Enh.Capture`, `Enh.Draw`
 `Enh.Discard`, and Draconian Measures' `Enh.Power` (**+1 Power Counter**). Power Counter pips are
 creature-only.
 
-### Automatic and manual enhancement assignment
+### Unified as-designed and randomized assignments
 
-In automatic mode, the available inventory is read from non-token recipe copies and their ordinary
-linked companions. CubeForge redistributes only that finite inventory; it does not invent bonus
-icons. Assignment is seeded when a seed is provided. Printed aember and assigned bonus pips share a
-**five-icon ceiling**, so a card with three printed aember can receive at most two bonus pips. Power
-Counter pips are assigned only to creatures. If no source card contributes an icon, the draft simply
-has no bonus pips of that type.
+CubeForge uses one assignment mode for houses, standard enhancement pips, House Enhancements, and
+Gigantic supports. **As-designed** mode honors recipe annotations where present; components without a
+pinned choice use seeded defaults, subject to the standard-pip manual rule below. **Randomized** mode
+ignores recipe placements and rerolls every available variable component from the seed. Studio and the
+CLI default to as-designed; Lab bundles the as-designed pool and exposes one checkbox to switch to
+randomized mode.
 
-For exact per-copy placement, annotate the physical copies below. Any `Enh.*` line enables manual
-mode; `# @manual-enhancements` is the explicit directive for recipes where even unannotated copies
-must stay blank:
+In randomized mode, the standard enhancement inventory is read from non-token recipe copies and their
+ordinary linked companions. CubeForge redistributes only that finite inventory; it does not invent
+bonus icons. Printed aember and assigned standard or House Enhancement pips share a **five-icon
+ceiling**. Power Counter pips are assigned only to creatures. If no source card contributes a standard
+icon, the draft simply has no bonus pips of that type.
+
+Recipe annotations can freeze each variable component per physical copy:
 
 ```text
 # @manual-enhancements
-Card A | Enh.Amber=1, Enh.Draw=1
-Card A | Enh.Capture=2
-Card B
+# @manual-gigantic-supports
+# @gigantic-support-pool: Support Card
+# @house-enhancement-rate: 0.05
+Flexible Card | House=Logos; Enh.Amber=1; Enh.Draw=1; Enh.House=Dis
+Flexible Card | Enh.Capture=2
+Gigantic Card | GiganticSupport=Support Card
 ```
 
-Repeated card-title lines are separate copies. Unannotated copies receive no bonus pips in manual
-mode. Manual assignments that exceed the five-icon ceiling, assign icons to a token, or assign
-`Enh.Power` to a non-creature are rejected during cube generation.
+Repeated card-title lines are separate copies. Any `Enh.*=…` annotation activates manual standard-pip
+placement in as-designed mode; `# @manual-enhancements` activates it even when no standard pips are
+annotated. With manual placement, unannotated copies receive no standard bonus pips. `House=…` assigns
+that copy to an eligible house; `Enh.House=…` targets a different house and contributes one House
+Enhancement pip. Randomized mode ignores those placements and uses the recipe's House Enhancement rate
+(default 5% of non-token copies; a whole number of 1 or more means an exact count). Each copy can receive
+at most one House pip. Manual assignments that exceed the five-icon ceiling, assign pips to a token, or
+assign `Enh.Power` to a non-creature are rejected during cube generation.
 
 The Draconian Measures recipe freezes the finite seed-42 allocation by copy: **Enh.Amber 12,
 Enh.Capture 29, Enh.Draw 3, Enh.Damage 14, Enh.Discard 19, and Enh.Power 45** (122 pips total). The
@@ -184,9 +198,10 @@ are not standalone picks.
 ### Gigantic-support presets and missing assignments
 
 A recipe declares a cube-local candidate pool with repeated `# @gigantic-support-pool: Title`
-directives. To pin choices, add `# @manual-gigantic-supports` and a `GiganticSupport=Title`
-annotation for every physical Gigantic copy. Otherwise, the support pool is sampled **with
-replacement** at draft start; a seed makes the choices reproducible.
+directives. As-designed mode honors annotated `GiganticSupport=Title` choices. Add
+`# @manual-gigantic-supports` to require an annotation for every physical Gigantic copy; otherwise,
+missing choices fall back to a seeded sample **with replacement**. Randomized mode ignores pinned
+choices and samples from the declared pool.
 
 If a cube has **no preset per-copy support assignments**:
 
@@ -198,10 +213,15 @@ If a cube has **no preset per-copy support assignments**:
   Gigantic, cube generation stops with a clear validation error rather than starting with a partial
   preset.
 
-If a recipe has no manual enhancement assignments, Studio and Lab use automatic enhancement
-distribution at draft start. With no source inventory, the draft proceeds normally with zero bonus
-pips. The Lab only displays its preset-assignment controls when the recipe opts into manual
-assignment mode and the relevant data is available.
+As-designed mode honors explicit `House=…`, `Enh.*=…`, `Enh.House=…`, and Gigantic-support
+annotations. Flexible-house copies without an explicit house are assigned deterministically; standard
+enhancements and supports without a pinned choice use the seeded defaults. Randomized mode ignores all
+recipe placements and rerolls houses, finite standard pips, House Enhancements, and available
+Gigantic supports from the seed. Lab exposes the same unified choice as a single as-designed toggle.
+
+The `Enh.House` field stores the target house in generated Markdown/CSV tables, saved decks, draft
+exports, static site bundles, and CubeStats summaries. It is rendered as a house pip and contributes
+one pip to draft scoring and the five-icon ceiling.
 
 Card-face previews follow Keyteki's card renderer: one count-specific blue backing sits behind the
 complete enhancement stack, and each bonus type uses its own tightly cropped pip art with its native
@@ -212,20 +232,20 @@ Lanczos resizing; Lab preserves the pip aspect ratio in CSS.
 
 ## Using CubeForge Studio
 
-Launch `python cubeforge.py`, choose a preset and player count, then use **Generate cube** or
-**Generate and play draft**. An entered seed makes local house assignment, automatic enhancement
-placement, randomized Gigantic-support choices, pack order, and bot choices reproducible for the
-same recipe and metadata. Leave the seed blank for a fresh run.
+Launch `python cubeforge.py`, choose a preset and player count, select **As designed** or
+**Randomized** for variable-component assignments, then use **Generate cube** or **Generate and play
+draft**. As-designed mode honors recipe-authored assignments and uses seeded defaults for unspecified
+components; randomized mode rerolls eligible houses, standard and House Enhancements, and Gigantic
+supports together. An entered seed makes seeded defaults or randomized assignments, pack order, and
+bot choices reproducible for the same recipe and metadata. Leave the seed blank for a fresh run.
 
-- **Use manual per-card enhancement assignments** reads `Enh.*` annotations in the recipe instead of
-  redistributing the finite inventory. Use it only for a recipe with manual annotations.
-- **Use the preset Gigantic-support assignments** keeps each annotated support from the recipe.
-  Uncheck it to sample a support from the recipe's candidate pool at draft start.
 - **View samples** previews the project's card-image and enhancement-overlay treatment.
 - **Update card metadata** refreshes `data/cards.json` from Decks of KeyForge and requires
   `DOK_API_KEY`.
 - **Fetch missing images** uses URLs already in `data/cards.json` and skips valid local files. The
-  selected-cube action checks recipe titles; the all-cards action checks every metadata record.
+  selected-cube action checks recipe titles; the all-cards action checks every metadata record. For
+  Keyteki house-scoped URLs, each eligible house is checked independently so an existing face in
+  one house cannot hide a missing or different face for another house.
 
 Preset names and UI labels come from `data/cube_presets.json`. Add a catalog entry and a matching
 `data/cubes/<name>.txt` recipe to add a preset; entries without recipe files are omitted. A one-off
@@ -253,8 +273,8 @@ python cubeforge.py --preset full --seed 42 --prepare-only
 # Generate Draconian Measures, simulate 10 four-player drafts, and write reports
 python cubeforge.py --preset draconian-measures --players 4 --seed 42 --simulate 10 --stats --prepare-only
 
-# Reroll Draconian Measures Gigantic supports from its recipe pool
-python cubeforge.py --preset draconian-measures --seed 42 --random-gigantic-supports --prepare-only
+# Randomize houses, enhancements, House Enhancements, and Gigantic supports together
+python cubeforge.py --preset draconian-measures --seed 42 --assignment-mode randomized --prepare-only
 
 # Generate the other rarity-weighted set cube
 python cubeforge.py --preset aember-skies --seed 42 --prepare-only
@@ -270,7 +290,7 @@ python -m scripts.fetch_card_images --preset draconian-measures
 python -m scripts.fetch_card_images --all
 
 # Generate CubeStats from a generated cube table or semicolon-delimited CSV
-python -m scripts.stats.cube_stats --cube output/cubes/draconian-measures-enhanced.md
+python -m scripts.stats.cube_stats --cube output/cubes/draconian-measures-as-designed.md
 ```
 
 Generated tables and reports go under `output/cubes/` and `output/reports/`. Desktop exports use
@@ -284,13 +304,12 @@ players and an optional seed, then click **Start a draft**. Each seat drafts six
 Deckbuilder tab appears after the draft; **Cube Contents** shows per-title counts and linked
 companions, and **Info & Rules** contains the rule summary and token reference.
 
-The Lab applies automatic enhancement placement from the selected cube's finite inventory unless
-preset enhancement assignments are available and selected. For Gigantics, it keeps recipe presets
-when available; otherwise, a declared support pool is sampled with replacement when the draft
-starts. With no support pool, no recipe-defined Gigantic support is added. Reusing a seed
-reproduces per-run enhancements, support choices, pack order, and bot picks for the same published
-bundle. Flexible-house placements
-are fixed when the static site is built.
+The Lab bundles one as-designed copy pool and offers a single **Use as-designed assignments**
+toggle. Leave it checked to keep recipe-authored house, standard enhancement, House Enhancement, and
+Gigantic-support placements where available; unassigned components use the default seeded allocation.
+Uncheck it to reroll all available variable components together. Reusing a seed with the same preset
+and mode reproduces house placement, standard and House Enhancements, Gigantic supports, pack order,
+and bot picks. House Enhancements are shown as a house-logo pip and count toward the five-icon limit.
 
 Drafts remain in the browser tab and are not uploaded by the app. Draft, deck, and bot-pick files
 are created only when the user clicks a download button. The Lab does not include Studio's metadata

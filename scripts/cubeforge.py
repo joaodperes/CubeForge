@@ -23,7 +23,7 @@ from .draft_simulator import (
     simulate_drafts,
 )
 from .fetch_card_images import fetch_card_images
-from .mechanics import canonical_text, display_text
+from .mechanics import display_text
 from .paths import (
     CARD_DATA_PATH,
     CARD_IMAGES_DIR,
@@ -104,6 +104,8 @@ def prepare_cube(
     download_images: bool = False,
     stats: bool = False,
     simulate: int = 0,
+    assignment_mode: str = 'as-designed',
+    house_enhancement_rate: float | int | None = None,
     manual_enhancements: bool | None = None,
     manual_gigantic_supports: bool | None = None,
 ) -> dict:
@@ -134,13 +136,13 @@ def prepare_cube(
         raise ValueError('A draft needs at least two players.')
     if simulate < 0:
         raise ValueError('Simulation count cannot be negative.')
+    normalized_assignment_mode = str(assignment_mode or '').strip().casefold().replace('_', '-')
+    if normalized_assignment_mode not in {'as-designed', 'randomized'}:
+        raise ValueError('Assignment mode must be either "as-designed" or "randomized".')
+    as_designed = normalized_assignment_mode == 'as-designed'
 
     ensure_runtime_dirs()
-    variant = (
-        'plain' if no_enhancements else
-        'manual' if manual_enhancements is True else
-        'enhanced'
-    )
+    variant = 'plain' if no_enhancements else normalized_assignment_mode
     output_stem = PRESET_OUTPUT_STEMS.get(preset, preset)
     output = GENERATED_CUBES_DIR / f'{output_stem}-{variant}.md'
     stats_csv = GENERATED_CUBES_DIR / f'{output_stem}-{variant}.csv'
@@ -164,19 +166,17 @@ def prepare_cube(
         enable_enhancements=not no_enhancements,
         linked_cards_path=Path(linked_cards).expanduser().resolve() if linked_cards else None,
         seed=seed,
+        as_designed=as_designed,
+        house_enhancement_rate=house_enhancement_rate,
         manual_enhancements=manual_enhancements,
+        manual_gigantic_supports=manual_gigantic_supports,
         # Image downloads go through the dedicated skip-existing image manager above.
         skip_images=True,
     )
 
     pool, _ = build_card_pool(load_cube_md(output))
     gigantic_support_pool = list(diagnostics['gigantic_support_pool'])
-    recipe_has_preset_supports = bool(diagnostics['manual_gigantic_supports'])
-    use_preset_supports = (
-        recipe_has_preset_supports
-        if manual_gigantic_supports is None
-        else bool(manual_gigantic_supports) and recipe_has_preset_supports
-    )
+    use_preset_supports = bool(diagnostics['manual_gigantic_supports'])
     max_players = len(pool) // 60
     if players > max_players:
         raise ValueError(f'{len(pool)} draftable copies support 2–{max_players} players; requested {players}.')
@@ -215,6 +215,8 @@ def prepare_cube(
     return {
         'preset': preset,
         'variant': variant,
+        'assignment_mode': normalized_assignment_mode,
+        'house_enhancement_rate': diagnostics['house_enhancement_rate'],
         'players': players,
         'output': output,
         'stats_csv': stats_csv,
@@ -238,7 +240,21 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument('--card-data', type=Path, default=CARD_DATA_PATH, help='Optional alternate card metadata JSON')
     p.add_argument('--linked-cards', type=Path, help='Optional JSON mapping linked trigger cards to companions')
     p.add_argument('--players', type=int, default=3, help='Players including the human (default: 3)')
-    p.add_argument('--seed', type=int, help='Make icon distribution and pack randomization reproducible')
+    p.add_argument(
+        '--seed', type=int,
+        help='Make variable-component assignments, icon distribution, and pack randomization reproducible',
+    )
+    p.add_argument(
+        '--assignment-mode',
+        choices=('as-designed', 'randomized'),
+        default='as-designed',
+        help='Use recipe-authored assignments where present, or reroll variable components from the seed',
+    )
+    p.add_argument(
+        '--house-enhancement-rate',
+        type=float,
+        help='Randomized-mode House Enhancement rate (0–1) or exact whole-number count (1+); recipe default otherwise',
+    )
     p.add_argument(
         '--no-enhancements',
         action='store_true',
@@ -249,13 +265,13 @@ def parser() -> argparse.ArgumentParser:
         '--manual-enhancements',
         dest='manual_enhancements',
         action='store_true',
-        help='Read per-copy Enh.* assignments from the selected cube list',
+        help='(Compatibility override) Read per-copy Enh.* assignments from the selected cube list',
     )
     assignment_mode.add_argument(
         '--auto-enhancements',
         dest='manual_enhancements',
         action='store_false',
-        help='Ignore manual cube-list annotations and distribute the finite inventory',
+        help='(Compatibility override) Ignore recipe annotations for standard enhancement pips',
     )
     p.set_defaults(manual_enhancements=None)
     support_mode = p.add_mutually_exclusive_group()
@@ -263,13 +279,13 @@ def parser() -> argparse.ArgumentParser:
         '--manual-gigantic-supports',
         dest='manual_gigantic_supports',
         action='store_true',
-        help='Use the per-copy Gigantic support assignments in the selected cube recipe',
+        help='(Compatibility override) Use per-copy Gigantic support assignments from the recipe',
     )
     support_mode.add_argument(
         '--random-gigantic-supports',
         dest='manual_gigantic_supports',
         action='store_false',
-        help='Reroll one support card per physical Gigantic at draft start',
+        help='(Compatibility override) Randomize Gigantic supports from the recipe pool',
     )
     p.set_defaults(manual_gigantic_supports=None)
     p.add_argument('--download-images', action='store_true', help='Fetch missing artwork for the chosen cube list')
@@ -286,13 +302,14 @@ def _print_summary(result: dict) -> None:
     icon_count = sum(d['enh_assigned'].values())
     print(
         f"Prepared {result['pool_size']} draftable card copies for {result['players']} players "
-        f"(oversized={d['gigantic_count']}, linked={d['linked_count']}, "
-        f"real bonus icons assigned={icon_count})."
+        f"(mode={result['assignment_mode']}, oversized={d['gigantic_count']}, "
+        f"linked={d['linked_count']}, standard bonus icons={icon_count}, "
+        f"House Enhancements={d['house_enhancements_assigned']})."
     )
     print(f"Cube definition: {PRESETS.get(result['preset'], result['output'])}")
     if result.get('gigantic_support_pool'):
         if result.get('manual_gigantic_supports'):
-            print('Gigantic supports: preset per-copy assignments from the cube recipe.')
+            print('Gigantic supports: recipe-pinned choices are honored; unpinned copies use seeded fallbacks.')
         else:
             print(
                 'Gigantic supports: one seeded random pick per physical Gigantic copy with replacement from '
@@ -332,10 +349,7 @@ def _launch_draft(result: dict, args) -> None:
         'CUBEFORGE_NUM_PLAYERS': str(args.players),
         'CUBEFORGE_ENABLE_ENHANCEMENTS': '0' if args.no_enhancements else '1',
         'CUBEFORGE_PRESET': str(result['preset']),
-        'CUBEFORGE_MANUAL_GIGANTIC_SUPPORTS': '1' if result['manual_gigantic_supports'] else '0',
-        'CUBEFORGE_GIGANTIC_SUPPORT_POOL': json.dumps([
-            canonical_text(title) for title in result['gigantic_support_pool']
-        ]),
+        'CUBEFORGE_ASSIGNMENT_MODE': result['assignment_mode'],
     })
     if args.seed is not None:
         env['CUBEFORGE_SEED'] = str(args.seed)
@@ -375,6 +389,8 @@ def main(argv=None) -> int:
             players=args.players,
             seed=args.seed,
             no_enhancements=args.no_enhancements,
+            assignment_mode=args.assignment_mode,
+            house_enhancement_rate=args.house_enhancement_rate,
             manual_enhancements=args.manual_enhancements,
             card_list=args.card_list,
             card_data=args.card_data,

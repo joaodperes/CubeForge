@@ -13,16 +13,15 @@
   const ENHANCEMENT_KEYS = [
     'Enh.Amber', 'Enh.Capture', 'Enh.Draw', 'Enh.Damage', 'Enh.Discard', 'Enh.Power',
   ];
+  const HOUSE_ENHANCEMENT_KEY = 'Enh.House';
   const $ = (selector) => document.querySelector(selector);
   const elements = {
     loadStatus: $('#load-status'),
     preset: $('#preset-select'),
     players: $('#players-select'),
     seed: $('#seed-input'),
-    manualField: $('#manual-mode-field'),
-    manualToggle: $('#manual-mode-toggle'),
-    supportModeField: $('#support-mode-field'),
-    supportModeToggle: $('#support-mode-toggle'),
+    assignmentModeField: $('#assignment-mode-field'),
+    asDesignedToggle: $('#as-designed-toggle'),
     start: $('#start-draft'),
     deckTab: $('#deckbuilder-tab'),
     contentsSummary: $('#contents-summary'),
@@ -67,8 +66,7 @@
     fillerTokens: [],
     giganticSupportPool: [],
     pool: [],
-    manualAvailable: false,
-    manualSupportAvailable: false,
+    asDesignedAvailable: false,
     players: [],
     botLogs: [],
     packs: [],
@@ -191,6 +189,12 @@
     }
 
     const pips = [];
+    if (card.houseEnhancement) {
+      pips.push({
+        src: houseIconPath(card.houseEnhancement),
+        title: `House: ${houseName(card.houseEnhancement)}`,
+      });
+    }
     for (const key of ENHANCEMENT_KEYS) {
       const count = Math.max(0, Number(card.enhancements?.[key] || 0));
       const label = key.slice(4);
@@ -259,9 +263,96 @@
     return items;
   }
 
+  function copyCard(card) {
+    return {
+      ...card,
+      linkedCards: [...linkedCards(card)],
+      enhancements: Object.fromEntries(
+        ENHANCEMENT_KEYS.map((key) => [key, Number(card.enhancements?.[key] || 0)]),
+      ),
+      houseEnhancement: String(card.houseEnhancement || ''),
+    };
+  }
+
+  function assignHouses(pool, houses, rng) {
+    const cards = pool.map((card) => ({
+      ...copyCard(card),
+      enhancements: Object.fromEntries(ENHANCEMENT_KEYS.map((key) => [key, 0])),
+      houseEnhancement: '',
+    }));
+    const activeHouses = Array.isArray(houses) && houses.length
+      ? [...houses]
+      : [...new Set(cards.map((card) => card.house).filter(Boolean))];
+    const loads = new Map(activeHouses.map((house) => [house, 0]));
+    const optionsByIndex = cards.map((card) => {
+      const declared = Array.isArray(card.assignmentHouses) && card.assignmentHouses.length
+        ? card.assignmentHouses
+        : (Array.isArray(card.houseOptions) ? card.houseOptions : []);
+      const eligible = declared.filter((house) => activeHouses.includes(house));
+      return eligible.length ? eligible : [card.house].filter(Boolean);
+    });
+    const flexible = [];
+    cards.forEach((card, index) => {
+      const options = optionsByIndex[index];
+      if (options.length === 1) {
+        card.house = options[0];
+        loads.set(card.house, (loads.get(card.house) || 0) + 1);
+      } else if (options.length > 1) {
+        flexible.push({ index, options });
+      }
+    });
+    flexible.sort((left, right) => left.options.length - right.options.length || left.index - right.index);
+    for (const { index, options } of flexible) {
+      const least = Math.min(...options.map((house) => loads.get(house) || 0));
+      const tied = options.filter((house) => (loads.get(house) || 0) === least);
+      const selectedHouse = tied[Math.floor(rng() * tied.length)];
+      cards[index].house = selectedHouse;
+      loads.set(selectedHouse, (loads.get(selectedHouse) || 0) + 1);
+    }
+    for (const card of cards) {
+      const variant = card.imageVariants?.[card.house];
+      if (variant) {
+        card.image = variant.image || '';
+        card.imageUrl = variant.imageUrl || '';
+        card.imageHouse = variant.imageHouse || card.house;
+      }
+    }
+    return cards;
+  }
+
+  function assignHouseEnhancements(pool, rate, houses, rng) {
+    const cards = pool.map((card) => ({ ...copyCard(card), houseEnhancement: '' }));
+    const nonTokens = cards.filter((card) => !card.isToken);
+    const value = Math.max(0, Number(rate || 0));
+    const target = value >= 1
+      ? Math.round(value)
+      : (value > 0 && nonTokens.length ? Math.max(1, Math.round(nonTokens.length * value)) : 0);
+    const activeHouses = Array.isArray(houses) && houses.length
+      ? houses : [...new Set(cards.map((card) => card.house).filter(Boolean))];
+    if (activeHouses.length < 2) return cards;
+
+    for (let index = 0; index < target; index += 1) {
+      const eligible = cards.filter((card) => {
+        if (card.isToken || card.houseEnhancement) return false;
+        const pipCount = ENHANCEMENT_KEYS.reduce(
+          (sum, key) => sum + Number(card.enhancements?.[key] || 0),
+          0,
+        );
+        const capacity = Math.max(0, 5 - Number(card.amber || 0));
+        return pipCount < capacity && activeHouses.some((house) => house !== card.house);
+      });
+      if (!eligible.length) break;
+      const selected = eligible[Math.floor(rng() * eligible.length)];
+      const targets = activeHouses.filter((house) => house !== selected.house);
+      if (!targets.length) continue;
+      selected.houseEnhancement = targets[Math.floor(rng() * targets.length)];
+    }
+    return cards;
+  }
+
   function assignEnhancements(pool, inventory, rng) {
     const cards = pool.map((card) => ({
-      ...card,
+      ...copyCard(card),
       enhancements: Object.fromEntries(ENHANCEMENT_KEYS.map((key) => [key, 0])),
     }));
     for (const key of ENHANCEMENT_KEYS) {
@@ -272,7 +363,7 @@
           const assigned = ENHANCEMENT_KEYS.reduce(
             (sum, enhancement) => sum + Number(card.enhancements[enhancement] || 0),
             0,
-          );
+          ) + (card.houseEnhancement ? 1 : 0);
           const capacity = Math.max(0, 5 - Number(card.amber || 0));
           return assigned < capacity
             && (key !== 'Enh.Power' || String(card.cardType || '').toLowerCase() === 'creature');
@@ -334,6 +425,7 @@
 
   function enhancementTags(card) {
     const tags = [];
+    if (card.houseEnhancement) tags.push(`House: ${houseName(card.houseEnhancement)}`);
     for (const key of ENHANCEMENT_KEYS) {
       const count = Number(card.enhancements?.[key] || 0);
       if (count > 0) tags.push(`${key.slice(4)}×${count}`);
@@ -358,6 +450,7 @@
         ENHANCEMENT_KEYS.map((key) => [key, Number(card.enhancements?.[key] || 0)]),
       ),
     };
+    if (card.houseEnhancement) record.house_enhancement = canonicalText(card.houseEnhancement);
     if (card.isGigantic) record.is_gigantic = true;
     if (card.rarity) record.rarity = card.rarity;
     if (linkedCards(card).length) record.linked_cards = linkedCards(card).map(canonicalText);
@@ -528,18 +621,9 @@
       state.pool = (state.data.cards || []).filter((card) => !card.isToken);
       state.giganticSupportPool = Array.isArray(state.data.giganticSupportPool)
         ? state.data.giganticSupportPool : [];
-      state.manualSupportAvailable = Boolean(
-        state.data.manualGiganticSupportsAvailable
-        && state.giganticSupportPool.length > 0
-        && state.pool.some((card) => card.isGigantic),
-      );
-      elements.supportModeField.hidden = !state.manualSupportAvailable;
-      elements.supportModeToggle.checked = state.manualSupportAvailable;
-      state.manualAvailable = Boolean(
-        state.data.manualAssignmentsAvailable && Array.isArray(state.data.manualCards),
-      );
-      elements.manualField.hidden = !state.manualAvailable;
-      elements.manualToggle.checked = state.manualAvailable;
+      state.asDesignedAvailable = Boolean(state.data.asDesignedAvailable);
+      elements.assignmentModeField.hidden = !state.asDesignedAvailable;
+      elements.asDesignedToggle.checked = state.asDesignedAvailable;
       const maxPlayers = updatePlayerOptions();
       elements.start.disabled = false;
       const presetLabel = state.presetCatalog.get(preset)?.displayName || preset;
@@ -553,11 +637,9 @@
       state.data = null;
       state.pool = [];
       state.giganticSupportPool = [];
-      state.manualAvailable = false;
-      state.manualSupportAvailable = false;
-      elements.manualField.hidden = true;
-      elements.supportModeField.hidden = true;
-      elements.supportModeToggle.checked = false;
+      state.asDesignedAvailable = false;
+      elements.assignmentModeField.hidden = true;
+      elements.asDesignedToggle.checked = false;
       setNotice(elements.loadStatus, `Could not load the static card bundle (${error.message}). Serve the built site over HTTP and retry.`, 'error');
       renderCubeContents();
     }
@@ -696,7 +778,8 @@
       + 0.5 * Number(stats.artifactControl || 0)
       + 0.5 * Number(stats.efficiency || 0)
       + 0.4 * Number(stats.recursion || 0);
-    score += ENHANCEMENT_KEYS.reduce((sum, key) => sum + Number(card.enhancements?.[key] || 0), 0) * 0.7;
+    score += (ENHANCEMENT_KEYS.reduce((sum, key) => sum + Number(card.enhancements?.[key] || 0), 0)
+      + (card.houseEnhancement ? 1 : 0)) * 0.7;
     if (card.isGigantic) score += 2.5;
     if (linkedCards(card).length) score += 0.7 * linkedCards(card).length;
 
@@ -704,6 +787,10 @@
     for (const pick of picks) houseCounts.set(pick.house, (houseCounts.get(pick.house) || 0) + 1);
     const topHouses = [...houseCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([house]) => house);
     if (topHouses.includes(card.house)) score += 1.2;
+    if (card.houseEnhancement) {
+      score += topHouses.includes(card.houseEnhancement) ? 1.15 : 0.45;
+      if (!topHouses.includes(card.house) && topHouses.includes(card.houseEnhancement)) score += 0.2;
+    }
     score += (houseCounts.get(card.house) || 0) * 0.04;
     return score;
   }
@@ -734,20 +821,35 @@
     state.seed = typedSeed ? Number.parseInt(typedSeed, 10) : Math.floor(Math.random() * 0xFFFFFFFF);
     if (!Number.isFinite(state.seed)) state.seed = Math.floor(Math.random() * 0xFFFFFFFF);
     state.rng = mulberry32(state.seed);
-    elements.draftSeedFootnote.textContent = `Draft seed: ${state.seed} · keep this with the preset to reproduce the randomized draft.`;
-    elements.draftSeedFootnote.hidden = false;
-    const useManualAssignments = state.manualAvailable && elements.manualToggle.checked;
-    let draftPool = useManualAssignments
-      ? (state.data.manualCards || []).filter((card) => !card.isToken)
-      : assignEnhancements(state.pool, state.data.enhancementInventory || {}, state.rng);
-    const usePresetGiganticSupports = (
-      state.manualSupportAvailable && elements.supportModeToggle.checked
+    elements.draftSeedFootnote.textContent = (
+      `Draft seed: ${state.seed} · keep this with the preset and assignment mode to reproduce the draft.`
     );
-    const hasGiganticSupportPool = state.giganticSupportPool.length > 0
-      && draftPool.some((card) => card.isGigantic);
-    if (hasGiganticSupportPool && !usePresetGiganticSupports) {
-      const supportRng = mulberry32((state.seed ^ 0x9E3779B9) >>> 0);
-      draftPool = assignGiganticSupports(draftPool, state.giganticSupportPool, supportRng);
+    elements.draftSeedFootnote.hidden = false;
+    const useAsDesigned = state.asDesignedAvailable && elements.asDesignedToggle.checked;
+    let draftPool;
+    if (useAsDesigned) {
+      draftPool = state.pool.map(copyCard);
+    } else {
+      const houses = state.data.housesInCube || [];
+      const houseRng = mulberry32((state.seed ^ 0x9E3779B9) >>> 0);
+      const enhancementRng = mulberry32((state.seed ^ 0xBF58476D) >>> 0);
+      const houseEnhancementRng = mulberry32((state.seed ^ 0x94D049BB) >>> 0);
+      const supportRng = mulberry32((state.seed ^ 0xD1B54A32) >>> 0);
+      draftPool = assignHouses(state.pool, houses, houseRng);
+      draftPool = assignHouseEnhancements(
+        draftPool,
+        state.data.houseEnhancementRate,
+        houses,
+        houseEnhancementRng,
+      );
+      draftPool = assignEnhancements(
+        draftPool,
+        state.data.enhancementInventory || {},
+        enhancementRng,
+      );
+      if (state.giganticSupportPool.length && draftPool.some((card) => card.isGigantic)) {
+        draftPool = assignGiganticSupports(draftPool, state.giganticSupportPool, supportRng);
+      }
     }
     state.playerCount = playerCount;
     state.players = Array.from({ length: playerCount }, () => []);
@@ -777,12 +879,14 @@
     elements.pickTotal.textContent = `0 / 60`;
     renderPickSummary();
     renderPack();
-    const enhancementMode = useManualAssignments ? 'manual enhancement assignments' : 'seeded per-run enhancements';
-    const supportMode = hasGiganticSupportPool
-      ? (usePresetGiganticSupports ? 'preset Gigantic-support assignments' : 'seeded random Gigantic supports')
-      : '';
-    const modeSummary = [enhancementMode, supportMode].filter(Boolean).join(' · ');
-    setNotice(elements.loadStatus, `Draft started · ${state.preset} preset · ${modeSummary}. Picks stay in memory unless downloaded.`, 'good');
+    const modeSummary = useAsDesigned
+      ? 'as-designed variable assignments'
+      : 'seeded randomized variable assignments';
+    setNotice(
+      elements.loadStatus,
+      `Draft started · ${state.preset} preset · ${modeSummary}. Picks stay in memory unless downloaded.`,
+      'good',
+    );
   }
 
   function renderPack() {
@@ -1333,6 +1437,7 @@
       const iconSources = new Set();
       for (const house of deck.houses) iconSources.add(houseIconPath(house));
       for (const card of deck.cards) {
+        if (card.house_enhancement) iconSources.add(houseIconPath(card.house_enhancement));
         for (const [key, count] of Object.entries(card.enhancements || {})) {
           if (Number(count) > 0) iconSources.add(`./assets/enhancements/${encodeURIComponent(key.slice(4).toLowerCase())}.png`);
         }
@@ -1482,6 +1587,7 @@
           context.textAlign = 'left';
 
           const enhancementIcons = [];
+          if (card.house_enhancement) enhancementIcons.push(houseIconPath(card.house_enhancement));
           for (const key of orderedEnhancements) {
             const count = Number(card.enhancements?.[key] || 0);
             const source = `./assets/enhancements/${encodeURIComponent(key.slice(4).toLowerCase())}.png`;
