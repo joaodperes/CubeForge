@@ -12,10 +12,12 @@ import requests
 
 from .cube_definition import read_cube_definition
 from .mechanics import (
+    canonical_text,
     display_text,
     is_gigantic_card,
     load_linked_cards,
     normalized_title,
+    requires_house_icon_overlay,
     resolve_card_image_path,
     sanitize_filename,
 )
@@ -534,6 +536,7 @@ def generate_cube(
                 'house_options': list(house_options),
                 'is_maverick': is_maverick,
                 'is_generic': is_generic,
+                'always_show_house_badge': requires_house_icon_overlay(card),
                 'title': title,
                 'card_type': card_type,
                 'copy_id': f'{house}:{copy_stem}:{i + 1}',
@@ -682,13 +685,13 @@ def generate_cube(
             img_md = f"[{display_text(p['img_name'])}]({encoded_image_path})"
             row_vals = [
                 p['house'],
-                display_text(p['title']),
-                display_text(p['copy_id']),
+                canonical_text(p['title']),
+                canonical_text(p['copy_id']),
                 img_md,
                 p['is_token'],
                 p['is_gigantic'],
                 p['rarity'],
-                '; '.join(display_text(title) for title in p['linked_cards']),
+                '; '.join(canonical_text(title) for title in p['linked_cards']),
                 p['amber'],
             ]
             for ek, _ in ENH_KEYS:
@@ -710,8 +713,8 @@ def generate_cube(
             for p in pool:
                 writer.writerow([
                     p['house'],
-                    display_text(p['title']),
-                    display_text(p['copy_id']),
+                    canonical_text(p['title']),
+                    canonical_text(p['copy_id']),
                     p['is_token'],
                     p['is_gigantic'],
                     p['rarity'],

@@ -4,6 +4,7 @@ from __future__ import annotations
 from .mechanics import (
     ENHANCEMENT_KEYS,
     TOKEN_NAMES,
+    canonical_text,
     display_text,
     card_deck_slots,
     is_gigantic_card,
@@ -14,10 +15,10 @@ from .mechanics import (
 def export_card(card, index: int) -> dict:
     """Preserve the card's unique randomized enhancements and mechanics in saved drafts."""
     if not isinstance(card, dict):
-        return {'id': index + 1, 'card': display_text(card), 'enhancements': {}}
+        return {'id': index + 1, 'card': canonical_text(card), 'enhancements': {}}
     payload = {
         'id': index + 1,
-        'card': display_text(card.get('CardTitle', '')),
+        'card': canonical_text(card.get('CardTitle', '')),
         'copy_id': card.get('CopyId', f'legacy-{index + 1}'),
         'house': card.get('House', ''),
         'amber': card.get('Amber', 0),
@@ -30,7 +31,7 @@ def export_card(card, index: int) -> dict:
         payload['rarity'] = rarity
     linked = parse_linked_cards_field(card.get('LinkedCards', card.get('linked_cards')))
     if linked:
-        payload['linked_cards'] = [display_text(title) for title in linked]
+        payload['linked_cards'] = [canonical_text(title) for title in linked]
     return payload
 
 
@@ -92,16 +93,16 @@ def build_deck(chosen: dict[str, list[dict]]) -> dict:
                 base = export_card(card, len(deck) + len(house_entries))
                 top_half = {
                     **base,
-                    'card': f'{display_text(title)} (Top Half)',
-                    'gigantic_title': display_text(title),
+                    'card': f'{canonical_text(title)} (Top Half)',
+                    'gigantic_title': canonical_text(title),
                     'is_gigantic': True,
                     'is_gigantic_half': True,
                     'half': 'top',
                 }
                 bottom_half = {
                     'id': len(deck) + len(house_entries) + 2,
-                    'card': f'{display_text(title)} (Bottom Half)',
-                    'gigantic_title': display_text(title),
+                    'card': f'{canonical_text(title)} (Bottom Half)',
+                    'gigantic_title': canonical_text(title),
                     'copy_id': f'{identity}:bottom',
                     'house': house,
                     'amber': 0,
@@ -130,7 +131,7 @@ def build_deck(chosen: dict[str, list[dict]]) -> dict:
                 linked_added += 1
                 house_entries.append({
                     'id': len(deck) + len(house_entries) + 1,
-                    'card': display_text(companion_title),
+                    'card': canonical_text(companion_title),
                     'house': house,
                     'copy_id': f'linked:{identity}:{comp_idx + 1}',
                     'amber': 0,

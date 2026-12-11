@@ -23,7 +23,7 @@ from .draft_simulator import (
     simulate_drafts,
 )
 from .fetch_card_images import fetch_card_images
-from .mechanics import display_text
+from .mechanics import canonical_text, display_text
 from .paths import (
     CARD_DATA_PATH,
     CARD_IMAGES_DIR,
@@ -334,7 +334,7 @@ def _launch_draft(result: dict, args) -> None:
         'CUBEFORGE_PRESET': str(result['preset']),
         'CUBEFORGE_MANUAL_GIGANTIC_SUPPORTS': '1' if result['manual_gigantic_supports'] else '0',
         'CUBEFORGE_GIGANTIC_SUPPORT_POOL': json.dumps([
-            display_text(title) for title in result['gigantic_support_pool']
+            canonical_text(title) for title in result['gigantic_support_pool']
         ]),
     })
     if args.seed is not None:

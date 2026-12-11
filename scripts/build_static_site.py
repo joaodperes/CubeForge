@@ -24,9 +24,10 @@ from scripts.mechanics import (
     DEFAULT_LINKED_CARDS,
     HOUSE_ICON_FILENAMES,
     TOKEN_NAMES,
-    display_text,
+    canonical_text,
     house_display_name,
     normalized_title,
+    requires_house_icon_overlay,
     resolve_card_image_path,
 )
 from scripts.paths import (
@@ -72,19 +73,20 @@ def _bundle_card(pool_row: dict, site_root: Path, copied_images: set[str]) -> di
     }
     return {
         'copyId': pool_row['copy_id'],
-        'title': display_text(pool_row['title']),
+        'title': canonical_text(pool_row['title']),
         'house': pool_row['house'],
         'imageHouse': pool_row.get('image_house') or pool_row['house'],
         'houseOptions': list(pool_row.get('house_options') or []),
         'isGeneric': bool(pool_row.get('is_generic', False)),
         'isMaverick': bool(pool_row.get('is_maverick', False)),
+        'alwaysShowHouseBadge': bool(pool_row.get('always_show_house_badge', False)),
         'cardType': pool_row['card_type'],
         'image': relative_image,
         'imageUrl': '' if relative_image else _safe_image_url(pool_row.get('img_url', '')),
         'isToken': pool_row['is_token'] == 'Yes',
         'isGigantic': pool_row['is_gigantic'] == 'Yes',
         'rarity': pool_row['rarity'],
-        'linkedCards': [display_text(title) for title in pool_row['linked_cards']],
+        'linkedCards': [canonical_text(title) for title in pool_row['linked_cards']],
         'amber': int(pool_row['amber'] or 0),
         'enhancements': enhancements,
         'stats': {
@@ -134,7 +136,7 @@ def _bundle_linked_card(
             except ValueError:
                 pass
     return {
-        'title': display_text(card.get('cardTitle') or title),
+        'title': canonical_text(card.get('cardTitle') or title),
         'house': image_house,
         'imageHouse': image_house,
         'houseOptions': houses,
@@ -143,6 +145,7 @@ def _bundle_linked_card(
         'imageUrl': _safe_image_url(str(card.get('imageUrl') or card.get('image_url') or '')),
         'amber': int(card.get('amber') or 0),
         'isGigantic': False,
+        'alwaysShowHouseBadge': requires_house_icon_overlay(card),
         'linkedCards': [],
         'enhancements': {label: 0 for _key, label in ENH_KEYS},
     }
@@ -288,7 +291,7 @@ def build_site(output_dir: str | Path) -> Path:
             for row in manual_diagnostics['pool']
         ] if manual_diagnostics else None
         gigantic_support_pool = [
-            display_text(title) for title in diagnostics['gigantic_support_pool']
+            canonical_text(title) for title in diagnostics['gigantic_support_pool']
         ]
         linked_titles = sorted({
             companion
@@ -296,7 +299,7 @@ def build_site(output_dir: str | Path) -> Path:
             for companion in row.get('linked_cards', [])
         } | set(diagnostics['gigantic_support_pool']))
         linked_details = {
-            display_text(title): _bundle_linked_card(title, cards_by_title, site_root, copied_images)
+            canonical_text(title): _bundle_linked_card(title, cards_by_title, site_root, copied_images)
             for title in linked_titles
         }
         bundle = {
