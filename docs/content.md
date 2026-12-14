@@ -99,6 +99,11 @@ stores the four draft-shape values every interface applies:
 | `maxPlayers` | Seat cap. `null`/`""` (empty) means the cap is dictated by the cube size; otherwise a whole number ≥ 2 that can only lower the cube-size limit. |
 | `fillPodWithTokens` | `true` fills exported decks to 36 cards with house filler tokens; `false` exports drafted slots only (18–36 cards). |
 
+The catalog ships three entries: `classic` (the default), `quick`, and a built-in `custom`. The
+`custom` entry is reserved: the Studio and Lab treat it as “let me type the numbers”, revealing
+the pack inputs instead of applying stored values. Its stored shape fields still apply wherever
+`custom` is selected outside those inputs (for example `--ruleset custom` on the CLI).
+
 Validation lives in `scripts/rulesets.py`: ids, names, and display names must be unique, and the
 four shape fields are type-checked. See [adding-a-ruleset.md](adding-a-ruleset.md) for the PR
 workflow.

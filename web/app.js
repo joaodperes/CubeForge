@@ -20,7 +20,9 @@
     preset: $('#preset-select'),
     ruleset: $('#ruleset-select'),
     packSize: $('#pack-size-input'),
+    packSizeField: $('#pack-size-field'),
     numPacks: $('#num-packs-input'),
+    numPacksField: $('#num-packs-field'),
     fillTokensToggle: $('#fill-tokens-toggle'),
     fillTokensField: $('#fill-tokens-field'),
     players: $('#players-select'),
@@ -130,13 +132,23 @@
     state.fillTokens = Boolean(elements.fillTokensToggle.checked);
   }
 
-  function applyRulesetToInputs(ruleset) {
+  function setShapeFieldsVisible(visible) {
+    // The pack inputs belong to the "Custom" ruleset; stored rulesets apply silently.
+    elements.packSizeField.hidden = !visible;
+    elements.numPacksField.hidden = !visible;
+    elements.fillTokensField.hidden = !visible;
+  }
+
+  function applyRulesetToInputs(ruleset, { keepShape = false } = {}) {
     state.ruleset = ruleset.name;
     state.rulesetMaxPlayers = ruleset.maxPlayers ?? null;
-    elements.packSize.value = String(ruleset.packSize);
-    elements.numPacks.value = String(ruleset.numPacks);
-    elements.fillTokensToggle.checked = Boolean(ruleset.fillPodWithTokens);
+    if (!keepShape) {
+      elements.packSize.value = String(ruleset.packSize);
+      elements.numPacks.value = String(ruleset.numPacks);
+      elements.fillTokensToggle.checked = Boolean(ruleset.fillPodWithTokens);
+    }
     syncShapeFromInputs();
+    setShapeFieldsVisible(ruleset.name === 'custom');
   }
 
   function setShapeControlsDisabled(disabled) {
@@ -1882,7 +1894,9 @@
   elements.ruleset.addEventListener('change', () => {
     const ruleset = state.rulesetCatalog.get(elements.ruleset.value);
     if (!ruleset) return;
-    applyRulesetToInputs(ruleset);
+    // "Custom" reveals the pack inputs and keeps whatever shape is currently set,
+    // so switching from a stored ruleset starts from that ruleset's values.
+    applyRulesetToInputs(ruleset, { keepShape: ruleset.name === 'custom' });
     updateRulesetDisplays();
     if ($('#deck-view').classList.contains('active')) renderDeckbuilder();
   });

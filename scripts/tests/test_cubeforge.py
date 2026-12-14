@@ -2278,6 +2278,7 @@ class RulesetAndPackCustomizationTests(unittest.TestCase):
         names = [ruleset['name'] for ruleset in RULESETS]
         self.assertIn('classic', names)
         self.assertIn('quick', names)
+        self.assertIn('custom', names)
         classic = resolve_ruleset('classic')
         self.assertEqual(classic['numPacks'], 6)
         self.assertEqual(classic['packSize'], 10)
@@ -2287,6 +2288,18 @@ class RulesetAndPackCustomizationTests(unittest.TestCase):
         self.assertEqual(DEFAULT_RULESET_NAME, 'classic')
         quick = resolve_ruleset('quick')
         self.assertEqual(picks_per_player('quick'), 28)
+        custom = resolve_ruleset('custom')
+        self.assertIsNone(custom['maxPlayers'])
+        self.assertEqual(picks_per_player('custom'), 60)
+
+    def test_studio_reveals_pack_fields_only_for_custom_ruleset(self):
+        studio_py = (ROOT / 'scripts' / 'app.py').read_text(encoding='utf-8')
+        self.assertIn('def _set_pack_fields_visible', studio_py)
+        self.assertIn("if key == 'custom':", studio_py)
+        self.assertIn('self._set_pack_fields_visible(True)', studio_py)
+        self.assertIn('self._set_pack_fields_visible(False)', studio_py)
+        # Selecting Custom keeps the previously selected ruleset's shape.
+        self.assertIn('Keep whatever pack shape is currently set', studio_py)
 
     def test_resolve_ruleset_accepts_names_dicts_and_empty_seat_caps(self):
         self.assertEqual(resolve_ruleset(None)['name'], DEFAULT_RULESET_NAME)
@@ -2439,6 +2452,9 @@ class RulesetAndPackCustomizationTests(unittest.TestCase):
         self.assertIn('Native image rendering for variant cards', readme)
         self.assertIn('Multiplayer Lab draft', readme)
         self.assertIn('house icon overlay', readme)
+        self.assertIn(
+            'Solve missing filler token for Keyraken and Ouboros houses', readme
+        )
 
     def test_lab_customization_view_and_ruleset_controls_exist(self):
         index_html = (ROOT / 'web' / 'index.html').read_text(encoding='utf-8')
@@ -2462,10 +2478,17 @@ class RulesetAndPackCustomizationTests(unittest.TestCase):
         self.assertIn('id="pack-size-input"', index_html)
         self.assertIn('id="num-packs-input"', index_html)
         self.assertIn('id="fill-tokens-toggle"', index_html)
+        # Pack inputs belong to the built-in Custom ruleset: present but hidden by
+        # default, revealed only when Custom is selected.
+        self.assertIn('id="pack-size-field" class="control-field" hidden', index_html)
+        self.assertIn('id="num-packs-field" class="control-field" hidden', index_html)
+        self.assertIn('id="fill-tokens-field" class="control-field checkbox-field" hidden', index_html)
 
         app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
         self.assertIn("fetchStaticJson('rulesets.json')", app_js)
         self.assertIn('function picksPerPlayer()', app_js)
+        self.assertIn("setShapeFieldsVisible(ruleset.name === 'custom')", app_js)
+        self.assertIn("keepShape: ruleset.name === 'custom'", app_js)
         self.assertIn('state.fillTokens', app_js)
         self.assertNotIn('playerCount * 60', app_js)
         self.assertNotIn('splice(0, 10)', app_js)

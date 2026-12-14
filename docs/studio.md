@@ -25,9 +25,10 @@ The setup panel controls one run:
   per pack, packs per player, the seat cap, and whether exported decks are filled with house
   tokens. `classic` (6 packs × 10 cards) is the default; see
   [adding-a-ruleset.md](adding-a-ruleset.md).
-- **Cards per pack / Packs per player** — editable overrides of the selected ruleset for this run.
-- **Deck export** — the *Fill decks with tokens* checkbox mirrors the ruleset; unchecking it exports
-  decks with drafted slots only (no filler tokens).
+- **Cards per pack / Packs per player / Deck export** — shown only when **Custom** is the selected
+  ruleset; stored rulesets apply their values silently. Custom keeps whatever shape the previously
+  selected ruleset set, then lets you edit it for this run. An empty ruleset seat cap means the
+  cube size dictates the maximum number of players.
 - **Players** — seats including the human. The spinbox ceiling follows the ruleset's seat cap when
   one is stored (otherwise the classic 10-seat UI ceiling); the cube size always applies as the
   physical limit and is enforced when the run starts.

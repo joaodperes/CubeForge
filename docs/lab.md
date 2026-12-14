@@ -9,7 +9,9 @@ bundles one as-designed copy pool per preset and keeps all draft state in memory
 - **Cube preset** — choose among the bundled presets (`full`, `aember-skies`,
   `draconian-measures`; Draconian Measures is the default).
 - **Draft ruleset** — select a stored ruleset from `data/rulesets.json` (bundled as
-  `data/rulesets.json` in the built site). The ruleset fills in the pack inputs below.
+  `data/rulesets.json` in the built site). A stored ruleset fills in the pack inputs silently;
+  choosing **Custom** reveals the cards-per-pack, packs-per-player, and token-filler inputs so you
+  can shape one draft without editing data.
 - **Cards per pack / Packs per player** — editable pack structure; together they decide how many
   picks each seat receives (the classic ruleset deals 6 × 10 = 60).
 - **Players, including you** — seat count, capped by the ruleset's seat cap (when stored) and by

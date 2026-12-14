@@ -128,7 +128,7 @@ here is scheduled or guaranteed:
   current single-human-plus-bots table.
 - Shareable Lab draft links (seed + ruleset + preset encoded in the URL).
 - Additional curated cube presets with balance review.
-- Solve missing filler token for Ouboros house
+- Solve missing filler token for Keyraken and Ouboros houses
 
 ## Roadmap and current scope
 

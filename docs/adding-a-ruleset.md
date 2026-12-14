@@ -10,7 +10,7 @@ Each entry in the `data/rulesets.json` list:
 
 ```json
 {
-  "id": 3,
+  "id": 4,
   "name": "grand",
   "displayName": "Grand (8 packs × 10)",
   "description": "Eight ten-card packs per player for 80 picks; the cube size still dictates the seat cap.",
@@ -22,6 +22,10 @@ Each entry in the `data/rulesets.json` list:
   "defaultInLab": false
 }
 ```
+
+The shipped ids `1` (`classic`), `2` (`quick`), and `3` (`custom`) are taken — pick a free id.
+The name `custom` is reserved by the Studio and Lab: selecting it reveals the pack inputs
+instead of applying stored values.
 
 | Field | Required | Rules |
 | --- | --- | --- |

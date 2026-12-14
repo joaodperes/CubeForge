@@ -22,5 +22,17 @@
     "fillPodWithTokens": true,
     "defaultInStudio": false,
     "defaultInLab": false
+  },
+  {
+    "id": 3,
+    "name": "custom",
+    "displayName": "Custom",
+    "description": "Set your own cards per pack, packs per player, and token filler; the seat cap is dictated by the cube size. Selecting Custom reveals those inputs.",
+    "numPacks": 6,
+    "packSize": 10,
+    "maxPlayers": null,
+    "fillPodWithTokens": true,
+    "defaultInStudio": false,
+    "defaultInLab": false
   }
 ]
