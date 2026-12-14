@@ -23,6 +23,9 @@ from scripts.cubeforge import prepare_cube
 from scripts.deckbuilding import auto_build_best_deck, build_deck, count_house_slots, export_card
 from scripts.draft_simulator import (
     _apply_house_weight,
+    BEYOND_GOAL_RATE,
+    HOUSE_PIVOT_RATIO,
+    HOUSE_PIVOT_WEIGHT,
     bot_pick,
     build_card_pool,
     enhancement_score,
@@ -38,6 +41,7 @@ from scripts.draft_ui import (
     calculate_window_size,
     format_card_inspector_text,
     overlay_enhancements_and_badges,
+    overlay_house_corner,
     render_card_placeholder,
 )
 from scripts.mechanics import (
@@ -882,7 +886,7 @@ class DraftAndMechanicsTests(unittest.TestCase):
             app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
             styles = (ROOT / 'web' / 'styles.css').read_text(encoding='utf-8')
             self.assertIn('card.imageHouse === card.house', app_js)
-            self.assertIn('left: 2.5%', styles)
+            self.assertIn('left: 7.5%', styles)
             self.assertIn('className = \'card-enhancement-stack\'', app_js)
 
     def test_cube_generation_uses_assigned_house_specific_face(self):
@@ -1975,6 +1979,14 @@ class DraftAndMechanicsTests(unittest.TestCase):
                 self.assertTrue((site / 'assets' / 'cards' / token_card).is_file())
             aember_bundle = json.loads((site / 'data' / 'aember-skies.json').read_text(encoding='utf-8'))
             aember_skies = aember_bundle['cards']
+            # Browser bots need synergy/trait data and companion stats bundled.
+            self.assertTrue(all('traits' in card for card in aember_skies))
+            self.assertTrue(any(card.get('synergies') for card in aember_skies))
+            linked_details = aember_bundle.get('linkedCardDetails') or {}
+            self.assertTrue(linked_details)
+            self.assertTrue(all(
+                'stats' in detail for detail in linked_details.values()
+            ))
             self.assertEqual(aember_bundle['houseEnhancementRate'], 0.05)
             self.assertTrue(all(card['houseEnhancement'] == '' for card in aember_skies))
             self.assertTrue(any(
@@ -2492,6 +2504,128 @@ class RulesetAndPackCustomizationTests(unittest.TestCase):
         self.assertIn('state.fillTokens', app_js)
         self.assertNotIn('playerCount * 60', app_js)
         self.assertNotIn('splice(0, 10)', app_js)
+
+
+class BotDraftingBehaviorTests(unittest.TestCase):
+    """Bots treat AERC goals as a reference, keep scoring past them, and pivot."""
+
+    @staticmethod
+    def _profile(ea, ac, cc, eff=2.0, rec=1.0, art=0.5):
+        return {
+            'expectedAmber': ea, 'amberControl': ac, 'creatureControl': cc,
+            'artifactControl': art, 'efficiency': eff, 'recursion': rec,
+            'traits': [], 'synergies': [],
+        }
+
+    def setUp(self):
+        initialize_bot_logs(2)
+
+    def _committed_picks(self):
+        picks, stats, house_map = [], {}, {}
+        for house, count in (('Brobnar', 8), ('Dis', 4), ('Shadows', 4)):
+            for index in range(count):
+                title = f'{house}{index}'
+                stats[title] = self._profile(4, 3, 3)
+                house_map[title] = house
+                picks.append({'House': house, 'CardTitle': title})
+        return picks, stats, house_map
+
+    def test_bot_pick_scores_stats_beyond_aerc_goals(self):
+        picks, stats, house_map = self._committed_picks()
+        # The reference goals are already met by the committed picks; surplus
+        # expectedAmber must still decide between two otherwise identical cards.
+        stats['LowEA'] = self._profile(1, 0, 0, eff=3, rec=0, art=0)
+        stats['HighEA'] = self._profile(9, 0, 0, eff=3, rec=0, art=0)
+        house_map.update({'LowEA': 'Brobnar', 'HighEA': 'Brobnar'})
+        chosen = bot_pick(
+            [
+                {'House': 'Brobnar', 'CardTitle': 'LowEA'},
+                {'House': 'Brobnar', 'CardTitle': 'HighEA'},
+            ],
+            picks, stats, house_map, 0,
+        )
+        self.assertEqual(chosen['CardTitle'], 'HighEA')
+        self.assertGreater(BEYOND_GOAL_RATE, 0)
+
+    def test_bot_pick_pivots_only_for_a_clearly_better_off_house_card(self):
+        picks, stats, house_map = self._committed_picks()
+        stats['StrongB'] = self._profile(9, 6, 6, eff=6, rec=3)
+        stats['Modest'] = self._profile(6, 3, 3, eff=2, rec=1)
+        stats['Monster'] = self._profile(16, 9, 11, eff=8, rec=5)
+        house_map.update({'StrongB': 'Brobnar', 'Modest': 'Logos', 'Monster': 'Logos'})
+
+        # Discipline: a modest off-house card still loses to the committed house.
+        chosen = bot_pick(
+            [
+                {'House': 'Brobnar', 'CardTitle': 'StrongB'},
+                {'House': 'Logos', 'CardTitle': 'Modest'},
+            ],
+            picks, stats, house_map, 0,
+        )
+        self.assertEqual(chosen['CardTitle'], 'StrongB')
+        self.assertFalse(get_bot_logs()[0][-1]['score_breakdown'].get('pivot'))
+
+        # Direction change: a genuinely great off-house card is taken anyway.
+        chosen = bot_pick(
+            [
+                {'House': 'Brobnar', 'CardTitle': 'StrongB'},
+                {'House': 'Logos', 'CardTitle': 'Monster'},
+            ],
+            picks, stats, house_map, 0,
+        )
+        self.assertEqual(chosen['CardTitle'], 'Monster')
+        breakdown = get_bot_logs()[0][-1]['score_breakdown']
+        self.assertTrue(breakdown.get('pivot'))
+        self.assertEqual(breakdown['house_weight'], HOUSE_PIVOT_WEIGHT)
+        self.assertGreater(HOUSE_PIVOT_RATIO, 1.0)
+
+    def test_variant_corners_match_keyteki_style_in_both_uis(self):
+        app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
+        styles = (ROOT / 'web' / 'styles.css').read_text(encoding='utf-8')
+        self.assertIn("corner.className = 'card-house-corner'", app_js)
+        self.assertIn('HOUSE_PIVOT_RATIO', app_js)
+        self.assertIn('BEYOND_GOAL_RATE', app_js)
+        self.assertIn('applyHouseWeight', app_js)
+        self.assertIn('.card-house-corner {', styles)
+        self.assertIn('var(--house-color', styles)
+        # Keyteki's maverick-<house> corner geometry: triangle only, no border.
+        self.assertIn('clip-path: polygon(17.8% 16.7%, 100% 16.7%, 22.2% 100%)', styles)
+
+        draft_ui = (ROOT / 'scripts' / 'draft_ui.py').read_text(encoding='utf-8')
+        self.assertIn('def overlay_house_corner', draft_ui)
+        self.assertIn('self._needs_house_corner(', draft_ui)
+
+        corner = overlay_house_corner(
+            Image.new('RGBA', (60, 84), (90, 90, 90, 255)), 'Brobnar',
+        )
+        self.assertEqual(corner.size, (60, 84))
+        # House-colored corner triangle at keyteki's vertices…
+        self.assertEqual(corner.getpixel((15, 4))[:3], (198, 56, 38))
+        # …and never a full-card border: the rest stays the raw face.
+        self.assertEqual(corner.getpixel((59, 83))[:3], (90, 90, 90))
+        self.assertEqual(corner.getpixel((1, 1))[:3], (90, 90, 90))
+
+    def test_static_site_bundles_synergy_data_for_browser_bots(self):
+        site_src = (ROOT / 'scripts' / 'build_static_site.py').read_text(encoding='utf-8')
+        self.assertIn("'synergies': synergies", site_src)
+        self.assertIn("'traits': traits", site_src)
+        self.assertIn("'stats': _meta_stats(card)", site_src)
+
+        from scripts.build_static_site import _meta_stats, _meta_synergies
+
+        records = json.loads((ROOT / 'data' / 'cards.json').read_text(encoding='utf-8'))
+        with_syn = next(
+            record for record in records
+            if record.get('extraCardInfo.synergies') or record.get('synergies')
+        )
+        traits, synergies = _meta_synergies(with_syn)
+        self.assertTrue(synergies)
+        self.assertTrue(all({'trait', 'house', 'rating'} <= set(item) for item in synergies))
+        companion_stats = _meta_stats(records[0])
+        self.assertEqual(
+            set(companion_stats),
+            {'amberControl', 'expectedAmber', 'artifactControl', 'creatureControl', 'efficiency', 'recursion'},
+        )
 
 
 if __name__ == '__main__':

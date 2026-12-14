@@ -46,6 +46,18 @@ TARGET_STATS = {
     'creatureControl': 12.0,
 }
 
+# The AERC goals describe a barely-functional deck, not a ceiling: past the goal a
+# card's stats keep counting at this reduced floor so clearly strong decks (and
+# clearly strong cards) are still valued for surplus output.
+BEYOND_GOAL_RATE = 0.04
+
+# A real drafter changes direction when a card is good enough. A candidate this
+# much stronger than the best committed (in-house) option in the same pack gets
+# full house weight instead of the off-house penalty, provided it still fits in
+# the house's remaining deck slots.
+HOUSE_PIVOT_RATIO = 1.5
+HOUSE_PIVOT_WEIGHT = 1.0
+
 
 def initialize_bot_logs(num_players: int):
     global _BOT_LOGS
@@ -379,7 +391,13 @@ def bot_pick(pack, picked_cards, stats, house_map, bot_index: int):
         profile = stats.get(title, {})
         house = (candidate.get('House') if isinstance(candidate, dict) else None) or house_map.get(title)
         if not profile or not house:
-            candidates.append((float('-inf'), candidate, {}))
+            candidates.append({
+                'candidate': candidate,
+                'raw': float('-inf'),
+                'weight': 1.0,
+                'fits': True,
+                'details': {},
+            })
             continue
 
         # 1) Two-way synergy evaluation (scaled by 0.30 so it complements rather than swamps AERC)
@@ -441,12 +459,13 @@ def bot_pick(pack, picked_cards, stats, house_map, bot_index: int):
         else:
             house_weight = 1.0
 
-        # 4) Base AERC shortfall + efficiency/recursion
+        # 4) AERC shortfall against the reference goals, plus a beyond-goal floor
+        # so surplus stats keep counting once the deck is "good enough" on paper.
         stat_value = 0.0
         for key, goal in TARGET_STATS.items():
+            value = parse_float(profile.get(key, 0.0))
             shortfall = max(0.0, goal - current_stats[key])
-            if shortfall:
-                stat_value += 0.1 * shortfall * parse_float(profile.get(key, 0.0))
+            stat_value += 0.1 * shortfall * value + BEYOND_GOAL_RATE * value
         stat_value += 0.10 * parse_float(profile.get('efficiency', 0.0))
         stat_value += 0.08 * parse_float(profile.get('recursion', 0.0))
 
@@ -474,17 +493,45 @@ def bot_pick(pack, picked_cards, stats, house_map, bot_index: int):
             mechanics_bonus += comp_value if slot_count + cand_slots <= 12 else -0.5
 
         raw_score = stat_value + synergy + combos + enhancements + mechanics_bonus
-        total = _apply_house_weight(raw_score, house_weight)
-        candidates.append((total, candidate, {
-            'base': round(stat_value, 3),
-            'synergies': round(synergy, 3),
-            'combos': round(combos, 3),
-            'enhancements': round(enhancements, 3),
-            'mechanics': round(mechanics_bonus, 3),
-            'house_weight': round(house_weight, 3),
-        }))
+        candidates.append({
+            'candidate': candidate,
+            'raw': raw_score,
+            'weight': house_weight,
+            'fits': slot_count + cand_slots <= 12,
+            'details': {
+                'base': round(stat_value, 3),
+                'synergies': round(synergy, 3),
+                'combos': round(combos, 3),
+                'enhancements': round(enhancements, 3),
+                'mechanics': round(mechanics_bonus, 3),
+                'house_weight': round(house_weight, 3),
+                'pivot': False,
+            },
+        })
 
-    best_score, chosen, details = max(candidates, key=lambda row: row[0])
+    # House pivot: a card clearly stronger than the best committed option in this
+    # pack earns full weight even outside the current houses, as a human drafter
+    # would switch direction for a genuinely great card (deck slots permitting).
+    committed_best_raw = max(
+        (row['raw'] for row in candidates if row['weight'] >= 1.0 and row['raw'] > 0),
+        default=None,
+    )
+    ranked = []
+    for row in candidates:
+        weight = row['weight']
+        if (
+            committed_best_raw is not None
+            and row['raw'] > 0
+            and weight < 1.0
+            and row['fits']
+            and row['raw'] >= HOUSE_PIVOT_RATIO * committed_best_raw
+        ):
+            weight = HOUSE_PIVOT_WEIGHT
+            row['details']['pivot'] = True
+        row['details']['house_weight'] = round(weight, 3)
+        ranked.append((_apply_house_weight(row['raw'], weight), row['candidate'], row['details']))
+
+    best_score, chosen, details = max(ranked, key=lambda row: row[0])
     if best_score == float('-inf'):
         chosen = random.choice(pack)
         best_score, details = None, {}

@@ -282,6 +282,14 @@
     wrapper.append(image);
 
     if (card.house && cardNeedsHouseBadge(card)) {
+      // Keyteki-style house corner: a house-colored triangle at the top-left
+      // corner with the sigil over it (keyteki draws its maverick-<house>
+      // corner piece the same way — never a full-card border).
+      const corner = document.createElement('span');
+      corner.className = 'card-house-corner';
+      corner.setAttribute('aria-hidden', 'true');
+      corner.style.setProperty('--house-color', HOUSE_COLORS[card.house] || '#596174');
+      wrapper.append(corner);
       const houseBadge = document.createElement('span');
       houseBadge.className = 'card-house-badge';
       houseBadge.setAttribute('aria-hidden', 'true');
@@ -917,38 +925,196 @@
     return state.packs[state.round * state.playerCount + seat];
   }
 
-  function botScore(card, picks) {
-    const stats = card.stats || {};
-    let score = Number(stats.expectedAmber || 0)
-      + Number(stats.amberControl || 0)
-      + Number(stats.creatureControl || 0)
-      + 0.5 * Number(stats.artifactControl || 0)
-      + 0.5 * Number(stats.efficiency || 0)
-      + 0.4 * Number(stats.recursion || 0);
-    score += (ENHANCEMENT_KEYS.reduce((sum, key) => sum + Number(card.enhancements?.[key] || 0), 0)
-      + (card.houseEnhancement ? 1 : 0)) * 0.7;
-    if (card.isGigantic) score += 2.5;
-    if (linkedCards(card).length) score += 0.7 * linkedCards(card).length;
+  // Bot drafting mirrors scripts/draft_simulator.py: AERC goals are a reference
+  // for a barely-functional deck (stats keep counting past them), house
+  // commitment ramps with slot counts, and a clearly great off-house card earns
+  // a pivot — a real drafter changes direction when a card is good enough.
+  const TARGET_STATS = {
+    amberControl: 10, expectedAmber: 18, artifactControl: 1, creatureControl: 12,
+  };
+  const BEYOND_GOAL_RATE = 0.04;
+  const HOUSE_PIVOT_RATIO = 1.5;
+  const HOUSE_PIVOT_WEIGHT = 1.0;
 
-    const houseCounts = new Map();
-    for (const pick of picks) houseCounts.set(pick.house, (houseCounts.get(pick.house) || 0) + 1);
-    const topHouses = [...houseCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([house]) => house);
-    if (topHouses.includes(card.house)) score += 1.2;
-    if (card.houseEnhancement) {
-      score += topHouses.includes(card.houseEnhancement) ? 1.15 : 0.45;
-      if (!topHouses.includes(card.house) && topHouses.includes(card.houseEnhancement)) score += 0.2;
+  function synergyMatches(condition, cardHouse, relatedHouses) {
+    if (!relatedHouses || relatedHouses.size === 0) return false;
+    if (condition === 'house') return relatedHouses.has(cardHouse);
+    if (condition === 'outOfHouse') {
+      for (const other of relatedHouses) if (other !== cardHouse) return true;
+      return false;
     }
-    score += (houseCounts.get(card.house) || 0) * 0.04;
+    return true;
+  }
+
+  function buildBotContext(picks) {
+    const houseSlotCounts = new Map();
+    const traitHouses = new Map();
+    const synergyRules = [];
+    for (const pick of picks) {
+      const house = pick.house;
+      if (house) houseSlotCounts.set(house, (houseSlotCounts.get(house) || 0) + deckSlots(pick));
+      for (const trait of pick.traits || []) {
+        if (!trait) continue;
+        if (!traitHouses.has(trait)) traitHouses.set(trait, new Set());
+        if (house) traitHouses.get(trait).add(house);
+      }
+      for (const rule of pick.synergies || []) {
+        if (rule && rule.trait && house) {
+          synergyRules.push({
+            house,
+            trait: rule.trait,
+            condition: rule.house || 'anyHouse',
+            rating: Number(rule.rating) || 0,
+          });
+        }
+      }
+    }
+    const topHouses = [...houseSlotCounts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([house]) => house);
+    const currentStats = {
+      amberControl: 0, expectedAmber: 0, artifactControl: 0, creatureControl: 0,
+    };
+    const usedSlots = new Map();
+    for (const pick of picks) {
+      const house = pick.house;
+      if (!topHouses.includes(house) || (usedSlots.get(house) || 0) >= 12) continue;
+      usedSlots.set(house, (usedSlots.get(house) || 0) + deckSlots(pick));
+      const stats = pick.stats || {};
+      for (const key of Object.keys(TARGET_STATS)) currentStats[key] += Number(stats[key]) || 0;
+    }
+    return { houseSlotCounts, traitHouses, synergyRules, topHouses, currentStats };
+  }
+
+  function botEnhancementScore(card, ctx) {
+    const current = ctx.currentStats;
+    const wantAmber = current.amberControl < TARGET_STATS.amberControl;
+    const wantControl = current.creatureControl < TARGET_STATS.creatureControl;
+    const weights = {
+      'Enh.Amber': 0.90,
+      'Enh.Capture': wantAmber ? 0.48 : 0.30,
+      'Enh.Draw': 0.65,
+      'Enh.Damage': wantControl ? 0.50 : 0.32,
+      'Enh.Discard': 0.55,
+      'Enh.Power': wantControl ? 0.50 : 0.34,
+    };
+    let score = 0;
+    for (const [key, weight] of Object.entries(weights)) {
+      score += weight * Math.max(0, Number(card.enhancements?.[key]) || 0);
+    }
+    if (card.houseEnhancement) {
+      score += ctx.topHouses.includes(card.houseEnhancement) ? 1.15 : 0.45;
+    }
     return score;
   }
 
+  function botPickDetails(card, ctx, picksSoFar) {
+    const stats = card.stats || {};
+    const house = card.house;
+    const slots = deckSlots(card);
+    const slotCount = ctx.houseSlotCounts.get(house) || 0;
+
+    // Two-way synergy, scaled ×0.30 so it complements rather than swamps stats.
+    let synergyRaw = 0;
+    for (const rule of card.synergies || []) {
+      if (!rule || !rule.trait) continue;
+      if (synergyMatches(rule.house || 'anyHouse', house, ctx.traitHouses.get(rule.trait))) {
+        synergyRaw += Number(rule.rating) || 0;
+      }
+    }
+    const candidateTraits = new Set((card.traits || []).filter(Boolean));
+    if (candidateTraits.size) {
+      for (const rule of ctx.synergyRules) {
+        if (candidateTraits.has(rule.trait)
+          && synergyMatches(rule.condition, rule.house, new Set([house]))) {
+          synergyRaw += 0.5 * rule.rating;
+        }
+      }
+    }
+    const synergy = 0.30 * synergyRaw;
+
+    // House commitment weight using effective deck slots.
+    let houseWeight;
+    if (slotCount >= 12) {
+      houseWeight = 0.30;
+    } else if (ctx.topHouses.includes(house)) {
+      houseWeight = slotCount + slots > 12 ? 0.65 : 1.0 + Math.min(slotCount, 11) * 0.045;
+    } else if (ctx.topHouses.length >= 3) {
+      houseWeight = picksSoFar < 8 ? 0.65 : picksSoFar < 16 ? 0.42 : 0.25;
+      if (card.houseEnhancement && ctx.topHouses.includes(card.houseEnhancement)) {
+        houseWeight = Math.min(0.80, houseWeight + 0.20);
+      }
+    } else {
+      houseWeight = 1.0;
+    }
+
+    // AERC reference goals with a beyond-goal floor: surplus stats keep counting.
+    let statValue = 0;
+    for (const [key, goal] of Object.entries(TARGET_STATS)) {
+      const value = Number(stats[key]) || 0;
+      const shortfall = Math.max(0, goal - (ctx.currentStats[key] || 0));
+      statValue += 0.1 * shortfall * value + BEYOND_GOAL_RATE * value;
+    }
+    statValue += 0.10 * (Number(stats.efficiency) || 0) + 0.08 * (Number(stats.recursion) || 0);
+
+    const enhancements = botEnhancementScore(card, ctx);
+
+    // Gigantic & linked-package mechanics.
+    let mechanics = 0;
+    if (card.isGigantic) mechanics += slotCount + 2 <= 12 ? 1.6 : -0.8;
+    const companions = nonSelfLinkedCards(card);
+    if (companions.length) {
+      let companionValue = 0;
+      for (const title of companions) {
+        const detail = state.data?.linkedCardDetails?.[title];
+        const companionStats = (detail && detail.stats) || {};
+        companionValue += (
+          (Number(companionStats.expectedAmber) || 0)
+          + (Number(companionStats.amberControl) || 0)
+          + (Number(companionStats.creatureControl) || 0)
+        ) * 0.25 + 0.35;
+      }
+      mechanics += slotCount + slots <= 12 ? companionValue : -0.5;
+    }
+
+    return {
+      raw: statValue + synergy + enhancements + mechanics,
+      weight: houseWeight,
+      fits: slotCount + slots <= 12,
+    };
+  }
+
+  function applyHouseWeight(raw, weight) {
+    const tieBias = (weight - 1.0) * 0.05;
+    if (raw >= 0) return raw * weight + tieBias;
+    return raw / Math.max(weight, 0.1) + tieBias;
+  }
+
   function chooseBotPick(pack, picks) {
+    const ctx = buildBotContext(picks);
+    const scored = pack.map((card) => ({ card, ...botPickDetails(card, ctx, picks.length) }));
+    // House pivot: a card clearly stronger than the best committed option in
+    // this pack earns full weight off-house, deck slots permitting.
+    const committedBest = scored.reduce(
+      (best, row) => (row.weight >= 1 && row.raw > 0 ? Math.max(best ?? 0, row.raw) : best),
+      null,
+    );
     let bestIndex = 0;
     let bestScore = -Infinity;
-    for (let index = 0; index < pack.length; index += 1) {
-      const score = botScore(pack[index], picks) + state.rng() * 0.001;
-      if (score > bestScore) {
-        bestScore = score;
+    for (let index = 0; index < scored.length; index += 1) {
+      const row = scored[index];
+      let weight = row.weight;
+      if (committedBest !== null
+        && row.raw > 0
+        && weight < 1
+        && row.fits
+        && row.raw >= HOUSE_PIVOT_RATIO * committedBest) {
+        weight = HOUSE_PIVOT_WEIGHT;
+      }
+      const total = applyHouseWeight(row.raw, weight) + state.rng() * 0.001;
+      if (total > bestScore) {
+        bestScore = total;
         bestIndex = index;
       }
     }

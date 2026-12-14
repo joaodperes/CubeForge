@@ -24,9 +24,13 @@ bundles one as-designed copy pool per preset and keeps all draft state in memory
   placements where available; uncheck it to reroll all available variable components together.
 
 Each seat receives the number of packs the ruleset defines; bot seats pick automatically and pack
-direction alternates between rounds. The Deckbuilder tab appears after the draft; **Cube Contents**
-shows per-title counts and linked companions; **Info & Rules** contains the rule summary and token
-reference; **Customization** explains how to contribute (see below).
+direction alternates between rounds. Lab bots mirror the Studio's drafting brain: AERC goals act
+as a reference for a barely-functional deck rather than a ceiling (stats keep counting past them),
+house commitment ramps with deck slots, `cards.json` synergies influence picks, and a card clearly
+stronger than the best committed option in the same pack earns a **house pivot** — bots can change
+direction mid-draft the way a human drafter would. The Deckbuilder tab appears after the draft;
+**Cube Contents** shows per-title counts and linked companions; **Info & Rules** contains the rule
+summary and token reference; **Customization** explains how to contribute (see below).
 
 ### Deck export and token filler
 
@@ -68,7 +72,10 @@ python -m http.server 8000 --directory output/site
 
 Then open `http://localhost:8000`. The builder packages the shipped presets, the ruleset catalog,
 metadata needed by the client, enhancement and house icons, and available local card art into a
-static output directory.
+static output directory. Faces that lack a printed house mark (or come from another house) get a
+keyteki-style house corner — a house-colored triangle at the top-left with the sigil over it,
+matching keyteki's `maverick-<house>` piece (never a full-card border); when per-house art
+exists, the native face is used with no overlay at all.
 
 ## Deploy on GitHub Pages
 

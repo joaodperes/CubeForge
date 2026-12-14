@@ -43,6 +43,7 @@ from .mechanics import (
     house_display_name,
     is_gigantic_card,
     parse_linked_cards_field,
+    requires_house_icon_overlay,
     resolve_card_image_path,
     resolve_house_icon_path,
 )
@@ -191,6 +192,56 @@ def render_house_enhancement_icon(
         fill=(*color, 255),
     )
     return icon
+
+
+def overlay_house_corner(
+    card_img: Image.Image,
+    house: str,
+    icon_size: int | None = None,
+    icons_dir: str | Path = HOUSE_ICONS_DIR,
+    icon_cache: dict | None = None,
+) -> Image.Image:
+    """Draw a Keyteki-style house corner: colored triangle + corner house sigil.
+
+    Mirrors keyteki's ``maverick-<house>`` corner piece: a house-colored
+    triangle at the top-left (vertices at (5.3%, 3.3%), (30%, 3.3%),
+    (6.7%, 20%) of the card) with the sigil centered at (15%, 10%) — used for
+    faces without a printed house mark or faces borrowed from another house.
+    Never a full-card border.
+    """
+    img = card_img.convert('RGBA').copy()
+    width, height = img.size
+    color = HOUSE_COLORS.get(house, (90, 96, 108))
+    draw = ImageDraw.Draw(img)
+    triangle = [
+        (round(width * 0.0533), round(height * 0.0333)),
+        (round(width * 0.30), round(height * 0.0333)),
+        (round(width * 0.0667), round(height * 0.20)),
+    ]
+    draw.polygon(triangle, fill=(*color, 255))
+
+    sigil = max(12, int(round(width * 0.147))) if icon_size is None else max(1, int(icon_size))
+    center_x, center_y = width * 0.15, height * 0.10
+    box = (
+        round(center_x - sigil / 2),
+        round(center_y - sigil / 2),
+        round(center_x + sigil / 2),
+        round(center_y + sigil / 2),
+    )
+    draw.ellipse(box, fill=(17, 21, 29, 238), outline=(255, 255, 255, 225), width=1)
+
+    key = ('corner-sigil', house, sigil)
+    if icon_cache is not None and key in icon_cache:
+        icon = icon_cache[key]
+    else:
+        inner = max(1, int(round(sigil * 0.72)))
+        icon = render_house_enhancement_icon(house, inner, icons_dir)
+        if icon_cache is not None:
+            icon_cache[key] = icon
+    offset_x = round(center_x - icon.width / 2)
+    offset_y = round(center_y - icon.height / 2)
+    img.alpha_composite(icon, (offset_x, offset_y))
+    return img
 
 
 def overlay_enhancements_and_badges(
@@ -582,6 +633,30 @@ class DraftUI:
         self.base_image_cache[cache_key] = placeholder
         return placeholder
 
+    def _face_house(self, house: str, title: str, image_link: str | None) -> str:
+        """House whose local art the renderer will actually show for this copy."""
+        resolved = resolve_card_image_path(CARD_IMAGE_PATH, house, title, image_link=image_link)
+        if resolved is None:
+            return house
+        try:
+            relative = resolved.resolve().relative_to(Path(CARD_IMAGE_PATH).resolve())
+            return relative.parts[0] if relative.parts else house
+        except (ValueError, OSError):
+            parts = resolved.parts
+            return parts[0] if parts and not parts[0].startswith('.') else house
+
+    def _needs_house_corner(self, house: str, title: str, card_data: dict) -> bool:
+        """Frame faces that lack a printed house mark or come from another house."""
+        if not house or house == 'Unknown':
+            return False
+        image_link = card_data.get('ImageLink')
+        if self._face_house(house, title, image_link) != house:
+            return True
+        return requires_house_icon_overlay({
+            'cardTitle': title,
+            'cardTitleUrl': str(image_link or ''),
+        })
+
     def get_card_image_with_icons(
         self,
         house: str,
@@ -598,6 +673,13 @@ class DraftUI:
             icons_dir=ICONS_PATH,
             icon_cache=self.pil_icon_cache,
         )
+        if self._needs_house_corner(house, title, card_data):
+            rendered = overlay_house_corner(
+                rendered,
+                house,
+                icons_dir=HOUSE_ICONS_DIR,
+                icon_cache=self.pil_icon_cache,
+            )
         return ImageTk.PhotoImage(rendered)
 
     def _inspect_card(self, card: dict):

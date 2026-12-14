@@ -122,8 +122,6 @@ python scripts/build_static_site.py --output output/site
 The items below show where CubeForge is headed. They express intent, **not a commitment** — nothing
 here is scheduled or guaranteed:
 
-- **Native image rendering for variant cards** — render variant/multi-house card faces natively
-  instead of the current solution of applying a house icon overlay.
 - **Multiplayer Lab draft** — let several human players share one browser draft instead of the
   current single-human-plus-bots table.
 - Shareable Lab draft links (seed + ruleset + preset encoded in the URL).

@@ -91,8 +91,9 @@ h1 span { color: var(--amber-soft); font-weight: 500; }
 .card-tile button { display: flex; width: 100%; min-height: 100%; flex-direction: column; padding: 0; border: 0; background: transparent; cursor: pointer; text-align: left; }
 .card-image-wrap { position: relative; display: block; width: 100%; aspect-ratio: 5 / 7; overflow: hidden; background: #252a35; }
 .card-art { display: block; width: 100%; height: 100%; object-fit: cover; background: #252a35; }
-.card-house-badge { position: absolute; z-index: 2; top: 2.5%; left: 2.5%; display: grid; width: 16%; aspect-ratio: 1; place-items: center; padding: 2px; border: 1px solid rgba(255, 255, 255, .88); border-radius: 50%; background: rgba(17, 21, 29, .94); box-shadow: 0 2px 6px rgba(0, 0, 0, .65); pointer-events: none; }
+.card-house-badge { position: absolute; z-index: 3; top: 4.5%; left: 7.5%; display: grid; width: 15%; aspect-ratio: 1; place-items: center; padding: 2px; border: 1px solid rgba(255, 255, 255, .88); border-radius: 50%; background: rgba(17, 21, 29, .94); box-shadow: 0 2px 6px rgba(0, 0, 0, .65); pointer-events: none; }
 .card-house-badge img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.card-house-corner { position: absolute; z-index: 2; top: 0; left: 0; display: block; width: 30%; aspect-ratio: 90 / 84; background: var(--house-color, #596174); clip-path: polygon(17.8% 16.7%, 100% 16.7%, 22.2% 100%); pointer-events: none; }
 .card-enhancement-stack { position: absolute; z-index: 2; inset: 0; display: block; overflow: visible; isolation: isolate; pointer-events: none; }
 .card-enhancement-base { position: absolute; z-index: 0; left: 4.666667%; display: block; width: 9.333333%; height: auto; object-fit: contain; pointer-events: none; }
 .card-enhancement-pip { position: absolute; z-index: 1; left: 6.708333%; display: block; width: 9.333333%; height: auto; object-fit: contain; pointer-events: none; }

@@ -10,6 +10,13 @@ functions, and the browser **Lab** (see [lab.md](lab.md)) mirrors the same rules
   rounds of ten-card packs: 60 picks per player**; other rulesets in `data/rulesets.json` change
   the pack size and pack count (see [content.md](content.md#draft-rulesets)). Bot seats pick
   automatically; pack direction alternates between rounds.
+- Bot seats (`bot_pick`) score each card by AERC-derived stats, two-way synergies from
+  `cards.json`, finite bonus icons, and Gigantic/linked mechanics, weighted by house commitment in
+  deck slots. The AERC goals are a reference for a barely-functional deck, not a ceiling: stats
+  keep counting past them (`BEYOND_GOAL_RATE`), and a card clearly stronger than the best
+  committed option in the same pack earns a **house pivot** (`HOUSE_PIVOT_RATIO`) so bots change
+  direction mid-draft like a human drafter. The Lab's browser bots mirror this scoring in
+  `web/app.js`.
 - A deck contains **36 card entries from exactly three houses**, with 12 entries per house — or,
   when the ruleset turns token filler off, the drafted slots only (18–36 cards, still three houses).
 - Each selected house must contribute **6–12 effective slots** before filler tokens are added:

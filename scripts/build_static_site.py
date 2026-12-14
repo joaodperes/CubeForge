@@ -57,7 +57,63 @@ def _safe_image_url(value: str) -> str:
     return value if parsed.scheme == 'https' and parsed.netloc else ''
 
 
-def _bundle_card(pool_row: dict, site_root: Path, copied_images: set[str]) -> dict:
+def _meta_list(card: dict, key: str) -> list:
+    """Read a list field from a cards.json record (dotted, flat, or nested)."""
+    for source in (
+        card.get(f'extraCardInfo.{key}'),
+        card.get(key),
+        (card.get('extraCardInfo') or {}).get(key),
+    ):
+        if isinstance(source, list):
+            return source
+    return []
+
+
+def _meta_synergies(card: dict) -> tuple[list[str], list[dict]]:
+    """Compact traits + synergy rules for browser-side bot drafting."""
+    traits = []
+    for item in _meta_list(card, 'traits'):
+        name = item.get('trait') if isinstance(item, dict) else item
+        if name:
+            traits.append(str(name))
+    synergies = []
+    for item in _meta_list(card, 'synergies'):
+        if not isinstance(item, dict) or not item.get('trait'):
+            continue
+        try:
+            rating = float(item.get('rating') or 0.0)
+        except (TypeError, ValueError):
+            rating = 0.0
+        synergies.append({
+            'trait': str(item['trait']),
+            'house': str(item.get('house') or 'anyHouse'),
+            'rating': rating,
+        })
+    return traits, synergies
+
+
+def _meta_stats(card: dict) -> dict:
+    """AERC-style stats for a non-draftable companion card."""
+    stats = {}
+    for key in ('amberControl', 'expectedAmber', 'artifactControl', 'creatureControl', 'efficiency', 'recursion'):
+        value = None
+        for source in (card.get(key), (card.get('extraCardInfo') or {}).get(key), card.get(f'extraCardInfo.{key}')):
+            if source not in (None, ''):
+                value = source
+                break
+        try:
+            stats[key] = float(value) if value not in (None, '') else 0.0
+        except (TypeError, ValueError):
+            stats[key] = 0.0
+    return stats
+
+
+def _bundle_card(
+    pool_row: dict,
+    site_root: Path,
+    copied_images: set[str],
+    card_meta: dict | None = None,
+) -> dict:
     def bundle_image(image_path: str) -> str:
         if not image_path:
             return ''
@@ -86,6 +142,7 @@ def _bundle_card(pool_row: dict, site_root: Path, copied_images: set[str]) -> di
         label: int(pool_row['enh_counts'].get(key, 0) or 0)
         for key, label in ENH_KEYS
     }
+    traits, synergies = _meta_synergies(card_meta or {})
     return {
         'copyId': pool_row['copy_id'],
         'copyIndex': int(pool_row.get('copy_index', 1)),
@@ -116,6 +173,8 @@ def _bundle_card(pool_row: dict, site_root: Path, copied_images: set[str]) -> di
             'efficiency': pool_row['efficiency'],
             'recursion': pool_row['recursion'],
         },
+        'traits': traits,
+        'synergies': synergies,
     }
 
 
@@ -175,6 +234,7 @@ def _bundle_linked_card(
         'alwaysShowHouseBadge': requires_house_icon_overlay(card),
         'linkedCards': [],
         'enhancements': {label: 0 for _key, label in ENH_KEYS},
+        'stats': _meta_stats(card),
     }
 
 
@@ -302,7 +362,12 @@ def build_site(output_dir: str | Path) -> Path:
             )
 
         records = [
-            _bundle_card(row, site_root, copied_images)
+            _bundle_card(
+                row,
+                site_root,
+                copied_images,
+                card_meta=cards_by_title.get(normalized_title(row['title']), {}),
+            )
             for row in diagnostics['pool']
         ]
         gigantic_support_pool = [
