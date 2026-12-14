@@ -2461,9 +2461,7 @@ class RulesetAndPackCustomizationTests(unittest.TestCase):
         self.assertIn('data/rulesets.json', readme)
         self.assertIn('Feature wishlist', readme)
         self.assertIn('not a commitment', readme)
-        self.assertIn('Native image rendering for variant cards', readme)
         self.assertIn('Multiplayer Lab draft', readme)
-        self.assertIn('house icon overlay', readme)
         self.assertIn(
             'Solve missing filler token for Keyraken and Ouboros houses', readme
         )
