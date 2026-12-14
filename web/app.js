@@ -18,11 +18,23 @@
   const elements = {
     loadStatus: $('#load-status'),
     preset: $('#preset-select'),
+    ruleset: $('#ruleset-select'),
+    packSize: $('#pack-size-input'),
+    numPacks: $('#num-packs-input'),
+    fillTokensToggle: $('#fill-tokens-toggle'),
+    fillTokensField: $('#fill-tokens-field'),
     players: $('#players-select'),
     seed: $('#seed-input'),
     assignmentModeField: $('#assignment-mode-field'),
     asDesignedToggle: $('#as-designed-toggle'),
     start: $('#start-draft'),
+    infoDraftHeading: $('#info-draft-heading'),
+    infoDraftShape: $('#info-draft-shape'),
+    infoStatRounds: $('#info-stat-rounds'),
+    infoStatPackSize: $('#info-stat-pack-size'),
+    infoStatPicks: $('#info-stat-picks'),
+    infoRulesetNote: $('#info-ruleset-note'),
+    deckExportExplainer: $('#deck-export-explainer'),
     deckTab: $('#deckbuilder-tab'),
     contentsSummary: $('#contents-summary'),
     contentsPresetTitle: $('#contents-preset-title'),
@@ -57,10 +69,26 @@
     previewLinkedList: $('#preview-linked-list'),
   };
 
+  const FALLBACK_RULESET = {
+    name: 'classic',
+    displayName: 'Classic (6 packs × 10)',
+    description: '',
+    numPacks: 6,
+    packSize: 10,
+    maxPlayers: null,
+    fillPodWithTokens: true,
+  };
+
   const state = {
     data: null,
     preset: '',
     presetCatalog: new Map(),
+    rulesetCatalog: new Map(),
+    ruleset: FALLBACK_RULESET.name,
+    packSize: FALLBACK_RULESET.packSize,
+    numPacks: FALLBACK_RULESET.numPacks,
+    fillTokens: FALLBACK_RULESET.fillPodWithTokens,
+    rulesetMaxPlayers: FALLBACK_RULESET.maxPlayers,
     tokenNames: {},
     linkedPackages: [],
     fillerTokens: [],
@@ -85,6 +113,73 @@
     currentDeck: null,
     sideboardCount: 0,
   };
+
+  function picksPerPlayer() {
+    return state.packSize * state.numPacks;
+  }
+
+  function clampDraftInt(value, fallback, min, max) {
+    const parsed = Number.parseInt(value, 10);
+    if (!Number.isFinite(parsed)) return fallback;
+    return Math.min(max, Math.max(min, parsed));
+  }
+
+  function syncShapeFromInputs() {
+    state.packSize = clampDraftInt(elements.packSize.value, state.packSize, 1, 20);
+    state.numPacks = clampDraftInt(elements.numPacks.value, state.numPacks, 1, 12);
+    state.fillTokens = Boolean(elements.fillTokensToggle.checked);
+  }
+
+  function applyRulesetToInputs(ruleset) {
+    state.ruleset = ruleset.name;
+    state.rulesetMaxPlayers = ruleset.maxPlayers ?? null;
+    elements.packSize.value = String(ruleset.packSize);
+    elements.numPacks.value = String(ruleset.numPacks);
+    elements.fillTokensToggle.checked = Boolean(ruleset.fillPodWithTokens);
+    syncShapeFromInputs();
+  }
+
+  function setShapeControlsDisabled(disabled) {
+    elements.ruleset.disabled = disabled;
+    elements.packSize.disabled = disabled;
+    elements.numPacks.disabled = disabled;
+    elements.fillTokensToggle.disabled = disabled;
+  }
+
+  function updateRulesetDisplays() {
+    const total = picksPerPlayer();
+    const rulesetEntry = state.rulesetCatalog.get(state.ruleset);
+    const rulesetLabel = rulesetEntry?.displayName || state.ruleset;
+    if (elements.infoDraftHeading) {
+      elements.infoDraftHeading.textContent = `${state.numPacks} rounds, ${total} picks`;
+    }
+    if (elements.infoDraftShape) {
+      elements.infoDraftShape.textContent = `Each seat starts with ${state.numPacks} packs of ${state.packSize} cards.`;
+    }
+    if (elements.infoStatRounds) elements.infoStatRounds.textContent = String(state.numPacks);
+    if (elements.infoStatPackSize) elements.infoStatPackSize.textContent = String(state.packSize);
+    if (elements.infoStatPicks) elements.infoStatPicks.textContent = String(total);
+    if (elements.infoRulesetNote) {
+      const seatCap = state.rulesetMaxPlayers == null
+        ? 'the cube size dictates the maximum number of players'
+        : `the ${rulesetLabel} ruleset caps seats at ${state.rulesetMaxPlayers}`;
+      const filler = state.fillTokens
+        ? 'Exported decks are filled to 36 cards with house tokens.'
+        : 'Exported decks use drafted slots only (token filler off).';
+      elements.infoRulesetNote.textContent =
+        `Pack structure follows the selected draft ruleset (currently ${rulesetLabel}: `
+        + `${state.numPacks} packs × ${state.packSize} cards, ${total} picks per player); ${seatCap}. ${filler}`;
+    }
+    if (elements.deckExportExplainer) {
+      elements.deckExportExplainer.textContent = state.fillTokens
+        ? 'Cards marked oversized in metadata use two deck slots. Linked companions are added with their trigger. House tokens fill each selected house to twelve.'
+        : 'Cards marked oversized in metadata use two deck slots. Linked companions are added with their trigger. Token filler is off for this ruleset, so exported decks use drafted slots only.';
+    }
+    if (!state.players[0]?.length) {
+      elements.pickTotal.textContent = `0 / ${total}`;
+    }
+    updatePlayerOptions();
+  }
 
   function houseName(house) {
     return HOUSE_LABELS[house] || house || 'Unknown';
@@ -471,11 +566,33 @@
   }
 
   function updatePlayerOptions() {
-    const maxPlayers = Math.min(10, Math.floor(state.pool.length / 60));
-    for (const option of elements.players.options) {
-      option.disabled = Number(option.value) > maxPlayers;
+    const picks = Math.max(1, picksPerPlayer());
+    const cubeMax = Math.floor(state.pool.length / picks);
+    // The ruleset cap only tightens the cube-size limit; without a stored cap the
+    // classic 10-seat UI ceiling applies.
+    const uiCeiling = state.rulesetMaxPlayers ?? 10;
+    const maxPlayers = Math.min(cubeMax, uiCeiling);
+    const previous = Number(elements.players.value);
+    const options = [];
+    for (let value = 2; value <= maxPlayers; value += 1) {
+      const option = document.createElement('option');
+      option.value = String(value);
+      option.textContent = `${value} players`;
+      options.push(option);
     }
-    if (Number(elements.players.value) > maxPlayers) {
+    if (!options.length) {
+      const option = document.createElement('option');
+      option.value = '';
+      option.textContent = 'Not enough cards';
+      option.disabled = true;
+      options.push(option);
+      elements.players.replaceChildren(option);
+      return 0;
+    }
+    elements.players.replaceChildren(...options);
+    if (Number.isFinite(previous) && previous >= 2 && previous <= maxPlayers) {
+      elements.players.value = String(previous);
+    } else {
       elements.players.value = String(Math.max(2, Math.min(4, maxPlayers)));
     }
     return maxPlayers;
@@ -576,10 +693,11 @@
 
   async function initializeLab() {
     try {
-      const [catalog, linkedPackages, fillerTokens] = await Promise.all([
+      const [catalog, linkedPackages, fillerTokens, rulesets] = await Promise.all([
         fetchStaticJson('presets.json'),
         fetchStaticJson('linked-packages.json'),
         fetchStaticJson('filler-tokens.json'),
+        fetchStaticJson('rulesets.json').catch(() => null),
       ]);
       if (!Array.isArray(catalog) || !catalog.length) {
         throw new Error('No cube presets were bundled for the CubeForge Lab.');
@@ -592,6 +710,21 @@
       );
       renderLinkedPackages(state.linkedPackages);
       renderFillerTokens(state.fillerTokens);
+
+      const rulesetList = Array.isArray(rulesets) && rulesets.length
+        ? rulesets
+        : [FALLBACK_RULESET];
+      state.rulesetCatalog = new Map(rulesetList.map((ruleset) => [ruleset.name, ruleset]));
+      const rulesetOptions = rulesetList.map((ruleset) => {
+        const option = document.createElement('option');
+        option.value = ruleset.name;
+        option.textContent = ruleset.displayName || ruleset.name;
+        return option;
+      });
+      elements.ruleset.replaceChildren(...rulesetOptions);
+      const initialRuleset = rulesetList.find((ruleset) => ruleset.defaultInLab) || rulesetList[0];
+      elements.ruleset.value = initialRuleset.name;
+      applyRulesetToInputs(initialRuleset);
 
       const options = catalog.map((preset) => {
         const option = document.createElement('option');
@@ -624,6 +757,7 @@
       state.asDesignedAvailable = Boolean(state.data.asDesignedAvailable);
       elements.assignmentModeField.hidden = !state.asDesignedAvailable;
       elements.asDesignedToggle.checked = state.asDesignedAvailable;
+      updateRulesetDisplays();
       const maxPlayers = updatePlayerOptions();
       elements.start.disabled = false;
       const presetLabel = state.presetCatalog.get(preset)?.displayName || preset;
@@ -640,6 +774,7 @@
       state.asDesignedAvailable = false;
       elements.assignmentModeField.hidden = true;
       elements.asDesignedToggle.checked = false;
+      updateRulesetDisplays();
       setNotice(elements.loadStatus, `Could not load the static card bundle (${error.message}). Serve the built site over HTTP and retry.`, 'error');
       renderCubeContents();
     }
@@ -810,10 +945,16 @@
 
   function startDraft() {
     if (!state.pool.length) return;
+    syncShapeFromInputs();
+    updateRulesetDisplays();
     const playerCount = Number(elements.players.value);
-    const needed = playerCount * 60;
+    if (!Number.isFinite(playerCount) || playerCount < 2) {
+      setNotice(elements.loadStatus, 'Choose at least two players for this draft.', 'error');
+      return;
+    }
+    const needed = playerCount * picksPerPlayer();
     if (state.pool.length < needed) {
-      setNotice(elements.loadStatus, `This preset has ${state.pool.length} draftable copies; ${playerCount} seats need ${needed}. Choose fewer players.`, 'error');
+      setNotice(elements.loadStatus, `This preset has ${state.pool.length} draftable copies; ${playerCount} seats need ${needed} (${state.numPacks} packs × ${state.packSize} cards). Choose fewer players or smaller packs.`, 'error');
       return;
     }
     switchTab('draft-view');
@@ -822,7 +963,7 @@
     if (!Number.isFinite(state.seed)) state.seed = Math.floor(Math.random() * 0xFFFFFFFF);
     state.rng = mulberry32(state.seed);
     elements.draftSeedFootnote.textContent = (
-      `Draft seed: ${state.seed} · keep this with the preset and assignment mode to reproduce the draft.`
+      `Draft seed: ${state.seed} · keep this with the preset, ruleset, and assignment mode to reproduce the draft.`
     );
     elements.draftSeedFootnote.hidden = false;
     const useAsDesigned = state.asDesignedAvailable && elements.asDesignedToggle.checked;
@@ -854,7 +995,7 @@
     state.playerCount = playerCount;
     state.players = Array.from({ length: playerCount }, () => []);
     state.botLogs = Array.from({ length: playerCount }, () => []);
-    state.packs = Array.from({ length: playerCount * 6 }, () => []);
+    state.packs = Array.from({ length: playerCount * state.numPacks }, () => []);
     state.round = 0;
     state.pick = 0;
     state.humanIndex = 0;
@@ -869,14 +1010,15 @@
 
     const shuffled = shuffle([...draftPool], state.rng);
     for (let packIndex = 0; packIndex < state.packs.length; packIndex += 1) {
-      state.packs[packIndex] = shuffled.splice(0, 10);
+      state.packs[packIndex] = shuffled.splice(0, state.packSize);
     }
     elements.draftExports.hidden = true;
     elements.packEmpty.hidden = true;
     elements.deckTab.hidden = true;
     elements.openDeckbuilder.hidden = true;
     elements.openDeckbuilder.disabled = true;
-    elements.pickTotal.textContent = `0 / 60`;
+    elements.pickTotal.textContent = `0 / ${picksPerPlayer()}`;
+    setShapeControlsDisabled(true);
     renderPickSummary();
     renderPack();
     const modeSummary = useAsDesigned
@@ -884,7 +1026,7 @@
       : 'seeded randomized variable assignments';
     setNotice(
       elements.loadStatus,
-      `Draft started · ${state.preset} preset · ${modeSummary}. Picks stay in memory unless downloaded.`,
+      `Draft started · ${state.preset} preset · ${state.numPacks} packs × ${state.packSize} cards · ${modeSummary}. Picks stay in memory unless downloaded.`,
       'good',
     );
   }
@@ -894,7 +1036,7 @@
     if (state.finished) {
       elements.packTitle.textContent = 'Draft complete';
       elements.packCount.textContent = 'Complete';
-      elements.draftProgress.textContent = `All six rounds complete`;
+      elements.draftProgress.textContent = `All ${state.numPacks} rounds complete`;
       elements.packEmpty.hidden = false;
       elements.packEmpty.querySelector('p').textContent = 'Your card pool is ready. Open the deckbuilder to compare houses or download the files you want.';
       return;
@@ -907,7 +1049,7 @@
     elements.packEmpty.hidden = true;
     elements.packTitle.textContent = `Round ${state.round + 1} · Pick ${state.pick + 1}`;
     elements.packCount.textContent = `${pack.length} cards`;
-    elements.draftProgress.textContent = `Round ${state.round + 1} of 6 · Pick ${state.pick + 1} of 10 · ${state.playerCount} seats`;
+    elements.draftProgress.textContent = `Round ${state.round + 1} of ${state.numPacks} · Pick ${state.pick + 1} of ${state.packSize} · ${state.playerCount} seats`;
 
     for (let index = 0; index < pack.length; index += 1) {
       const card = pack[index];
@@ -956,20 +1098,20 @@
       const [botCard] = botPack.splice(choice.index, 1);
       state.players[seat].push(botCard);
       state.botLogs[seat].push({
-        pick: state.round * 10 + state.pick + 1,
+        pick: state.round * state.packSize + state.pick + 1,
         card: serializedCard(botCard, state.botLogs[seat].length),
         score: Number(choice.score.toFixed(3)),
       });
     }
 
     state.pick += 1;
-    if (state.pick >= 10) {
+    if (state.pick >= state.packSize) {
       state.round += 1;
       state.pick = 0;
     }
     renderPickSummary();
     elements.openDeckbuilder.disabled = true;
-    if (state.round >= 6) finishDraft();
+    if (state.round >= state.numPacks) finishDraft();
     else renderPack();
     if ($('#deck-view').classList.contains('active')) renderDeckbuilder();
   }
@@ -984,14 +1126,14 @@
     elements.packEmpty.querySelector('p').textContent = 'Your card pool is ready. Open the deckbuilder to compare houses or download the files you want.';
     elements.packTitle.textContent = 'Draft complete';
     elements.packCount.textContent = 'Complete';
-    elements.draftProgress.textContent = `All six rounds complete`;
+    elements.draftProgress.textContent = `All ${state.numPacks} rounds complete`;
     elements.openDeckbuilder.disabled = state.players[0].length === 0;
     if ($('#deck-view').classList.contains('active')) renderDeckbuilder();
   }
 
   function renderPickSummary() {
     const picks = state.players[0] || [];
-    elements.pickTotal.textContent = `${picks.length} / 60`;
+    elements.pickTotal.textContent = `${picks.length} / ${picksPerPlayer()}`;
     elements.picks.replaceChildren();
     if (!picks.length) {
       elements.picks.className = 'pick-summary empty-copy';
@@ -1037,7 +1179,7 @@
     state.players.forEach((picks, index) => {
       result[`Player ${index + 1}`] = picks.map((card, cardIndex) => serializedCard(card, cardIndex));
     });
-    result._meta = { preset: state.preset, seed: state.seed, players: state.playerCount, rounds: 6 };
+    result._meta = { preset: state.preset, seed: state.seed, players: state.playerCount, rounds: state.numPacks, packSize: state.packSize, ruleset: state.ruleset, fillPodWithTokens: state.fillTokens };
     const stamp = state.seed == null ? 'draft' : `seed-${state.seed}`;
     downloadJson(result, `cubeforge-${state.preset}-draft-${stamp}.json`);
   }
@@ -1046,7 +1188,7 @@
     const result = {
       preset: state.preset,
       seed: state.seed,
-      _meta: { preset: state.preset, seed: state.seed, players: state.playerCount, rounds: 6 },
+      _meta: { preset: state.preset, seed: state.seed, players: state.playerCount, rounds: state.numPacks, packSize: state.packSize, ruleset: state.ruleset, fillPodWithTokens: state.fillTokens },
       players: state.botLogs.slice(1).map((picks, index) => ({
         player: `Player ${index + 2}`,
         picks,
@@ -1308,7 +1450,7 @@
         entry.id = deck.length + 1;
         deck.push(entry);
       }
-      const tokenCount = 12 - slots;
+      const tokenCount = state.fillTokens ? 12 - slots : 0;
       tokensPerHouse[house] = tokenCount;
       for (let index = 0; index < tokenCount; index += 1) {
         deck.push({
@@ -1323,13 +1465,19 @@
       }
     }
 
-    if (deck.length !== 36) throw new Error(`Internal deck error: expected 36 cards, got ${deck.length}.`);
+    if (state.fillTokens && deck.length !== 36) {
+      throw new Error(`Internal deck error: expected 36 cards, got ${deck.length}.`);
+    }
+    if (!state.fillTokens && deck.length > 36) {
+      throw new Error(`Internal deck error: expected at most 36 drafted cards, got ${deck.length}.`);
+    }
     return {
       houses,
       cards: deck,
       tokens_per_house: tokensPerHouse,
       gigantic_count: giganticCount,
       linked_cards_added: linkedAdded,
+      fill_pod_with_tokens: state.fillTokens,
     };
   }
 
@@ -1348,9 +1496,13 @@
       const label = state.slotLabels.get(house);
       if (label) {
         const tokenCount = Math.max(0, 12 - slots);
-        label.textContent = valid
-          ? `${slots}/12 slots · +${tokenCount} ${state.tokenNames[house]} tokens`
-          : `${slots}/12 slots · choose 6–12`;
+        if (!valid) {
+          label.textContent = `${slots}/12 slots · choose 6–12`;
+        } else if (state.fillTokens) {
+          label.textContent = `${slots}/12 slots · +${tokenCount} ${state.tokenNames[house]} tokens`;
+        } else {
+          label.textContent = `${slots}/12 slots · token filler off`;
+        }
         label.classList.toggle('invalid', !valid);
       }
     }
@@ -1375,7 +1527,10 @@
       state.sideboardCount = (state.players[0] || []).length - Object.values(chosen).reduce((sum, cards) => sum + cards.length, 0);
       elements.downloadDeck.disabled = false;
       elements.generateArchonCard.disabled = false;
-      setNotice(elements.deckStatus, 'Legal 36-card deck ready. Export JSON or generate an Archon-style image; neither downloads until you click its button.', 'good');
+      const readyMessage = state.fillTokens
+        ? 'Legal 36-card deck ready. Export JSON or generate an Archon-style image; neither downloads until you click its button.'
+        : `Deck ready with ${deck.cards.length} drafted slots (token filler off). Export JSON or generate an Archon-style image; neither downloads until you click its button.`;
+      setNotice(elements.deckStatus, readyMessage, 'good');
     } catch (error) {
       setNotice(elements.deckStatus, error.message, 'error');
     }
@@ -1387,7 +1542,10 @@
       preset: state.preset,
       seed: state.seed,
       players: state.playerCount,
-      rounds: 6,
+      rounds: state.numPacks,
+      packSize: state.packSize,
+      ruleset: state.ruleset,
+      fillPodWithTokens: state.fillTokens,
     };
     const filename = `cubeforge-deck-${state.preset}-seed-${state.seed}-${new Date().toISOString().slice(0, 10)}.json`;
     downloadJson({
@@ -1618,9 +1776,12 @@
 
         const tokenCount = Number(deck.tokens_per_house?.[house] || 0);
         const tokenWord = state.tokenNames[house] || 'token';
+        const tokenLine = state.fillTokens
+          ? `${tokenCount} ${tokenWord} token${tokenCount === 1 ? '' : 's'} included`
+          : 'token filler off';
         context.fillStyle = '#64665c';
         context.font = '12px system-ui, sans-serif';
-        context.fillText(`${tokenCount} ${tokenWord} token${tokenCount === 1 ? '' : 's'} included`, x + 2, 908);
+        context.fillText(tokenLine, x + 2, 908);
       }
 
       context.textAlign = 'center';
@@ -1718,6 +1879,25 @@
   elements.downloadBotPicks.addEventListener('click', exportBotPicks);
   elements.downloadDeck.addEventListener('click', exportDeck);
   elements.generateArchonCard.addEventListener('click', generateArchonCard);
+  elements.ruleset.addEventListener('change', () => {
+    const ruleset = state.rulesetCatalog.get(elements.ruleset.value);
+    if (!ruleset) return;
+    applyRulesetToInputs(ruleset);
+    updateRulesetDisplays();
+    if ($('#deck-view').classList.contains('active')) renderDeckbuilder();
+  });
+  for (const input of [elements.packSize, elements.numPacks]) {
+    input.addEventListener('input', () => {
+      syncShapeFromInputs();
+      updateRulesetDisplays();
+      if ($('#deck-view').classList.contains('active')) renderDeckbuilder();
+    });
+  }
+  elements.fillTokensToggle.addEventListener('change', () => {
+    syncShapeFromInputs();
+    updateRulesetDisplays();
+    if ($('#deck-view').classList.contains('active')) renderDeckbuilder();
+  });
   elements.preset.addEventListener('change', async () => {
     if (state.players[0]?.length && !window.confirm('Change preset and discard the in-memory draft?')) {
       elements.preset.value = state.preset;
@@ -1735,8 +1915,9 @@
     elements.packEmpty.hidden = false;
     elements.draftExports.hidden = true;
     renderPickSummary();
-    elements.pickTotal.textContent = '0 / 60';
+    elements.pickTotal.textContent = `0 / ${picksPerPlayer()}`;
     elements.openDeckbuilder.disabled = true;
+    setShapeControlsDisabled(false);
     renderDeckbuilder();
     await loadPreset(elements.preset.value);
   });

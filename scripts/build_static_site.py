@@ -39,6 +39,7 @@ from scripts.paths import (
     ENHANCEMENT_ICONS_DIR,
     HOUSE_ICONS_DIR,
 )
+from scripts.rulesets import load_rulesets
 
 
 # The catalog is the only preset list; paths.py has already removed entries whose
@@ -261,6 +262,11 @@ def build_site(output_dir: str | Path) -> Path:
         raise ValueError('No CubeForge Lab presets have matching data/cubes/<name>.txt recipes.')
     (data_root / 'presets.json').write_text(
         json.dumps(site_presets, ensure_ascii=False, separators=(',', ':')),
+        encoding='utf-8',
+    )
+    rulesets = load_rulesets()
+    (data_root / 'rulesets.json').write_text(
+        json.dumps(rulesets, ensure_ascii=False, separators=(',', ':')),
         encoding='utf-8',
     )
     linked_packages = _bundle_linked_packages(cards_by_title, site_root, copied_images)

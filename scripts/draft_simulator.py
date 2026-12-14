@@ -512,14 +512,26 @@ def run_draft(
     all_bots: bool = False,
     seed: int | None = None,
     gigantic_support_pool: list[str] | tuple[str, ...] | None = None,
+    pack_size: int | None = None,
+    num_rounds: int | None = None,
 ) -> list[list[dict]]:
-    """Run a complete 6-round × 10-card draft without mutating the caller's card_pool."""
+    """Run a complete draft without mutating the caller's card_pool.
+
+    ``pack_size`` (cards per pack) and ``num_rounds`` (packs per player) default
+    to the classic 6 × 10 shape; pass a ruleset's values to customize them.
+    """
+    pack_size = PACK_SIZE if pack_size is None else int(pack_size)
+    num_rounds = NUM_ROUNDS if num_rounds is None else int(num_rounds)
+    if pack_size < 1 or num_rounds < 1:
+        raise ValueError(
+            f'Pack size and number of packs must be at least 1, got {pack_size} and {num_rounds}.'
+        )
     if not _BOT_LOGS or len(_BOT_LOGS) != num_players:
         initialize_bot_logs(num_players)
-    total_packs = num_players * NUM_ROUNDS
-    if len(card_pool) < total_packs * PACK_SIZE:
+    total_packs = num_players * num_rounds
+    if len(card_pool) < total_packs * pack_size:
         raise ValueError(
-            f'Not enough cards to run full draft: need {total_packs * PACK_SIZE}, have {len(card_pool)}.'
+            f'Not enough cards to run full draft: need {total_packs * pack_size}, have {len(card_pool)}.'
         )
 
     rng = random.Random(seed) if seed is not None else random
@@ -531,14 +543,14 @@ def run_draft(
         )
         pool_copy = assign_random_gigantic_supports(pool_copy, gigantic_support_pool, support_rng)
     rng.shuffle(pool_copy)
-    packs = [[pool_copy.pop() for _ in range(PACK_SIZE)] for _ in range(total_packs)]
+    packs = [[pool_copy.pop() for _ in range(pack_size)] for _ in range(total_packs)]
     players: list[list[dict]] = [[] for _ in range(num_players)]
 
-    for round_index in range(NUM_ROUNDS):
+    for round_index in range(num_rounds):
         round_packs = [packs[round_index * num_players + i] for i in range(num_players)]
         direction = 1 if round_index % 2 == 0 else -1
 
-        for pick_num in range(PACK_SIZE):
+        for pick_num in range(pack_size):
             for i in range(num_players):
                 current_index = (i + pick_num * direction) % num_players
                 pack = round_packs[current_index]
@@ -562,8 +574,14 @@ def simulate_drafts(
     num_drafts: int = 10,
     base_seed: int = 42,
     gigantic_support_pool: list[str] | tuple[str, ...] | None = None,
+    pack_size: int | None = None,
+    num_rounds: int | None = None,
 ) -> dict:
-    """Run multiple headless all-bot drafts and evaluate deck legality & balance metrics."""
+    """Run multiple headless all-bot drafts and evaluate deck legality & balance metrics.
+
+    ``pack_size`` and ``num_rounds`` follow the active draft ruleset; they default
+    to the classic 6 × 10 shape.
+    """
     house_pool_counts = Counter(c.get('House', 'Unknown') for c in card_pool)
     house_deck_appearances = Counter()
     house_pick_counts = Counter()
@@ -586,6 +604,8 @@ def simulate_drafts(
             all_bots=True,
             seed=base_seed + d,
             gigantic_support_pool=gigantic_support_pool,
+            pack_size=pack_size,
+            num_rounds=num_rounds,
         )
         for picks in players:
             total_seats += 1

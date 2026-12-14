@@ -67,6 +67,14 @@ from scripts.paths import (
     GENERATED_DECKS_DIR,
     load_cube_presets,
 )
+from scripts.rulesets import (
+    DEFAULT_RULESET_NAME,
+    RULESETS,
+    effective_max_players,
+    load_rulesets,
+    picks_per_player,
+    resolve_ruleset,
+)
 from scripts.sample_cards import build_sample_previews
 from scripts.stats.cube_stats import generate_cube_stats_report
 
@@ -1762,10 +1770,10 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertNotIn('bonus-flare.png', styles + app_js)
         self.assertNotIn('.card-enhancement-pip::before', styles)
         self.assertNotIn('card-enhancement-pip--', app_js + styles)
-        card_preview_readme = (ROOT / 'README.md').read_text(encoding='utf-8')
-        self.assertIn('one count-specific blue backing', card_preview_readme)
-        self.assertIn("each bonus type uses its own tightly cropped pip art", card_preview_readme)
-        self.assertIn('native aspect ratio', ' '.join(card_preview_readme.split()))
+        card_preview_docs = (ROOT / 'docs' / 'content.md').read_text(encoding='utf-8')
+        self.assertIn('one count-specific blue backing', card_preview_docs)
+        self.assertIn("each bonus type uses its own tightly cropped pip art", card_preview_docs)
+        self.assertIn('native aspect ratio', ' '.join(card_preview_docs.split()))
         studio_py = (ROOT / 'scripts' / 'app.py').read_text(encoding='utf-8')
         self.assertIn('Variable-component assignments', studio_py)
         self.assertIn('Randomized mode rerolls all variable ', studio_py)
@@ -1847,6 +1855,12 @@ class DraftAndMechanicsTests(unittest.TestCase):
             self.assertIn('id="info-view"', index_html)
             self.assertIn('Keyteki', index_html)
             self.assertIn('assets/enhancements/KEYTEKI-NOTICE.md', index_html)
+            bundled_rulesets = json.loads(
+                (site / 'data' / 'rulesets.json').read_text(encoding='utf-8')
+            )
+            self.assertIn('classic', {entry['name'] for entry in bundled_rulesets})
+            self.assertIn('quick', {entry['name'] for entry in bundled_rulesets})
+            self.assertTrue(any(entry.get('defaultInLab') for entry in bundled_rulesets))
             for guide_topic in (
                 'Six rounds, sixty picks', 'House filler tokens',
                 'One copy, one house', 'Draft the trigger; its companions come with it',
@@ -2255,6 +2269,206 @@ class DraftAndMechanicsTests(unittest.TestCase):
             self.assertGreaterEqual(len(report['charts']), 10)
             for chart in report['charts']:
                 self.assertTrue(Path(chart).is_file())
+
+
+class RulesetAndPackCustomizationTests(unittest.TestCase):
+    """Draft rulesets, customizable pack sizes/quantities, and token filler."""
+
+    def test_ruleset_catalog_loads_with_classic_default_and_quick_entry(self):
+        names = [ruleset['name'] for ruleset in RULESETS]
+        self.assertIn('classic', names)
+        self.assertIn('quick', names)
+        classic = resolve_ruleset('classic')
+        self.assertEqual(classic['numPacks'], 6)
+        self.assertEqual(classic['packSize'], 10)
+        self.assertIsNone(classic['maxPlayers'])
+        self.assertTrue(classic['fillPodWithTokens'])
+        self.assertEqual(picks_per_player('classic'), 60)
+        self.assertEqual(DEFAULT_RULESET_NAME, 'classic')
+        quick = resolve_ruleset('quick')
+        self.assertEqual(picks_per_player('quick'), 28)
+
+    def test_resolve_ruleset_accepts_names_dicts_and_empty_seat_caps(self):
+        self.assertEqual(resolve_ruleset(None)['name'], DEFAULT_RULESET_NAME)
+        custom = resolve_ruleset({
+            'name': 'adhoc',
+            'displayName': 'Ad hoc',
+            'packSize': 5,
+            'numPacks': 2,
+            'maxPlayers': '',
+            'fillPodWithTokens': False,
+        })
+        self.assertEqual(custom['packSize'], 5)
+        self.assertEqual(custom['numPacks'], 2)
+        self.assertIsNone(custom['maxPlayers'])
+        self.assertFalse(custom['fillPodWithTokens'])
+        with self.assertRaises(ValueError):
+            resolve_ruleset('no-such-ruleset')
+        with self.assertRaises(ValueError):
+            resolve_ruleset({'name': 'bad', 'packSize': 0, 'numPacks': 6})
+
+    def test_effective_max_players_follows_cube_size_or_tightened_cap(self):
+        # Empty cap → dictated by cube size: 600 copies ÷ 60 picks = 10 seats.
+        self.assertEqual(effective_max_players('classic', 600), 10)
+        # A stored cap can only lower the cube-size limit.
+        capped = {'name': 'capped', 'packSize': 10, 'numPacks': 6, 'maxPlayers': 3}
+        self.assertEqual(effective_max_players(capped, 600), 3)
+        # And the cube size still wins when it is the tighter limit.
+        self.assertEqual(effective_max_players(capped, 120), 2)
+
+    def test_ruleset_catalog_validation_rejects_malformed_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            manifest = base / 'rulesets.json'
+            manifest.write_text(json.dumps([
+                {'id': 1, 'name': 'ok', 'displayName': 'Ok', 'numPacks': 6, 'packSize': 10},
+                {'id': 1, 'name': 'dup', 'displayName': 'Dup', 'numPacks': 6, 'packSize': 10},
+            ]), encoding='utf-8')
+            with self.assertRaises(ValueError):
+                load_rulesets(manifest)
+            manifest.write_text(json.dumps([
+                {'id': 1, 'name': 'nope', 'displayName': 'Nope', 'numPacks': 0, 'packSize': 10},
+            ]), encoding='utf-8')
+            with self.assertRaises(ValueError):
+                load_rulesets(manifest)
+
+    def test_run_draft_supports_custom_pack_sizes_and_quantities(self):
+        initialize_bot_logs(2)
+        pool = [
+            {'CardTitle': f'Card {index}', 'House': 'Brobnar', 'CopyId': f'copy-{index}'}
+            for index in range(20)
+        ]
+        players = run_draft(pool, {}, {}, num_players=2, seed=7, pack_size=5, num_rounds=2)
+        self.assertEqual([len(picks) for picks in players], [10, 10])
+        drafted_ids = {card['CopyId'] for picks in players for card in picks}
+        self.assertEqual(len(drafted_ids), 20, 'every copy is dealt exactly once')
+
+        with self.assertRaises(ValueError):
+            run_draft(pool, {}, {}, num_players=2, seed=7, pack_size=0, num_rounds=2)
+        with self.assertRaises(ValueError):
+            run_draft(pool, {}, {}, num_players=2, seed=7, pack_size=5, num_rounds=3)
+
+    def test_build_deck_honors_fill_pod_with_tokens(self):
+        def card(title, house, copy_id):
+            return {'CardTitle': title, 'House': house, 'CopyId': copy_id}
+
+        chosen = {
+            'Brobnar': [card(f'B{index}', 'Brobnar', f'b-{index}') for index in range(6)],
+            'Dis': [card(f'D{index}', 'Dis', f'd-{index}') for index in range(6)],
+            'Logos': [card(f'L{index}', 'Logos', f'l-{index}') for index in range(6)],
+        }
+        filled = build_deck(chosen)
+        self.assertEqual(len(filled['cards']), 36)
+        self.assertTrue(all(count == 6 for count in filled['tokens_per_house'].values()))
+        self.assertTrue(filled['fill_pod_with_tokens'])
+
+        chosen_again = {
+            house: [dict(entry) for entry in cards] for house, cards in chosen.items()
+        }
+        unfilled = build_deck(chosen_again, fill_pod_with_tokens=False)
+        self.assertEqual(len(unfilled['cards']), 18)
+        self.assertEqual(unfilled['tokens_per_house'], {'Brobnar': 0, 'Dis': 0, 'Logos': 0})
+        self.assertFalse(unfilled['fill_pod_with_tokens'])
+        self.assertFalse(any(entry.get('is_token') for entry in unfilled['cards']))
+
+        # The 6–12 slot rule still applies with the filler off.
+        thin = {
+            'Brobnar': [card('B0', 'Brobnar', 'b-thin')],
+            'Dis': [card(f'D{index}', 'Dis', f'd-thin-{index}') for index in range(6)],
+            'Logos': [card(f'L{index}', 'Logos', f'l-thin-{index}') for index in range(6)],
+        }
+        with self.assertRaises(ValueError):
+            build_deck(thin, fill_pod_with_tokens=False)
+
+    def test_prepare_cube_applies_ruleset_and_pack_overrides(self):
+        classic = prepare_cube(preset='full', players=2, seed=42, ruleset='classic')
+        self.assertEqual(classic['pack_size'], 10)
+        self.assertEqual(classic['num_packs'], 6)
+        self.assertEqual(classic['picks_per_player'], 60)
+        self.assertTrue(classic['fill_pod_with_tokens'])
+        self.assertEqual(classic['max_players'], classic['pool_size'] // 60)
+
+        quick = prepare_cube(preset='full', players=2, seed=42, ruleset='quick')
+        self.assertEqual(quick['picks_per_player'], 28)
+        self.assertEqual(quick['max_players'], quick['pool_size'] // 28)
+
+        custom = prepare_cube(
+            preset='full',
+            players=2,
+            seed=42,
+            ruleset='classic',
+            pack_size=5,
+            num_packs=4,
+            fill_pod_with_tokens=False,
+        )
+        self.assertEqual(custom['pack_size'], 5)
+        self.assertEqual(custom['num_packs'], 4)
+        self.assertEqual(custom['picks_per_player'], 20)
+        self.assertFalse(custom['fill_pod_with_tokens'])
+        self.assertEqual(custom['max_players'], custom['pool_size'] // 20)
+
+        with self.assertRaises(ValueError):
+            prepare_cube(preset='full', players=2, pack_size=0)
+
+    def test_docs_folder_covers_components_and_contribution_guides(self):
+        for relative in (
+            'docs/draft-scripts.md',
+            'docs/studio.md',
+            'docs/lab.md',
+            'docs/content.md',
+            'docs/contributing.md',
+            'docs/adding-a-cube.md',
+            'docs/adding-a-ruleset.md',
+        ):
+            self.assertTrue((ROOT / relative).is_file(), f'missing {relative}')
+
+        readme = (ROOT / 'README.md').read_text(encoding='utf-8')
+        for relative in (
+            'docs/draft-scripts.md',
+            'docs/studio.md',
+            'docs/lab.md',
+            'docs/content.md',
+            'docs/contributing.md',
+            'docs/adding-a-cube.md',
+            'docs/adding-a-ruleset.md',
+        ):
+            self.assertIn(relative, readme, f'README must link {relative}')
+        self.assertIn('data/rulesets.json', readme)
+        self.assertIn('Feature wishlist', readme)
+        self.assertIn('not a commitment', readme)
+        self.assertIn('Native image rendering for variant cards', readme)
+        self.assertIn('Multiplayer Lab draft', readme)
+        self.assertIn('house icon overlay', readme)
+
+    def test_lab_customization_view_and_ruleset_controls_exist(self):
+        index_html = (ROOT / 'web' / 'index.html').read_text(encoding='utf-8')
+        self.assertIn('id="customization-view"', index_html)
+        self.assertIn('data-tab="customization-view"', index_html)
+        for topic in (
+            'Contribute draft rulesets',
+            'Contribute cubes',
+            'Contribute code',
+            'Contribute content',
+        ):
+            self.assertIn(topic, index_html)
+        for guide in (
+            'docs/adding-a-ruleset.md',
+            'docs/adding-a-cube.md',
+            'docs/contributing.md',
+            'docs/content.md',
+        ):
+            self.assertIn(guide, index_html)
+        self.assertIn('id="ruleset-select"', index_html)
+        self.assertIn('id="pack-size-input"', index_html)
+        self.assertIn('id="num-packs-input"', index_html)
+        self.assertIn('id="fill-tokens-toggle"', index_html)
+
+        app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
+        self.assertIn("fetchStaticJson('rulesets.json')", app_js)
+        self.assertIn('function picksPerPlayer()', app_js)
+        self.assertIn('state.fillTokens', app_js)
+        self.assertNotIn('playerCount * 60', app_js)
+        self.assertNotIn('splice(0, 10)', app_js)
 
 
 if __name__ == '__main__':

@@ -44,8 +44,8 @@ def count_house_slots(cards: list[dict]) -> int:
     return sum(card_deck_slots(card) for card in cards)
 
 
-def build_deck(chosen: dict[str, list[dict]]) -> dict:
-    """Build a legal 36-card CubeForge deck from {house: [selected copies]}.
+def build_deck(chosen: dict[str, list[dict]], fill_pod_with_tokens: bool = True) -> dict:
+    """Build a legal CubeForge deck from {house: [selected copies]}.
 
     Rules enforced:
     - Exactly 3 houses, each supported in TOKEN_NAMES.
@@ -53,8 +53,10 @@ def build_deck(chosen: dict[str, list[dict]]) -> dict:
       Gigantic = 2 halves, Linked trigger = 1 + companion count).
     - Gigantic creatures expand into Top Half + Bottom Half (2 physical cards).
     - Linked trigger cards expand their companion cards into the house.
-    - Remaining slots up to 12 per house are filled with that house's filler token.
-    - Final deck always contains exactly 36 cards (12 per house).
+    - When ``fill_pod_with_tokens`` is true (the default and the Classic
+      ruleset behavior), remaining slots up to 12 per house are filled with that
+      house's filler token and the deck contains exactly 36 cards. When false,
+      the deck exports drafted slots only (18–36 cards) and no tokens are added.
     """
     if len(chosen) != 3:
         raise ValueError('A deck must contain exactly three houses')
@@ -64,6 +66,7 @@ def build_deck(chosen: dict[str, list[dict]]) -> dict:
     token_counts: dict[str, int] = {}
     gigantic_count = 0
     linked_added = 0
+    slots_total = 0
 
     for house, cards in chosen.items():
         if house not in TOKEN_NAMES:
@@ -149,12 +152,13 @@ def build_deck(chosen: dict[str, list[dict]]) -> dict:
             raise ValueError(
                 f'{house} must contribute 6–12 card slots (including Gigantics/linked), got {slot_count}'
             )
+        slots_total += slot_count
 
         for entry in house_entries:
             entry['id'] = len(deck) + 1
             deck.append(entry)
 
-        tokens = 12 - slot_count
+        tokens = (12 - slot_count) if fill_pod_with_tokens else 0
         token_counts[house] = tokens
         for i in range(tokens):
             deck.append({
@@ -167,8 +171,14 @@ def build_deck(chosen: dict[str, list[dict]]) -> dict:
                 'is_token': True,
             })
 
-    if len(deck) != 36:
+    expected = slots_total + sum(token_counts.values())
+    if fill_pod_with_tokens and len(deck) != 36:
         raise ValueError(f'Internal deck error: expected 36 cards, got {len(deck)}')
+    if len(deck) != expected:
+        raise ValueError(
+            f'Internal deck error: expected {expected} cards ({slots_total} drafted slots'
+            f'{" plus filler tokens" if fill_pod_with_tokens else ""}), got {len(deck)}'
+        )
 
     return {
         'houses': list(chosen),
@@ -176,18 +186,21 @@ def build_deck(chosen: dict[str, list[dict]]) -> dict:
         'tokens_per_house': token_counts,
         'gigantic_count': gigantic_count,
         'linked_cards_added': linked_added,
+        'fill_pod_with_tokens': bool(fill_pod_with_tokens),
     }
 
 
 def auto_build_best_deck(
     drafted_cards: list[dict],
     stats: dict | None = None,
+    fill_pod_with_tokens: bool = True,
 ) -> dict | None:
-    """Automatically assemble a legal 36-card deck from a player's drafted pool.
+    """Automatically assemble a legal deck from a player's drafted pool.
 
     Picks the top 3 eligible houses (with >= 6 effective slots) and greedily fills
-    up to 12 slots per house prioritizing higher AERC + enhancement value.
-    Returns None if fewer than 3 houses have >= 6 slots.
+    up to 12 slots per house prioritizing higher AERC + enhancement value, then
+    applies the ruleset's token-filler choice. Returns None if fewer than 3
+    houses have >= 6 slots.
     """
     stats = stats or {}
     drafted_by_house: dict[str, list[dict]] = {}
@@ -267,4 +280,4 @@ def auto_build_best_deck(
     # Prefer houses with closer to 12 real slots, breaking ties by total card value
     eligible_subsets.sort(key=lambda item: (item[0], item[1]), reverse=True)
     chosen = {house: cards for _, _, house, cards in eligible_subsets[:3]}
-    return build_deck(chosen)
+    return build_deck(chosen, fill_pod_with_tokens=fill_pod_with_tokens)

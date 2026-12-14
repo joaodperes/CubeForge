@@ -364,24 +364,35 @@ class DraftUI:
         self.card_pool, _ = build_card_pool(self.cards)
         self.stats, self.house_map = load_card_stats_from_json(CARDS_JSON_PATH)
 
+        # Draft shape from the active ruleset (passed by the CLI/Studio launcher);
+        # defaults preserve the classic 6 packs × 10 cards.
+        self.pack_size = int(os.environ.get('CUBEFORGE_PACK_SIZE') or PACK_SIZE)
+        self.num_packs = int(os.environ.get('CUBEFORGE_NUM_PACKS') or NUM_ROUNDS)
+        self.fill_tokens = os.environ.get('CUBEFORGE_FILL_POD_WITH_TOKENS', '1') != '0'
+        self.total_picks = self.pack_size * self.num_packs
+        env_max_players = os.environ.get('CUBEFORGE_MAX_PLAYERS')
+
         env_players = os.environ.get('CUBEFORGE_NUM_PLAYERS')
         if env_players:
             self.num_players = int(env_players)
         else:
-            chosen_players = self.prompt_player_count()
+            chosen_players = self.prompt_player_count(
+                max_players_override=int(env_max_players) if env_max_players else None
+            )
             if chosen_players is None:
                 self.root.destroy()
                 return
             self.num_players = chosen_players
 
         self.players: list[list[dict]] = [[] for _ in range(self.num_players)]
-        self.total_packs = self.num_players * NUM_ROUNDS
+        self.total_packs = self.num_players * self.num_packs
         initialize_bot_logs(self.num_players)
 
-        if len(self.card_pool) < self.total_packs * PACK_SIZE:
+        if len(self.card_pool) < self.total_packs * self.pack_size:
             messagebox.showerror(
                 'Error',
-                f'Not enough cards ({len(self.card_pool)}) for {self.num_players} players.',
+                f'Not enough cards ({len(self.card_pool)}) for {self.num_players} players '
+                f'under the current pack settings.',
             )
             self.root.destroy()
             return
@@ -393,7 +404,10 @@ class DraftUI:
         # the generated cube table; this seed now controls only the draft itself.
         pool_copy = list(self.card_pool)
         rng.shuffle(pool_copy)
-        self.packs = [[pool_copy.pop() for _ in range(PACK_SIZE)] for _ in range(self.total_packs)]
+        self.packs = [
+            [pool_copy.pop() for _ in range(self.pack_size)]
+            for _ in range(self.total_packs)
+        ]
 
         self.round_index = 0
         self.pick_num = 0
@@ -404,8 +418,9 @@ class DraftUI:
         self.setup_ui()
         self.load_next_pack()
 
-    def prompt_player_count(self) -> int | None:
-        max_players = len(self.card_pool) // (PACK_SIZE * NUM_ROUNDS)
+    def prompt_player_count(self, max_players_override: int | None = None) -> int | None:
+        cube_max = len(self.card_pool) // (self.pack_size * self.num_packs)
+        max_players = cube_max if max_players_override is None else min(cube_max, max_players_override)
         result: dict[str, int | None] = {'value': None}
 
         self.root.withdraw()
@@ -479,7 +494,11 @@ class DraftUI:
         )
         self.inspector_label.pack(fill='x', pady=(8, 0))
 
-        self.draft_label = tk.Label(self.right_panel, text='Your Picks (0/60)', font=('Arial', 15, 'bold'))
+        self.draft_label = tk.Label(
+            self.right_panel,
+            text=f'Your Picks (0/{self.total_picks})',
+            font=('Arial', 15, 'bold'),
+        )
         self.draft_label.pack()
 
         container = tk.Frame(self.right_panel)
@@ -586,10 +605,10 @@ class DraftUI:
         self.inspector_var.set(format_card_inspector_text(card, self.stats.get(title)))
 
     def load_next_pack(self):
-        if self.pick_num >= PACK_SIZE:
+        if self.pick_num >= self.pack_size:
             self.round_index += 1
             self.pick_num = 0
-            if self.round_index >= NUM_ROUNDS:
+            if self.round_index >= self.num_packs:
                 for widget in self.pack_frame.winfo_children():
                     widget.destroy()
                 self.finish_draft()
@@ -601,7 +620,10 @@ class DraftUI:
         ]
         self.direction = 1 if self.round_index % 2 == 0 else -1
         self.current_pack = round_packs[(self.human_index + self.pick_num * self.direction) % self.num_players]
-        self.title_label.config(text=f'Pack {self.round_index + 1} / {NUM_ROUNDS}  —  Pick {self.pick_num + 1} / {PACK_SIZE}')
+        self.title_label.config(
+            text=f'Pack {self.round_index + 1} / {self.num_packs}  —  '
+                 f'Pick {self.pick_num + 1} / {self.pack_size}'
+        )
         self.render_pack()
 
     def render_pack(self):
@@ -656,7 +678,7 @@ class DraftUI:
         for widget in self.picks_frame.winfo_children():
             widget.destroy()
         self.pick_images.clear()
-        self.draft_label.config(text=f'Your Picks ({len(self.players[0])}/{PACK_SIZE * NUM_ROUNDS})')
+        self.draft_label.config(text=f'Your Picks ({len(self.players[0])}/{self.total_picks})')
 
         house_grouped: dict[str, list[dict]] = {}
         for card in self.players[0]:
@@ -704,7 +726,11 @@ class DraftUI:
         """Offer a one-click legal deck export directly from Player 1's finished draft."""
         picks = self.players[0] if self.players else []
         try:
-            result = auto_build_best_deck(picks, stats=self.stats)
+            result = auto_build_best_deck(
+                picks,
+                stats=self.stats,
+                fill_pod_with_tokens=self.fill_tokens,
+            )
         except (TypeError, ValueError, KeyError) as exc:
             messagebox.showerror('Deck build failed', str(exc), parent=self.end_window or self.root)
             return
@@ -740,9 +766,15 @@ class DraftUI:
         path = GENERATED_DECKS_DIR / f'deck_{uuid4().hex[:8]}.json'
         with open(path, 'w', encoding='utf-8') as handle:
             json.dump(result, handle, indent=2, ensure_ascii=False)
+        deck_size = len(result['cards'])
+        filler_note = (
+            f'A legal 36-card deck was built from your {len(picks)} drafted picks'
+            if self.fill_tokens
+            else f'A {deck_size}-card deck (token filler off) was built from your {len(picks)} drafted picks'
+        )
         messagebox.showinfo(
             'Deck exported',
-            f'A legal 36-card deck was built from your {len(picks)} drafted picks and saved to {path}.',
+            f'{filler_note} and saved to {path}.',
             parent=self.end_window or self.root,
         )
 
@@ -825,9 +857,14 @@ class DraftUI:
         dialog = tk.Toplevel(self.root)
         dialog.title('CubeForge — Build a 36-Card Deck')
         dialog.geometry('1160x720')
+        filler_note = (
+            'Tokens fill each house to 12.'
+            if self.fill_tokens
+            else 'Token filler is off for this ruleset, so the deck exports drafted slots only.'
+        )
         tk.Label(
             dialog,
-            text='Compare any number of houses, then select exactly three for the deck. Choose 6–12 card slots per house; Gigantics use 2 slots and linked companions are added automatically. Tokens fill each house to 12.',
+            text='Compare any number of houses, then select exactly three for the deck. Choose 6–12 card slots per house; Gigantics use 2 slots and linked companions are added automatically. ' + filler_note,
             font=('Arial', 11),
             wraplength=1100,
         ).pack(pady=8)
@@ -959,10 +996,14 @@ class DraftUI:
                 label = slot_labels.get(house)
                 if label is not None and label.winfo_exists():
                     filler = max(0, 12 - slots)
+                    if not valid:
+                        slot_text = f'Selected: {slots}/12 slots (must be 6–12)'
+                    elif self.fill_tokens:
+                        slot_text = f'Selected: {slots}/12 slots  ·  +{filler} {TOKEN_NAMES[house]} tokens'
+                    else:
+                        slot_text = f'Selected: {slots}/12 slots  ·  token filler off'
                     label.config(
-                        text=f'Selected: {slots}/12 slots  ·  +{filler} {TOKEN_NAMES[house]} tokens'
-                        if valid
-                        else f'Selected: {slots}/12 slots (must be 6–12)',
+                        text=slot_text,
                         fg='#1f7a1f' if valid else '#b32424',
                     )
 
@@ -974,11 +1015,12 @@ class DraftUI:
                 else:
                     status.config(text='Select one or more houses to compare their drafted cards.')
                 return
-            status.config(
-                text='Deck is legal (36 cards ready to export).'
-                if all_valid
-                else 'Adjust each house selection to 6–12 effective card slots.'
-            )
+            if not all_valid:
+                status.config(text='Adjust each house selection to 6–12 effective card slots.')
+            elif self.fill_tokens:
+                status.config(text='Deck is legal (36 cards ready to export).')
+            else:
+                status.config(text='Deck is legal (token filler off; exports drafted slots only).')
 
         def refresh():
             # Save visible selections before rebuilding the horizontally scrollable columns.
@@ -1078,7 +1120,7 @@ class DraftUI:
                 indexes = listbox.curselection() if listbox else ()
                 chosen[house] = [by_house[house][int(index)] for index in indexes]
             try:
-                result = build_deck(chosen)
+                result = build_deck(chosen, fill_pod_with_tokens=self.fill_tokens)
             except ValueError as exc:
                 messagebox.showerror('Invalid deck', str(exc), parent=dialog)
                 return
@@ -1086,7 +1128,11 @@ class DraftUI:
             path = GENERATED_DECKS_DIR / f'deck_{uuid4().hex[:8]}.json'
             with open(path, 'w', encoding='utf-8') as handle:
                 json.dump(result, handle, indent=2, ensure_ascii=False)
-            messagebox.showinfo('Deck exported', f'36 cards saved to {path}', parent=dialog)
+            messagebox.showinfo(
+                'Deck exported',
+                f'{len(result["cards"])} cards saved to {path}',
+                parent=dialog,
+            )
 
         refresh()
         tk.Button(dialog, text='Validate and Export Deck', command=export_deck).pack(pady=10)
