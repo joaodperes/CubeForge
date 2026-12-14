@@ -34,6 +34,18 @@
         <select id="preset-select" aria-label="Cube preset"></select>
       </label>
       <label class="control-field">
+        <span>Draft ruleset</span>
+        <select id="ruleset-select" aria-label="Draft ruleset"></select>
+      </label>
+      <label id="pack-size-field" class="control-field" hidden>
+        <span>Cards per pack</span>
+        <input id="pack-size-input" type="number" min="1" max="20" step="1" value="10" inputmode="numeric">
+      </label>
+      <label id="num-packs-field" class="control-field" hidden>
+        <span>Packs per player</span>
+        <input id="num-packs-input" type="number" min="1" max="12" step="1" value="6" inputmode="numeric">
+      </label>
+      <label class="control-field">
         <span>Players, including you</span>
         <select id="players-select">
           <option value="2">2 players</option>
@@ -56,6 +68,11 @@
         <span class="checkbox-box"><input id="as-designed-toggle" type="checkbox" checked><span>Use as-designed assignments</span></span>
         <small>Uncheck to randomize houses, standard and House Enhancements, and Gigantic supports from the seed.</small>
       </label>
+      <label id="fill-tokens-field" class="control-field checkbox-field" hidden>
+        <span>Deck export</span>
+        <span class="checkbox-box"><input id="fill-tokens-toggle" type="checkbox" checked><span>Fill decks with tokens</span></span>
+        <small>Off exports drafted slots only (18–36 cards) instead of filling each house up to twelve.</small>
+      </label>
       <button id="start-draft" class="button button-primary" type="button" disabled>Start a draft</button>
     </section>
 
@@ -64,6 +81,7 @@
       <button id="deckbuilder-tab" class="tab" type="button" data-tab="deck-view" aria-selected="false" hidden>Deckbuilder</button>
       <button class="tab" type="button" data-tab="contents-view" aria-selected="false">Cube Contents</button>
       <button class="tab" type="button" data-tab="info-view" aria-selected="false">Info &amp; Rules</button>
+      <button class="tab" type="button" data-tab="customization-view" aria-selected="false">Customization</button>
     </nav>
 
     <section id="draft-view" class="workflow-view active" aria-labelledby="draft-title">
@@ -135,7 +153,7 @@
       <div id="deck-status" class="notice" aria-live="polite">Your drafted cards will appear here after a draft.</div>
       <div id="comparison-board" class="comparison-board" aria-label="Selected house card pools"></div>
       <div class="deck-export-bar">
-        <div class="export-explainer">Cards marked oversized in metadata use two deck slots. Linked companions are added with their trigger. House tokens fill each selected house to twelve.</div>
+        <div class="export-explainer" id="deck-export-explainer">Cards marked oversized in metadata use two deck slots. Linked companions are added with their trigger. House tokens fill each selected house to twelve.</div>
         <div class="export-actions">
           <button id="generate-archon-card" class="button button-secondary" type="button" disabled>Generate Archon Card</button>
           <button id="download-deck" class="button button-primary" type="button" disabled>Download legal deck JSON</button>
@@ -180,13 +198,14 @@
       <div class="info-grid">
         <article class="panel info-card info-card-wide">
           <p class="eyebrow">DRAFTING</p>
-          <h3>Six rounds, sixty picks</h3>
+          <h3 id="info-draft-heading">Six rounds, sixty picks</h3>
           <div class="info-stat-row">
-            <span class="info-stat"><strong>6</strong> rounds</span>
-            <span class="info-stat"><strong>10</strong> cards per pack</span>
-            <span class="info-stat"><strong>60</strong> picks per player</span>
+            <span class="info-stat"><strong id="info-stat-rounds">6</strong> rounds</span>
+            <span class="info-stat"><strong id="info-stat-pack-size">10</strong> cards per pack</span>
+            <span class="info-stat"><strong id="info-stat-picks">60</strong> picks per player</span>
           </div>
-          <p>Each seat starts with six 10-card packs. Choose one card on each pick; bot seats select automatically, and pack direction alternates between rounds. Reusing a draft seed with the same preset and assignment mode reproduces randomized house placements, standard and House Enhancement placement, Gigantic supports, pack order, and bot choices.</p>
+          <p><span id="info-draft-shape">Each seat starts with six 10-card packs.</span> Choose one card on each pick; bot seats select automatically, and pack direction alternates between rounds. Reusing a draft seed with the same preset and assignment mode reproduces randomized house placements, standard and House Enhancement placement, Gigantic supports, pack order, and bot choices.</p>
+          <p class="info-note" id="info-ruleset-note">Pack structure follows the selected draft ruleset; the default Classic ruleset deals six packs of ten for 60 picks per player. Seat caps come from the ruleset or, when empty, from the cube size.</p>
           <p class="info-note">This is a fan-made draft format layered over KeyForge—not an official deck-generation or tournament format.</p>
         </article>
 
@@ -237,6 +256,69 @@
               <tbody id="filler-tokens-body"><tr><td colspan="3">Loading configured filler tokens…</td></tr></tbody>
             </table>
           </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="customization-view" class="workflow-view info-view" aria-labelledby="customization-title">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">MAKE IT YOURS</p>
+          <h2 id="customization-title">Customization &amp; contributions</h2>
+        </div>
+        <p class="progress-label">CubeForge is an open, fan-made project — every part of it accepts pull requests.</p>
+      </div>
+
+      <div class="info-grid">
+        <article class="panel info-card">
+          <p class="eyebrow">RULE PRESETS</p>
+          <h3>Contribute draft rulesets</h3>
+          <p>Draft rulesets store the pack size, number of packs per player, the seat cap (leave it empty to let the cube size decide), and whether exported decks are filled with house tokens. The selector at the top of the Draft tab reads them from <code>data/rulesets.json</code>; picking <strong>Custom</strong> there reveals the pack inputs so anyone can shape a single draft without editing data.</p>
+          <ul class="info-list">
+            <li><a href="https://github.com/joaodperes/CubeForge/blob/main/docs/adding-a-ruleset.md" target="_blank" rel="noopener noreferrer">How to add a ruleset via PR</a> — field reference and validation steps.</li>
+            <li><a href="https://github.com/joaodperes/CubeForge/blob/main/docs/content.md" target="_blank" rel="noopener noreferrer">Content &amp; data reference</a> — where rulesets sit next to cubes and presets.</li>
+          </ul>
+        </article>
+
+        <article class="panel info-card">
+          <p class="eyebrow">CUBES</p>
+          <h3>Contribute cubes</h3>
+          <p>A cube is a recipe file in <code>data/cubes/</code> plus a catalog entry in <code>data/cube_presets.json</code>. Recipes list one title per physical copy and can pin houses, enhancements, and Gigantic supports per copy. Because recipes are plain text, every cube change reviews line by line in a PR, and the per-copy annotations travel with the recipe instead of hiding in generated output. The matching catalog entry adds the preset's display name and description, so every selector shows the same labels.</p>
+          <ul class="info-list">
+            <li><a href="https://github.com/joaodperes/CubeForge/blob/main/docs/adding-a-cube.md" target="_blank" rel="noopener noreferrer">How to add a cube via PR</a> — end-to-end walkthrough.</li>
+            <li><a href="https://github.com/joaodperes/CubeForge/blob/main/docs/content.md" target="_blank" rel="noopener noreferrer">Recipe syntax, linked packages, and tokens</a>.</li>
+          </ul>
+        </article>
+
+        <article class="panel info-card">
+          <p class="eyebrow">CODE BASE</p>
+          <h3>Contribute code</h3>
+          <p>The project is split into the browser Lab (<code>web/</code>), the desktop Studio, and the shared draft scripts (<code>scripts/</code>). Bug fixes, tests, and focused features are all welcome.</p>
+          <ul class="info-list">
+            <li><a href="https://github.com/joaodperes/CubeForge/blob/main/docs/contributing.md" target="_blank" rel="noopener noreferrer">Contributing guide</a> — setup, checks, and PR workflow.</li>
+            <li><a href="https://github.com/joaodperes/CubeForge/blob/main/docs/draft-scripts.md" target="_blank" rel="noopener noreferrer">Draft scripts</a>, <a href="https://github.com/joaodperes/CubeForge/blob/main/docs/lab.md" target="_blank" rel="noopener noreferrer">Lab</a>, and <a href="https://github.com/joaodperes/CubeForge/blob/main/docs/studio.md" target="_blank" rel="noopener noreferrer">Studio</a> docs.</li>
+          </ul>
+        </article>
+
+        <article class="panel info-card">
+          <p class="eyebrow">CONTENT &amp; MEDIA</p>
+          <h3>Contribute content</h3>
+          <p>Linked-card packages (<code>data/linked_cards.json</code>), filler-token mappings, card metadata, and artwork all improve the shared pool. Links are explicit — CubeForge does not infer ordinary packages from card text.</p>
+          <ul class="info-list">
+            <li><a href="https://github.com/joaodperes/CubeForge/blob/main/docs/content.md" target="_blank" rel="noopener noreferrer">Content reference</a> — data files, assets, and image fetching.</li>
+            <li><a href="https://github.com/joaodperes/CubeForge/blob/main/docs/contributing.md" target="_blank" rel="noopener noreferrer">Before you open a PR</a> — the checks every change must pass.</li>
+          </ul>
+        </article>
+
+        <article class="panel info-card info-card-wide">
+          <p class="eyebrow">DOCUMENTATION</p>
+          <h3>Read and improve the docs</h3>
+          <p>The full documentation lives in the repository’s <code>docs/</code> folder. Corrections, screenshots, and new guides are as valuable as code changes.</p>
+          <ul class="info-list">
+            <li><a href="https://github.com/joaodperes/CubeForge/blob/main/README.md" target="_blank" rel="noopener noreferrer">README</a> — project description, quick start, and feature wishlist.</li>
+            <li><a href="https://github.com/joaodperes/CubeForge/tree/main/docs" target="_blank" rel="noopener noreferrer">docs/ folder</a> — draft scripts, Studio, Lab, and content guides.</li>
+            <li><a href="https://github.com/joaodperes/CubeForge/issues" target="_blank" rel="noopener noreferrer">Issue tracker</a> — report bugs or propose a feature.</li>
+          </ul>
         </article>
       </div>
     </section>

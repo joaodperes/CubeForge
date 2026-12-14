@@ -1,0 +1,38 @@
+[
+  {
+    "id": 1,
+    "name": "classic",
+    "displayName": "Classic (6 packs × 10)",
+    "description": "CubeForge's shipped default: six ten-card packs per player for 60 picks. Seat count is dictated by cube size; exported decks are filled to 36 cards with house tokens.",
+    "numPacks": 6,
+    "packSize": 10,
+    "maxPlayers": null,
+    "fillPodWithTokens": true,
+    "defaultInStudio": true,
+    "defaultInLab": true
+  },
+  {
+    "id": 2,
+    "name": "quick",
+    "displayName": "Quick (4 packs × 7)",
+    "description": "A faster table: four seven-card packs per player for 28 picks. Seat count is dictated by cube size; decks still need three houses with 6–12 slots each, and house tokens fill the remaining slots.",
+    "numPacks": 4,
+    "packSize": 7,
+    "maxPlayers": null,
+    "fillPodWithTokens": true,
+    "defaultInStudio": false,
+    "defaultInLab": false
+  },
+  {
+    "id": 3,
+    "name": "custom",
+    "displayName": "Custom",
+    "description": "Set your own cards per pack, packs per player, and token filler; the seat cap is dictated by the cube size. Selecting Custom reveals those inputs.",
+    "numPacks": 6,
+    "packSize": 10,
+    "maxPlayers": null,
+    "fillPodWithTokens": true,
+    "defaultInStudio": false,
+    "defaultInLab": false
+  }
+]

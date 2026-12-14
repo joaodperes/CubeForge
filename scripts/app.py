@@ -14,6 +14,7 @@ from PIL import ImageTk
 from .cube_definition import read_cube_titles
 from .cubeforge import prepare_cube, refresh_card_database
 from .fetch_card_images import fetch_card_images
+from .rulesets import DEFAULT_RULESET_NAME, RULESETS, RULESET_BY_NAME
 from .paths import (
     CARD_DATA_PATH,
     CARD_IMAGES_DIR,
@@ -30,6 +31,9 @@ from .paths import (
 PRESET_BY_NAME = {preset['name']: preset for preset in CUBE_PRESETS}
 PRESET_LABELS = {name: preset['displayName'] for name, preset in PRESET_BY_NAME.items()}
 PRESET_DESCRIPTIONS = {name: preset['description'] for name, preset in PRESET_BY_NAME.items()}
+RULESET_LABELS = {ruleset['name']: ruleset['displayName'] for ruleset in RULESETS}
+RULESET_DESCRIPTIONS = {ruleset['name']: ruleset['description'] for ruleset in RULESETS}
+UI_SEAT_CEILING = 10
 
 
 class CubeForgeApp:
@@ -73,6 +77,17 @@ class CubeForgeApp:
         self.seed = tk.StringVar(value='')
         self.simulations = tk.StringVar(value='10')
         self.assignment_mode = tk.StringVar(value='as-designed')
+        initial_ruleset = DEFAULT_RULESET_NAME
+        initial_ruleset_data = RULESET_BY_NAME.get(initial_ruleset, {})
+        self.ruleset = tk.StringVar(value=initial_ruleset)
+        self.ruleset_label = tk.StringVar(
+            value=RULESET_LABELS.get(initial_ruleset, 'No rulesets found')
+        )
+        self.pack_size = tk.StringVar(value=str(initial_ruleset_data.get('packSize', 10)))
+        self.num_packs = tk.StringVar(value=str(initial_ruleset_data.get('numPacks', 6)))
+        self.fill_tokens = tk.BooleanVar(
+            value=bool(initial_ruleset_data.get('fillPodWithTokens', True))
+        )
 
         ttk.Label(setup, text='Cube list').grid(row=0, column=0, sticky='w', padx=(0, 8), pady=5)
         preset_box = ttk.Combobox(
@@ -90,17 +105,75 @@ class CubeForgeApp:
         )
         self.preset_description.grid(row=0, column=2, columnspan=3, sticky='w', padx=12)
 
-        ttk.Label(setup, text='Players').grid(row=1, column=0, sticky='w', padx=(0, 8), pady=5)
-        ttk.Spinbox(setup, from_=2, to=10, textvariable=self.players, width=7).grid(row=1, column=1, sticky='w', pady=5)
-        ttk.Label(setup, text='Seed (optional)').grid(row=1, column=2, sticky='e', padx=8, pady=5)
-        ttk.Entry(setup, textvariable=self.seed, width=13).grid(row=1, column=3, sticky='w', pady=5)
-        ttk.Label(setup, text='Simulation drafts').grid(row=2, column=0, sticky='w', padx=(0, 8), pady=5)
-        ttk.Spinbox(setup, from_=1, to=1000, textvariable=self.simulations, width=7).grid(row=2, column=1, sticky='w', pady=5)
+        ttk.Label(setup, text='Draft ruleset').grid(row=1, column=0, sticky='w', padx=(0, 8), pady=5)
+        ruleset_box = ttk.Combobox(
+            setup,
+            textvariable=self.ruleset_label,
+            values=list(RULESET_LABELS.values()),
+            state='readonly' if RULESET_LABELS else 'disabled',
+            width=26,
+        )
+        ruleset_box.grid(row=1, column=1, sticky='w', pady=5)
+        ruleset_box.bind('<<ComboboxSelected>>', self._ruleset_changed)
+        self.ruleset_description = ttk.Label(
+            setup,
+            text=RULESET_DESCRIPTIONS.get(
+                initial_ruleset,
+                'Add a draft ruleset in data/rulesets.json.',
+            ),
+        )
+        self.ruleset_description.grid(row=1, column=2, columnspan=3, sticky='w', padx=12)
+
+        ttk.Label(setup, text='Players').grid(row=2, column=0, sticky='w', padx=(0, 8), pady=5)
+        self.players_spinbox = ttk.Spinbox(
+            setup,
+            from_=2,
+            to=self._ruleset_seat_ceiling(),
+            textvariable=self.players,
+            width=7,
+        )
+        self.players_spinbox.grid(row=2, column=1, sticky='w', pady=5)
+        ttk.Label(setup, text='Seed (optional)').grid(row=2, column=2, sticky='e', padx=8, pady=5)
+        ttk.Entry(setup, textvariable=self.seed, width=13).grid(row=2, column=3, sticky='w', pady=5)
+
+        self._pack_shape_widgets = [
+            ttk.Label(setup, text='Cards per pack'),
+            ttk.Spinbox(setup, from_=1, to=20, textvariable=self.pack_size, width=7),
+            ttk.Label(setup, text='Packs per player'),
+            ttk.Spinbox(setup, from_=1, to=12, textvariable=self.num_packs, width=7),
+        ]
+        self._pack_shape_widgets[0].grid(row=3, column=0, sticky='w', padx=(0, 8), pady=5)
+        self._pack_shape_widgets[1].grid(row=3, column=1, sticky='w', pady=5)
+        self._pack_shape_widgets[2].grid(row=3, column=2, sticky='e', padx=8, pady=5)
+        self._pack_shape_widgets[3].grid(row=3, column=3, sticky='w', pady=5)
+        self._fill_widgets = [
+            ttk.Label(setup, text='Deck export'),
+            ttk.Checkbutton(setup, text='Fill decks with tokens', variable=self.fill_tokens),
+            ttk.Label(
+                setup,
+                text=(
+                    'Pack structure and token filler follow the selected ruleset. Choose Custom '
+                    'in the ruleset list to set cards per pack, packs per player, and token '
+                    'filler yourself — an empty seat cap means the cube size dictates the '
+                    'maximum number of players.'
+                ),
+                wraplength=self.window_width - 75,
+                justify='left',
+            ),
+        ]
+        self._fill_widgets[0].grid(row=4, column=0, sticky='w', padx=(0, 8), pady=5)
+        self._fill_widgets[1].grid(row=4, column=1, sticky='w', pady=5)
+        self._fill_widgets[2].grid(row=4, column=2, columnspan=3, sticky='w', padx=8)
+        if initial_ruleset != 'custom':
+            self._set_pack_fields_visible(False)
+
+        ttk.Label(setup, text='Simulation drafts').grid(row=5, column=0, sticky='w', padx=(0, 8), pady=5)
+        ttk.Spinbox(setup, from_=1, to=1000, textvariable=self.simulations, width=7).grid(row=5, column=1, sticky='w', pady=5)
         ttk.Label(setup, text='Variable-component assignments').grid(
-            row=3, column=0, sticky='nw', padx=(0, 8), pady=(7, 2)
+            row=6, column=0, sticky='nw', padx=(0, 8), pady=(7, 2)
         )
         mode_frame = ttk.Frame(setup)
-        mode_frame.grid(row=3, column=1, columnspan=3, sticky='w', pady=(7, 2))
+        mode_frame.grid(row=6, column=1, columnspan=3, sticky='w', pady=(7, 2))
         ttk.Radiobutton(
             mode_frame,
             text='As designed',
@@ -122,7 +195,7 @@ class CubeForgeApp:
             ),
             wraplength=self.window_width - 75,
             justify='left',
-        ).grid(row=4, column=0, columnspan=4, sticky='w', pady=(0, 4))
+        ).grid(row=7, column=0, columnspan=4, sticky='w', pady=(0, 4))
 
         actions = ttk.LabelFrame(outer, text='Run CubeForge', padding=12)
         actions.pack(fill='x', pady=(12, 0))
@@ -199,6 +272,43 @@ class CubeForgeApp:
             text=PRESET_DESCRIPTIONS.get(key, 'Add a matching .txt recipe in data/cubes/.')
         )
 
+    def _ruleset_seat_ceiling(self) -> int:
+        """UI seat ceiling: the ruleset cap when stored, otherwise the classic 10."""
+        ruleset = RULESET_BY_NAME.get(self.ruleset.get(), {})
+        cap = ruleset.get('maxPlayers')
+        return int(cap) if cap else UI_SEAT_CEILING
+
+    def _set_pack_fields_visible(self, visible: bool) -> None:
+        """Show the pack/token inputs only for the Custom ruleset."""
+        for widget in (*self._pack_shape_widgets, *self._fill_widgets):
+            if visible:
+                widget.grid()
+            else:
+                widget.grid_remove()
+
+    def _ruleset_changed(self, _event=None):
+        label = self.ruleset_label.get()
+        fallback = DEFAULT_RULESET_NAME
+        key = next(
+            (name for name, display in RULESET_LABELS.items() if display == label),
+            fallback,
+        )
+        self.ruleset.set(key)
+        ruleset = RULESET_BY_NAME.get(key, {})
+        self.ruleset_description.configure(
+            text=RULESET_DESCRIPTIONS.get(key, 'Add a draft ruleset in data/rulesets.json.')
+        )
+        if key == 'custom':
+            # Keep whatever pack shape is currently set so Custom starts from the
+            # previously selected ruleset's values, then reveal the inputs.
+            self._set_pack_fields_visible(True)
+        else:
+            self.pack_size.set(str(ruleset.get('packSize', 10)))
+            self.num_packs.set(str(ruleset.get('numPacks', 6)))
+            self.fill_tokens.set(bool(ruleset.get('fillPodWithTokens', True)))
+            self._set_pack_fields_visible(False)
+        self.players_spinbox.configure(to=self._ruleset_seat_ceiling())
+
     def _show_sample_cards(self):
         from .sample_cards import build_sample_previews
 
@@ -250,11 +360,27 @@ class CubeForgeApp:
             seed = int(seed_text) if seed_text else None
         except ValueError as exc:
             raise ValueError('Seed must be a whole number or left blank.') from exc
+        try:
+            pack_size = int(self.pack_size.get())
+        except ValueError as exc:
+            raise ValueError('Cards per pack must be a whole number.') from exc
+        if pack_size < 1:
+            raise ValueError('Cards per pack must be at least 1.')
+        try:
+            num_packs = int(self.num_packs.get())
+        except ValueError as exc:
+            raise ValueError('Packs per player must be a whole number.') from exc
+        if num_packs < 1:
+            raise ValueError('Packs per player must be at least 1.')
         return {
             'preset': key,
             'players': players,
             'seed': seed,
             'assignment_mode': self.assignment_mode.get(),
+            'ruleset': self.ruleset.get(),
+            'pack_size': pack_size,
+            'num_packs': num_packs,
+            'fill_pod_with_tokens': bool(self.fill_tokens.get()),
         }
 
     def _settings_or_error(self) -> dict | None:
@@ -343,6 +469,13 @@ class CubeForgeApp:
                 'CUBEFORGE_LOG_DIR': str(PROJECT_ROOT / 'logs'),
                 'CUBEFORGE_PRESET': str(settings['preset']),
                 'CUBEFORGE_ASSIGNMENT_MODE': settings['assignment_mode'],
+                'CUBEFORGE_RULESET': str(settings['ruleset']),
+                'CUBEFORGE_PACK_SIZE': str(settings['pack_size']),
+                'CUBEFORGE_NUM_PACKS': str(settings['num_packs']),
+                'CUBEFORGE_FILL_POD_WITH_TOKENS': (
+                    '1' if settings['fill_pod_with_tokens'] else '0'
+                ),
+                'CUBEFORGE_MAX_PLAYERS': str(result['max_players']),
             })
             if settings['seed'] is not None:
                 env['CUBEFORGE_SEED'] = str(settings['seed'])

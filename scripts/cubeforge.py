@@ -24,6 +24,12 @@ from .draft_simulator import (
 )
 from .fetch_card_images import fetch_card_images
 from .mechanics import display_text
+from .rulesets import (
+    DEFAULT_RULESET_NAME,
+    RULESETS,
+    effective_max_players,
+    resolve_ruleset,
+)
 from .paths import (
     CARD_DATA_PATH,
     CARD_IMAGES_DIR,
@@ -108,8 +114,17 @@ def prepare_cube(
     house_enhancement_rate: float | int | None = None,
     manual_enhancements: bool | None = None,
     manual_gigantic_supports: bool | None = None,
+    ruleset: str | dict | None = None,
+    pack_size: int | None = None,
+    num_packs: int | None = None,
+    fill_pod_with_tokens: bool | None = None,
 ) -> dict:
-    """Build a cube and optionally update its art, stats, and bot simulation."""
+    """Build a cube and optionally update its art, stats, and bot simulation.
+
+    The draft shape comes from a stored ruleset (``data/rulesets.json``); the
+    explicit ``pack_size``, ``num_packs``, and ``fill_pod_with_tokens`` arguments
+    override that ruleset's defaults for one run.
+    """
     load_local_env()
     if preset is None:
         raise ValueError(
@@ -140,6 +155,19 @@ def prepare_cube(
     if normalized_assignment_mode not in {'as-designed', 'randomized'}:
         raise ValueError('Assignment mode must be either "as-designed" or "randomized".')
     as_designed = normalized_assignment_mode == 'as-designed'
+
+    resolved_ruleset = resolve_ruleset(ruleset)
+    resolved_pack_size = resolved_ruleset['packSize'] if pack_size is None else pack_size
+    resolved_num_packs = resolved_ruleset['numPacks'] if num_packs is None else num_packs
+    if isinstance(resolved_pack_size, bool) or not isinstance(resolved_pack_size, int) or resolved_pack_size < 1:
+        raise ValueError(f'Cards per pack must be a whole number of at least 1, got {pack_size!r}.')
+    if isinstance(resolved_num_packs, bool) or not isinstance(resolved_num_packs, int) or resolved_num_packs < 1:
+        raise ValueError(f'Number of packs must be a whole number of at least 1, got {num_packs!r}.')
+    resolved_fill_tokens = (
+        resolved_ruleset['fillPodWithTokens'] if fill_pod_with_tokens is None
+        else bool(fill_pod_with_tokens)
+    )
+    picks_per_player = resolved_pack_size * resolved_num_packs
 
     ensure_runtime_dirs()
     variant = 'plain' if no_enhancements else normalized_assignment_mode
@@ -177,9 +205,22 @@ def prepare_cube(
     pool, _ = build_card_pool(load_cube_md(output))
     gigantic_support_pool = list(diagnostics['gigantic_support_pool'])
     use_preset_supports = bool(diagnostics['manual_gigantic_supports'])
-    max_players = len(pool) // 60
+    cube_max_players = len(pool) // picks_per_player
+    ruleset_max_players = resolved_ruleset['maxPlayers']
+    max_players = effective_max_players(
+        resolved_ruleset,
+        len(pool),
+        pack_size=resolved_pack_size,
+        num_packs=resolved_num_packs,
+    )
     if players > max_players:
-        raise ValueError(f'{len(pool)} draftable copies support 2–{max_players} players; requested {players}.')
+        if ruleset_max_players is not None and cube_max_players > ruleset_max_players:
+            reason = (
+                f'the {resolved_ruleset["displayName"]} ruleset caps seats at {ruleset_max_players}'
+            )
+        else:
+            reason = f'{len(pool)} draftable copies support 2–{max_players} players'
+        raise ValueError(f'{reason}; requested {players}.')
 
     sim_results = None
     if simulate > 0:
@@ -196,6 +237,8 @@ def prepare_cube(
                 if gigantic_support_pool and not use_preset_supports
                 else None
             ),
+            pack_size=resolved_pack_size,
+            num_rounds=resolved_num_packs,
         )
 
     report = None
@@ -230,6 +273,13 @@ def prepare_cube(
         'card_data': card_data_path,
         'gigantic_support_pool': gigantic_support_pool,
         'manual_gigantic_supports': use_preset_supports,
+        'ruleset': resolved_ruleset['name'],
+        'ruleset_display': resolved_ruleset['displayName'],
+        'pack_size': resolved_pack_size,
+        'num_packs': resolved_num_packs,
+        'picks_per_player': picks_per_player,
+        'fill_pod_with_tokens': resolved_fill_tokens,
+        'ruleset_max_players': ruleset_max_players,
     }
 
 
@@ -288,6 +338,35 @@ def parser() -> argparse.ArgumentParser:
         help='(Compatibility override) Randomize Gigantic supports from the recipe pool',
     )
     p.set_defaults(manual_gigantic_supports=None)
+    p.add_argument(
+        '--ruleset',
+        choices=[ruleset['name'] for ruleset in RULESETS],
+        default=None,
+        help='Stored draft ruleset controlling pack size, pack count, seat cap, and token filler '
+             f'(default: {DEFAULT_RULESET_NAME})',
+    )
+    p.add_argument(
+        '--pack-size', type=int, metavar='N',
+        help='Cards per pack; overrides the selected ruleset for this run',
+    )
+    p.add_argument(
+        '--num-packs', type=int, metavar='N',
+        help='Packs (rounds) per player; overrides the selected ruleset for this run',
+    )
+    token_filler = p.add_mutually_exclusive_group()
+    token_filler.add_argument(
+        '--fill-pod-with-tokens',
+        dest='fill_pod_with_tokens',
+        action='store_true',
+        help='Fill exported decks to 36 cards with house filler tokens (ruleset default unless set)',
+    )
+    token_filler.add_argument(
+        '--no-fill-pod-with-tokens',
+        dest='fill_pod_with_tokens',
+        action='store_false',
+        help='Export decks with drafted slots only; no filler tokens are added',
+    )
+    p.set_defaults(fill_pod_with_tokens=None)
     p.add_argument('--download-images', action='store_true', help='Fetch missing artwork for the chosen cube list')
     p.add_argument('--refresh-cards', action='store_true', help='Refresh metadata from DoK (only this needs DOK_API_KEY)')
     p.add_argument('--stats', action='store_true', help='Generate CubeStats charts and reports')
@@ -305,6 +384,12 @@ def _print_summary(result: dict) -> None:
         f"(mode={result['assignment_mode']}, oversized={d['gigantic_count']}, "
         f"linked={d['linked_count']}, standard bonus icons={icon_count}, "
         f"House Enhancements={d['house_enhancements_assigned']})."
+    )
+    print(
+        f"Draft ruleset: {result.get('ruleset_display', DEFAULT_RULESET_NAME)} "
+        f"({result.get('num_packs', 6)} packs × {result.get('pack_size', 10)} cards, "
+        f"up to {result['max_players']} players, "
+        f"token filler {'on' if result.get('fill_pod_with_tokens', True) else 'off'})."
     )
     print(f"Cube definition: {PRESETS.get(result['preset'], result['output'])}")
     if result.get('gigantic_support_pool'):
@@ -350,6 +435,11 @@ def _launch_draft(result: dict, args) -> None:
         'CUBEFORGE_ENABLE_ENHANCEMENTS': '0' if args.no_enhancements else '1',
         'CUBEFORGE_PRESET': str(result['preset']),
         'CUBEFORGE_ASSIGNMENT_MODE': result['assignment_mode'],
+        'CUBEFORGE_RULESET': str(result['ruleset']),
+        'CUBEFORGE_PACK_SIZE': str(result['pack_size']),
+        'CUBEFORGE_NUM_PACKS': str(result['num_packs']),
+        'CUBEFORGE_FILL_POD_WITH_TOKENS': '1' if result['fill_pod_with_tokens'] else '0',
+        'CUBEFORGE_MAX_PLAYERS': str(result['max_players']),
     })
     if args.seed is not None:
         env['CUBEFORGE_SEED'] = str(args.seed)
@@ -399,6 +489,10 @@ def main(argv=None) -> int:
             stats=args.stats,
             simulate=args.simulate,
             manual_gigantic_supports=args.manual_gigantic_supports,
+            ruleset=args.ruleset,
+            pack_size=args.pack_size,
+            num_packs=args.num_packs,
+            fill_pod_with_tokens=args.fill_pod_with_tokens,
         )
     except (ValueError, OSError, requests.RequestException) as exc:
         p.error(str(exc))

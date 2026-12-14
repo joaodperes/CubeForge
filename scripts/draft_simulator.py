@@ -46,6 +46,18 @@ TARGET_STATS = {
     'creatureControl': 12.0,
 }
 
+# The AERC goals describe a barely-functional deck, not a ceiling: past the goal a
+# card's stats keep counting at this reduced floor so clearly strong decks (and
+# clearly strong cards) are still valued for surplus output.
+BEYOND_GOAL_RATE = 0.04
+
+# A real drafter changes direction when a card is good enough. A candidate this
+# much stronger than the best committed (in-house) option in the same pack gets
+# full house weight instead of the off-house penalty, provided it still fits in
+# the house's remaining deck slots.
+HOUSE_PIVOT_RATIO = 1.5
+HOUSE_PIVOT_WEIGHT = 1.0
+
 
 def initialize_bot_logs(num_players: int):
     global _BOT_LOGS
@@ -379,7 +391,13 @@ def bot_pick(pack, picked_cards, stats, house_map, bot_index: int):
         profile = stats.get(title, {})
         house = (candidate.get('House') if isinstance(candidate, dict) else None) or house_map.get(title)
         if not profile or not house:
-            candidates.append((float('-inf'), candidate, {}))
+            candidates.append({
+                'candidate': candidate,
+                'raw': float('-inf'),
+                'weight': 1.0,
+                'fits': True,
+                'details': {},
+            })
             continue
 
         # 1) Two-way synergy evaluation (scaled by 0.30 so it complements rather than swamps AERC)
@@ -441,12 +459,13 @@ def bot_pick(pack, picked_cards, stats, house_map, bot_index: int):
         else:
             house_weight = 1.0
 
-        # 4) Base AERC shortfall + efficiency/recursion
+        # 4) AERC shortfall against the reference goals, plus a beyond-goal floor
+        # so surplus stats keep counting once the deck is "good enough" on paper.
         stat_value = 0.0
         for key, goal in TARGET_STATS.items():
+            value = parse_float(profile.get(key, 0.0))
             shortfall = max(0.0, goal - current_stats[key])
-            if shortfall:
-                stat_value += 0.1 * shortfall * parse_float(profile.get(key, 0.0))
+            stat_value += 0.1 * shortfall * value + BEYOND_GOAL_RATE * value
         stat_value += 0.10 * parse_float(profile.get('efficiency', 0.0))
         stat_value += 0.08 * parse_float(profile.get('recursion', 0.0))
 
@@ -474,17 +493,45 @@ def bot_pick(pack, picked_cards, stats, house_map, bot_index: int):
             mechanics_bonus += comp_value if slot_count + cand_slots <= 12 else -0.5
 
         raw_score = stat_value + synergy + combos + enhancements + mechanics_bonus
-        total = _apply_house_weight(raw_score, house_weight)
-        candidates.append((total, candidate, {
-            'base': round(stat_value, 3),
-            'synergies': round(synergy, 3),
-            'combos': round(combos, 3),
-            'enhancements': round(enhancements, 3),
-            'mechanics': round(mechanics_bonus, 3),
-            'house_weight': round(house_weight, 3),
-        }))
+        candidates.append({
+            'candidate': candidate,
+            'raw': raw_score,
+            'weight': house_weight,
+            'fits': slot_count + cand_slots <= 12,
+            'details': {
+                'base': round(stat_value, 3),
+                'synergies': round(synergy, 3),
+                'combos': round(combos, 3),
+                'enhancements': round(enhancements, 3),
+                'mechanics': round(mechanics_bonus, 3),
+                'house_weight': round(house_weight, 3),
+                'pivot': False,
+            },
+        })
 
-    best_score, chosen, details = max(candidates, key=lambda row: row[0])
+    # House pivot: a card clearly stronger than the best committed option in this
+    # pack earns full weight even outside the current houses, as a human drafter
+    # would switch direction for a genuinely great card (deck slots permitting).
+    committed_best_raw = max(
+        (row['raw'] for row in candidates if row['weight'] >= 1.0 and row['raw'] > 0),
+        default=None,
+    )
+    ranked = []
+    for row in candidates:
+        weight = row['weight']
+        if (
+            committed_best_raw is not None
+            and row['raw'] > 0
+            and weight < 1.0
+            and row['fits']
+            and row['raw'] >= HOUSE_PIVOT_RATIO * committed_best_raw
+        ):
+            weight = HOUSE_PIVOT_WEIGHT
+            row['details']['pivot'] = True
+        row['details']['house_weight'] = round(weight, 3)
+        ranked.append((_apply_house_weight(row['raw'], weight), row['candidate'], row['details']))
+
+    best_score, chosen, details = max(ranked, key=lambda row: row[0])
     if best_score == float('-inf'):
         chosen = random.choice(pack)
         best_score, details = None, {}
@@ -512,14 +559,26 @@ def run_draft(
     all_bots: bool = False,
     seed: int | None = None,
     gigantic_support_pool: list[str] | tuple[str, ...] | None = None,
+    pack_size: int | None = None,
+    num_rounds: int | None = None,
 ) -> list[list[dict]]:
-    """Run a complete 6-round × 10-card draft without mutating the caller's card_pool."""
+    """Run a complete draft without mutating the caller's card_pool.
+
+    ``pack_size`` (cards per pack) and ``num_rounds`` (packs per player) default
+    to the classic 6 × 10 shape; pass a ruleset's values to customize them.
+    """
+    pack_size = PACK_SIZE if pack_size is None else int(pack_size)
+    num_rounds = NUM_ROUNDS if num_rounds is None else int(num_rounds)
+    if pack_size < 1 or num_rounds < 1:
+        raise ValueError(
+            f'Pack size and number of packs must be at least 1, got {pack_size} and {num_rounds}.'
+        )
     if not _BOT_LOGS or len(_BOT_LOGS) != num_players:
         initialize_bot_logs(num_players)
-    total_packs = num_players * NUM_ROUNDS
-    if len(card_pool) < total_packs * PACK_SIZE:
+    total_packs = num_players * num_rounds
+    if len(card_pool) < total_packs * pack_size:
         raise ValueError(
-            f'Not enough cards to run full draft: need {total_packs * PACK_SIZE}, have {len(card_pool)}.'
+            f'Not enough cards to run full draft: need {total_packs * pack_size}, have {len(card_pool)}.'
         )
 
     rng = random.Random(seed) if seed is not None else random
@@ -531,14 +590,14 @@ def run_draft(
         )
         pool_copy = assign_random_gigantic_supports(pool_copy, gigantic_support_pool, support_rng)
     rng.shuffle(pool_copy)
-    packs = [[pool_copy.pop() for _ in range(PACK_SIZE)] for _ in range(total_packs)]
+    packs = [[pool_copy.pop() for _ in range(pack_size)] for _ in range(total_packs)]
     players: list[list[dict]] = [[] for _ in range(num_players)]
 
-    for round_index in range(NUM_ROUNDS):
+    for round_index in range(num_rounds):
         round_packs = [packs[round_index * num_players + i] for i in range(num_players)]
         direction = 1 if round_index % 2 == 0 else -1
 
-        for pick_num in range(PACK_SIZE):
+        for pick_num in range(pack_size):
             for i in range(num_players):
                 current_index = (i + pick_num * direction) % num_players
                 pack = round_packs[current_index]
@@ -562,8 +621,14 @@ def simulate_drafts(
     num_drafts: int = 10,
     base_seed: int = 42,
     gigantic_support_pool: list[str] | tuple[str, ...] | None = None,
+    pack_size: int | None = None,
+    num_rounds: int | None = None,
 ) -> dict:
-    """Run multiple headless all-bot drafts and evaluate deck legality & balance metrics."""
+    """Run multiple headless all-bot drafts and evaluate deck legality & balance metrics.
+
+    ``pack_size`` and ``num_rounds`` follow the active draft ruleset; they default
+    to the classic 6 × 10 shape.
+    """
     house_pool_counts = Counter(c.get('House', 'Unknown') for c in card_pool)
     house_deck_appearances = Counter()
     house_pick_counts = Counter()
@@ -586,6 +651,8 @@ def simulate_drafts(
             all_bots=True,
             seed=base_seed + d,
             gigantic_support_pool=gigantic_support_pool,
+            pack_size=pack_size,
+            num_rounds=num_rounds,
         )
         for picks in players:
             total_seats += 1
