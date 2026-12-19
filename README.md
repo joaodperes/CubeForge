@@ -117,14 +117,27 @@ node --check web/app.js
 python scripts/build_static_site.py --output output/site
 ```
 
+## Multiplayer Lab rooms
+
+The browser Lab's **Multiplayer Lab draft** starts local-first: open a room from the Lobby tab, give
+it a name and optional password, then open the same page in another tab or window and join through
+**Lobby → Browse rooms**. Each player supplies a display name that is stored in this browser's local
+storage; room metadata (seats, host, password, and draft configuration) is also local. The host
+adjusts seats in the lobby — each seat can be **off**, **AI**, or **human** — and starts the draft
+once every seat is filled. AI seats pick automatically; human seats wait for their turn, so the host
+tab coordinates the table while each player's tab renders the active pack.
+
+For a second device, the optional Firebase relay in `docs/multiplayer-cloud.md` mirrors the same
+room document and draft messages to a free Realtime Database project. The host tab remains the
+authority for seats and picks; the relay only carries state. See
+[docs/lab.md](docs/lab.md#multiplayer-rooms) for the full behavior and both scopes.
+
 ## Feature wishlist
 
 The items below show where CubeForge is headed. They express intent, **not a commitment** — nothing
 here is scheduled or guaranteed:
 
-- **Multiplayer Lab draft** — let several human players share one browser draft instead of the
-  current single-human-plus-bots table.
-- Shareable Lab draft links (seed + ruleset + preset encoded in the URL).
+- **Shareable Lab draft links** — encode seed + ruleset + preset in the URL.
 - Additional curated cube presets with balance review.
 - Solve missing filler token for Keyraken and Ouboros houses
 
@@ -139,7 +152,8 @@ here is scheduled or guaranteed:
 - Bonus-icon inventory is finite and metadata-driven. Changes to icon types or source cards should
   be covered by capacity, export, desktop-rendering, and browser-bundle tests.
 - CubeStats reports and headless simulations support balance checks. Human multiplayer drafting is
-  not part of this implementation (see the [wishlist](#feature-wishlist)).
+  implemented for same-browser rooms, with an optional Firebase relay for cross-device play; the
+  relay requires a user-owned free Firebase project and its security rules.
 
 ## Credits, license, and intellectual property
 

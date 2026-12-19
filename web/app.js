@@ -15,6 +15,14 @@
   ];
   const HOUSE_ENHANCEMENT_KEY = 'Enh.House';
   const $ = (selector) => document.querySelector(selector);
+  const STORAGE_KEYS = {
+    displayName: 'cubeforge.displayName',
+    rooms: 'cubeforge.rooms',
+  };
+  const CLIENT_ID_KEY = 'cubeforge.clientId';
+  const ROOM_CHANNEL_NAME = 'cubeforge-lab-rooms';
+  const ROOM_STATES = ['off', 'ai', 'human'];
+  const MAX_DISPLAY_NAME = 24;
   const elements = {
     loadStatus: $('#load-status'),
     preset: $('#preset-select'),
@@ -69,6 +77,60 @@
     previewCaption: $('#preview-caption'),
     previewLinked: $('#preview-linked'),
     previewLinkedList: $('#preview-linked-list'),
+    lobbyNotice: $('#lobby-notice'),
+    activeRoomPanel: $('#active-room-panel'),
+    roomCreationPanel: $('#room-creation-panel'),
+    roomTitle: $('#room-title'),
+    roomCodeChip: $('#room-code-chip'),
+    roomHostChip: $('#room-host-chip'),
+    roomConfigSummary: $('#room-config-summary'),
+    roomConfigSummaryNew: $('#room-config-summary-new'),
+    copyRoomCode: $('#copy-room-code'),
+    leaveRoom: $('#leave-room'),
+    joinRoomPanel: $('#join-room-panel'),
+    joinRoomCode: $('#join-room-code'),
+    joinRoomPassword: $('#join-room-password'),
+    joinRoomSubmit: $('#join-room-submit'),
+    joinRoomStatus: $('#join-room-status'),
+    pendingJoins: $('#pending-joins'),
+    seatCountMinus: $('#seat-count-minus'),
+    seatCountPlus: $('#seat-count-plus'),
+    seatCountValue: $('#seat-count-value'),
+    seatMaxValue: $('#seat-max-value'),
+    seatGrid: $('#seat-grid'),
+    seatHelper: $('#seat-helper'),
+    startRoomHint: $('#start-room-hint'),
+    startRoomDraft: $('#start-room-draft'),
+    roomPasswordStatus: $('#room-password-status'),
+    roomCreated: $('#room-created'),
+    roomStatus: $('#room-status'),
+    roomNameInput: $('#room-name-input'),
+    roomPasswordInput: $('#room-password-input'),
+    roomSeatCount: $('#room-seat-count'),
+    createRoom: $('#create-room'),
+    changeNameButton: $('#change-name-button'),
+    playerNameDisplay: $('#player-name-display'),
+    roomList: $('#room-list'),
+    roomListCount: $('#room-list-count'),
+    nameDialog: $('#name-dialog'),
+    nameForm: $('#name-form'),
+    displayNameInput: $('#display-name-input'),
+    nameError: $('#name-error'),
+    nameCancel: $('#name-cancel'),
+    nameSave: $('#name-save'),
+    passwordDialog: $('#password-dialog'),
+    passwordForm: $('#password-form'),
+    passwordRoomName: $('#password-room-name'),
+    passwordEntry: $('#room-password-entry'),
+    passwordError: $('#password-error'),
+    passwordCancel: $('#password-cancel'),
+    passwordSubmit: $('#password-submit'),
+    turnBanner: $('#turn-banner'),
+    turnBannerKicker: $('#turn-banner-kicker'),
+    turnBannerTitle: $('#turn-banner-title'),
+    turnBannerNote: $('#turn-banner-note'),
+    draftSeatRoster: $('#draft-seat-roster'),
+    picksHeading: $('#picks-heading'),
   };
 
   const FALLBACK_RULESET = {
@@ -81,6 +143,7 @@
     fillPodWithTokens: true,
   };
 
+  let draftFinishedAnnounced = false;
   const state = {
     data: null,
     preset: '',
@@ -103,7 +166,7 @@
     playerCount: 4,
     round: 0,
     pick: 0,
-    humanIndex: 0,
+    seatCursor: 0,
     seed: null,
     rng: Math.random,
     finished: false,
@@ -114,6 +177,24 @@
     slotLabels: new Map(),
     currentDeck: null,
     sideboardCount: 0,
+    rooms: [],
+    activeRoom: null,
+    mySeat: -1,
+    myClientId: '',
+    displayName: '',
+    draftSeats: [],
+    draftRoomId: '',
+    draftCoordinatorId: '',
+    draftConfig: null,
+    pendingJoinRoomId: '',
+    namePromptResolve: null,
+    passwordPromptResolve: null,
+    roomChannel: null,
+    remote: null,
+    pendingJoins: [],
+    joinStatus: '',
+    joinStatusTone: '',
+    joinRequest: null,
   };
 
   function picksPerPlayer() {
@@ -130,6 +211,1165 @@
     state.packSize = clampDraftInt(elements.packSize.value, state.packSize, 1, 20);
     state.numPacks = clampDraftInt(elements.numPacks.value, state.numPacks, 1, 12);
     state.fillTokens = Boolean(elements.fillTokensToggle.checked);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Local-first rooms
+  // ---------------------------------------------------------------------------
+  // Rooms are deliberately local: display names and room metadata live in
+  // localStorage, while live changes are relayed between tabs with a
+  // BroadcastChannel. No draft picks are ever written to storage.
+
+  function safeStorageGet(key) {
+    try { return window.localStorage.getItem(key); } catch { return null; }
+  }
+
+  function safeStorageSet(key, value) {
+    try { window.localStorage.setItem(key, value); return true; } catch { return false; }
+  }
+
+  function safeSessionGet(key) {
+    try { return window.sessionStorage.getItem(key); } catch { return null; }
+  }
+
+  function safeSessionSet(key, value) {
+    try { window.sessionStorage.setItem(key, value); return true; } catch { return false; }
+  }
+
+  function createClientId() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+      return window.crypto.randomUUID();
+    }
+    return `client-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+
+  function getClientId() {
+    if (!state.myClientId) {
+      let id = safeSessionGet(CLIENT_ID_KEY);
+      if (!id) {
+        id = createClientId();
+        safeSessionSet(CLIENT_ID_KEY, id);
+      }
+      state.myClientId = id;
+    }
+    return state.myClientId;
+  }
+
+  function normalizeDisplayName(value) {
+    return String(value || '').replace(/\s+/g, ' ').trim().slice(0, MAX_DISPLAY_NAME);
+  }
+
+  function readDisplayName() {
+    return normalizeDisplayName(safeStorageGet(STORAGE_KEYS.displayName));
+  }
+
+  function writeDisplayName(name) {
+    safeStorageSet(STORAGE_KEYS.displayName, name);
+  }
+
+  async function hashRoomPassword(value) {
+    const password = String(value || '');
+    if (!password) return '';
+    if (!window.crypto || !window.crypto.subtle || typeof TextEncoder === 'undefined') return '';
+    const bytes = new TextEncoder().encode(password);
+    const digest = await window.crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest)).map(byte => byte.toString(16).padStart(2, '0')).join('');
+  }
+
+  function updatePlayerNameUi() {
+    const name = normalizeDisplayName(state.displayName || readDisplayName());
+    state.displayName = name;
+    if (elements.playerNameDisplay) {
+      elements.playerNameDisplay.textContent = name ? `Playing as ${name}` : 'No display name yet';
+    }
+    if (elements.changeNameButton) elements.changeNameButton.disabled = false;
+  }
+
+  function promptDisplayName() {
+    if (typeof elements.nameDialog.showModal !== 'function') {
+      const value = normalizeDisplayName(window.prompt('Choose a display name for this browser:'));
+      if (value) {
+        state.displayName = value;
+        writeDisplayName(value);
+        updatePlayerNameUi();
+      }
+      return Promise.resolve(value);
+    }
+    return new Promise((resolve) => {
+      state.namePromptResolve = resolve;
+      elements.nameError.textContent = '';
+      elements.displayNameInput.value = '';
+      elements.nameDialog.showModal();
+      window.setTimeout(() => elements.displayNameInput.focus(), 0);
+    });
+  }
+
+  function ensureDisplayName() {
+    const existing = readDisplayName();
+    if (existing) {
+      state.displayName = existing;
+      return Promise.resolve(existing);
+    }
+    return promptDisplayName();
+  }
+
+  function resolveNamePrompt(value) {
+    const resolve = state.namePromptResolve;
+    state.namePromptResolve = null;
+    if (elements.nameDialog && elements.nameDialog.open) elements.nameDialog.close();
+    if (resolve) resolve(value || '');
+  }
+
+  function submitDisplayName(raw) {
+    const name = normalizeDisplayName(raw);
+    if (!name) {
+      elements.nameError.textContent = 'Enter a display name before continuing.';
+      return;
+    }
+    state.displayName = name;
+    writeDisplayName(name);
+    resolveNamePrompt(name);
+    updatePlayerNameUi();
+  }
+
+  function roomSeatCounts(room) {
+    const counts = { human: 0, ai: 0, off: 0 };
+    for (const seat of room?.seats || []) {
+      if (counts[seat.state] == null) counts[seat.state] = 0;
+      counts[seat.state] += 1;
+    }
+    return counts;
+  }
+
+  function roomIsFull(room) {
+    return Boolean(room) && room.seats.length > 0
+      && room.seats.every(seat => seat.state === 'human' || seat.state === 'ai');
+  }
+
+  function isHost(room) {
+    return Boolean(room) && room.hostId === getClientId();
+  }
+
+  function roomSeatAt(room, index) {
+    return room && room.seats[index] ? room.seats[index] : null;
+  }
+
+  function roomSeatLabel(room, index) {
+    const seat = roomSeatAt(room, index);
+    if (!seat) return `Seat ${index + 1}`;
+    if (seat.state === 'ai') return `AI seat ${index + 1}`;
+    if (seat.state === 'human' && seat.name) return `${seat.name} · seat ${index + 1}`;
+    if (seat.state === 'human') return `Open human seat ${index + 1}`;
+    return `Seat ${index + 1}`;
+  }
+
+  function roomMaxSeats() {
+    if (!state.pool.length) return 0;
+    const picks = Math.max(1, picksPerPlayer());
+    const cubeMax = Math.floor(state.pool.length / picks);
+    const uiCeiling = state.rulesetMaxPlayers ?? 10;
+    return Math.max(0, Math.min(cubeMax, uiCeiling));
+  }
+
+  const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+  function generateRoomCode() {
+    const values = new Uint32Array(8);
+    if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+      window.crypto.getRandomValues(values);
+    } else {
+      for (let index = 0; index < values.length; index += 1) {
+        values[index] = Math.floor(Math.random() * ROOM_CODE_ALPHABET.length);
+      }
+    }
+    let code = '';
+    for (let index = 0; index < values.length; index += 1) {
+      code += ROOM_CODE_ALPHABET[values[index] % ROOM_CODE_ALPHABET.length];
+    }
+    return code;
+  }
+
+  function normalizeRoomName(value) {
+    return String(value || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  }
+
+  function normalizeRoom(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const seats = Array.isArray(raw.seats) ? raw.seats.filter(Boolean).map(seat => ({
+      state: ROOM_STATES.includes(seat?.state) ? seat.state : 'off',
+      name: normalizeDisplayName(seat?.name),
+      clientId: String(seat?.clientId || ''),
+      uid: String(seat?.uid || ''),
+    })) : [];
+    const config = raw.config && typeof raw.config === 'object' ? raw.config : {};
+    const seed = config.seed == null || config.seed === '' ? null : Number(config.seed);
+    const room = {
+      id: String(raw.id || ''),
+      code: String(raw.code || '').slice(0, 12),
+      name: normalizeRoomName(raw.name),
+      password: String(raw.password || '').slice(0, 32),
+      passwordHash: String(raw.passwordHash || ''),
+      hostId: String(raw.hostId || ''),
+      hostName: normalizeDisplayName(raw.hostName),
+      createdAt: Number(raw.createdAt) || Date.now(),
+      updatedAt: Number(raw.updatedAt) || Number(raw.createdAt) || Date.now(),
+      config: {
+        preset: String(config.preset || ''),
+        ruleset: String(config.ruleset || FALLBACK_RULESET.name),
+        packSize: clampDraftInt(config.packSize, FALLBACK_RULESET.packSize, 1, 20),
+        numPacks: clampDraftInt(config.numPacks, FALLBACK_RULESET.numPacks, 1, 12),
+        fillTokens: config.fillTokens !== false,
+        seed: Number.isFinite(seed) ? seed : null,
+        asDesigned: Boolean(config.asDesigned),
+      },
+      maxSeats: Math.max(0, Number(raw.maxSeats) || 0),
+      seats,
+      members: raw.members && typeof raw.members === 'object' ? raw.members : {},
+      status: ['lobby', 'draft', 'finished'].includes(raw.status) ? raw.status : 'lobby',
+      version: Number(raw.version) || 1,
+    };
+    if (!room.id) room.id = `room-${room.code || Date.now().toString(36)}`;
+    if (!room.code) room.code = generateRoomCode();
+    if (!room.name) room.name = `Room ${room.code}`;
+    if (!room.hostName) {
+      const hostSeat = room.seats.find(seat => seat.clientId === room.hostId);
+      room.hostName = hostSeat?.name || 'Host';
+    }
+    return room;
+  }
+
+  function loadRooms() {
+    const raw = safeStorageGet(STORAGE_KEYS.rooms);
+    if (!raw) return [];
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.map(normalizeRoom).filter(Boolean) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function persistRooms() {
+    safeStorageSet(STORAGE_KEYS.rooms, JSON.stringify(state.rooms));
+  }
+
+  function findRoom(roomId) {
+    return state.rooms.find(room => room.id === roomId) || null;
+  }
+
+  function roomCodeFor(roomId) {
+    const room = state.rooms.find(item => item.id === roomId);
+    return room ? room.code : '';
+  }
+
+  function roomConfigSummary(room) {
+    const config = room?.config || FALLBACK_RULESET;
+    const presetLabel = state.presetCatalog.get(config.preset)?.displayName || config.preset || 'Cube';
+    const rulesetLabel = state.rulesetCatalog.get(config.ruleset)?.displayName || config.ruleset;
+    const seedLabel = config.seed == null ? 'random seed' : `seed ${config.seed}`;
+    return `${presetLabel} · ${rulesetLabel} · ${config.numPacks} packs × ${config.packSize} · `
+      + `${config.fillTokens ? 'token filler on' : 'token filler off'} · ${seedLabel}`;
+  }
+
+  function currentDraftConfig() {
+    const typedSeed = elements.seed.value.trim();
+    return {
+      preset: state.preset,
+      ruleset: state.ruleset,
+      packSize: state.packSize,
+      numPacks: state.numPacks,
+      fillTokens: state.fillTokens,
+      seed: typedSeed ? Number.parseInt(typedSeed, 10) || null : null,
+      asDesigned: Boolean(state.asDesignedAvailable && elements.asDesignedToggle.checked),
+    };
+  }
+
+  function formatRoomTime(timestamp) {
+    try {
+      return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(timestamp));
+    } catch {
+      return new Date(timestamp).toLocaleString();
+    }
+  }
+
+  function setLobbyNotice(text, tone = '') {
+    setNotice(elements.lobbyNotice, text, tone);
+  }
+
+  function postRoomMessage(message) {
+    const payload = { ...message, clientId: message.clientId || getClientId() };
+    let delivered = false;
+    if (state.roomChannel) {
+      try {
+        state.roomChannel.postMessage({ ...payload, sender: getClientId() });
+        delivered = true;
+      } catch { /* local channel unavailable */ }
+    }
+    if (state.remote && !state.remote.localOnly && payload.type !== 'rooms' && payload.type !== 'rooms-request') {
+      const roomId = payload.roomId || payload.room?.id || (state.activeRoom && state.activeRoom.id);
+      const code = payload.room && payload.room.code ? payload.room.code : roomCodeFor(roomId);
+      if (code && typeof state.remote.send === 'function') {
+        try {
+          const remotePayload = payload.room ? { ...payload, room: { ...payload.room, password: '' } } : payload;
+          delivered = state.remote.send(code, remotePayload) || delivered;
+        } catch { /* relay unavailable */ }
+      }
+    }
+    return delivered;
+  }
+
+  function broadcastRoom(room) {
+    postRoomMessage({ type: 'room-upsert', room });
+    if (state.remote && !state.remote.localOnly && isHost(room) && typeof state.remote.writeRoom === 'function') {
+      try { state.remote.writeRoom(room); } catch { /* relay unavailable */ }
+    }
+  }
+
+  function broadcastRooms() {
+    postRoomMessage({ type: 'rooms', rooms: state.rooms });
+  }
+
+  function setupRoomChannel() {
+    if (typeof window.BroadcastChannel !== 'function') return;
+    try {
+      state.roomChannel = new BroadcastChannel(ROOM_CHANNEL_NAME);
+      state.roomChannel.addEventListener('message', (event) => handleRoomMessage(event.data));
+    } catch {
+      state.roomChannel = null;
+    }
+  }
+
+  function handleRoomMessage(message) {
+    if (!message || typeof message !== 'object') return;
+    if (message.clientId === getClientId() || message.sender === getClientId()) return;
+    if (state.remote && state.remote.uid && message.sender === state.remote.uid) return;
+    switch (message.type) {
+      case 'rooms-request':
+        broadcastRooms();
+        break;
+      case 'rooms':
+        (Array.isArray(message.rooms) ? message.rooms : []).forEach(room => upsertRemoteRoom(room));
+        renderLobby();
+        break;
+      case 'room-upsert':
+        upsertRemoteRoom(message.room);
+        break;
+      case 'room-remove':
+        removeRemoteRoom(message.roomId);
+        break;
+      case 'draft-start':
+        handleDraftStart(message);
+        break;
+      case 'draft-event':
+        handleDraftEvent(message);
+        break;
+      case 'pick-request':
+        handlePickRequest(message);
+        break;
+      case 'leave':
+        handleLeaveMessage(message);
+        break;
+      case 'join-approved':
+        if (message.uid && state.remote && state.remote.uid === message.uid) activateRoomByCode(message.roomId);
+        break;
+      case 'join-declined':
+        if (message.uid && state.remote && state.remote.uid === message.uid) {
+          setJoinStatus('The host declined the join request.', 'error');
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  function handleRemoteRoom(roomId, raw) {
+    if (!raw) {
+      const room = state.rooms.find(item => item.code === roomId) || state.rooms.find(item => item.id === roomId);
+      if (room) removeRoom(room.id);
+      else removeRemoteRoom(roomId);
+      return;
+    }
+    upsertRemoteRoom(raw);
+  }
+
+  function upsertRemoteRoom(raw) {
+    const room = normalizeRoom(raw);
+    if (!room) return;
+    const index = state.rooms.findIndex(item => item.id === room.id);
+    if (index >= 0) state.rooms[index] = room;
+    else state.rooms.push(room);
+    persistRooms();
+    const uid = state.remote && state.remote.uid;
+    if (state.activeRoom && state.activeRoom.id === room.id) {
+      state.activeRoom = room;
+      state.mySeat = room.seats.findIndex(seat => (uid && seat.uid === uid) || seat.clientId === getClientId());
+    } else if (!state.activeRoom && uid && room.members && room.members[uid]) {
+      activateRoom(room);
+      return;
+    }
+    renderLobby();
+  }
+
+  function removeRemoteRoom(roomId) {
+    const index = state.rooms.findIndex(room => room.id === roomId);
+    if (index >= 0) state.rooms.splice(index, 1);
+    persistRooms();
+    if (state.activeRoom && state.activeRoom.id === roomId) {
+      state.activeRoom = null;
+      state.mySeat = -1;
+    }
+    renderLobby();
+  }
+
+  function removeRoom(roomId) {
+    const room = findRoom(roomId);
+    const index = state.rooms.findIndex(item => item.id === roomId);
+    if (index >= 0) state.rooms.splice(index, 1);
+    persistRooms();
+    postRoomMessage({ type: 'room-remove', roomId });
+    if (state.remote && !state.remote.localOnly && room && isHost(room) && typeof state.remote.deleteRoom === 'function') {
+      try { state.remote.deleteRoom(room.code || roomId); } catch { /* relay unavailable */ }
+    }
+    if (state.activeRoom && state.activeRoom.id === roomId) {
+      state.activeRoom = null;
+      state.mySeat = -1;
+    }
+    renderLobby();
+  }
+
+  function requestJoinRoom(roomId) {
+    const room = findRoom(roomId);
+    if (!room) {
+      setLobbyNotice('That room no longer exists.', 'error');
+      return;
+    }
+    if (room.status !== 'lobby') {
+      setLobbyNotice('That room is no longer accepting players.', 'error');
+      return;
+    }
+    if (!room.password) {
+      joinRoom(roomId, '');
+      return;
+    }
+    state.pendingJoinRoomId = roomId;
+    elements.passwordRoomName.textContent = `${room.name || 'This room'} is password protected.`;
+    elements.passwordError.textContent = '';
+    elements.passwordEntry.value = '';
+    if (typeof elements.passwordDialog.showModal === 'function') {
+      elements.passwordDialog.showModal();
+      window.setTimeout(() => elements.passwordEntry.focus(), 0);
+    } else {
+      const value = window.prompt(`Enter the password for ${room.name || 'this room'}:`);
+      if (value != null) submitPassword(value);
+    }
+  }
+
+  function closePasswordDialog() {
+    if (elements.passwordDialog && elements.passwordDialog.open) elements.passwordDialog.close();
+  }
+
+  function submitPassword(value) {
+    const roomId = state.pendingJoinRoomId;
+    const room = findRoom(roomId);
+    if (!room) {
+      state.pendingJoinRoomId = '';
+      closePasswordDialog();
+      setLobbyNotice('That room no longer exists.', 'error');
+      return;
+    }
+    if (room.password && room.password !== String(value || '')) {
+      elements.passwordError.textContent = 'That password does not match.';
+      return;
+    }
+    state.pendingJoinRoomId = '';
+    closePasswordDialog();
+    joinRoom(roomId, value);
+  }
+
+  async function joinRoom(roomId, password) {
+    const room = findRoom(roomId);
+    if (!room) {
+      setLobbyNotice('That room no longer exists.', 'error');
+      return;
+    }
+    if (room.status !== 'lobby') {
+      setLobbyNotice('That room is no longer accepting players.', 'error');
+      return;
+    }
+    if (room.password && room.password !== String(password || '')) {
+      setLobbyNotice('That password does not match.', 'error');
+      return;
+    }
+    const name = await ensureDisplayName();
+    if (!name) return;
+    const maxSeats = room.maxSeats || roomMaxSeats();
+    let seatIndex = room.seats.findIndex(seat => seat.state === 'human' && !seat.clientId && !seat.name);
+    if (seatIndex < 0) seatIndex = room.seats.findIndex(seat => seat.state === 'off');
+    if (seatIndex < 0) {
+      if (room.seats.length >= maxSeats) {
+        setLobbyNotice('This room is full. Ask the host to add a seat.', 'error');
+        return;
+      }
+      seatIndex = room.seats.length;
+      room.seats.push({ state: 'off', name: '', clientId: '', uid: '' });
+    }
+    const uid = state.remote && !state.remote.localOnly ? state.remote.uid : '';
+    room.seats[seatIndex] = { state: 'human', name, clientId: getClientId(), uid };
+    if (uid) {
+      room.members = room.members || {};
+      room.members[uid] = { seat: seatIndex, name, joinedAt: Date.now() };
+    }
+    room.updatedAt = Date.now();
+    room.version += 1;
+    persistRooms();
+    broadcastRoom(room);
+    state.activeRoom = room;
+    state.mySeat = seatIndex;
+    state.displayName = name;
+    switchTab('lobby-view');
+    renderLobby();
+    setLobbyNotice(`Joined ${room.name || 'the room'}.`, 'good');
+  }
+
+  function activateRoomByCode(code) {
+    const room = state.rooms.find(item => item.code === code) || state.rooms.find(item => item.id === code);
+    if (!room) return;
+    activateRoom(room);
+  }
+
+  function activateRoom(room) {
+    state.activeRoom = room;
+    const uid = state.remote && !state.remote.localOnly ? state.remote.uid : '';
+    state.mySeat = room.seats.findIndex(seat => (uid && seat.uid === uid) || seat.clientId === getClientId());
+    if (state.mySeat < 0 && room.members && room.members[uid]) {
+      state.mySeat = Number(room.members[uid].seat) || 0;
+    }
+    if (state.remote && !state.remote.localOnly && typeof state.remote.listen === 'function') {
+      try { state.remote.listen(room.code || room.id, handleRoomMessage); } catch { /* relay unavailable */ }
+    }
+    state.joinStatus = '';
+    state.joinStatusTone = '';
+    renderLobby();
+  }
+
+  function handleRemoteJoinRequests(roomId, requests) {
+    const list = Array.isArray(requests) ? requests : [];
+    state.pendingJoins = list
+      .filter(request => request && request.name)
+      .map(request => ({ ...request, roomId }));
+    renderLobby();
+  }
+
+  async function ensureRemote() {
+    if (state.remote) return state.remote;
+    if (!window.CubeForgeRealtime) return null;
+    state.remote = await window.CubeForgeRealtime.init();
+    if (state.remote && !state.remote.localOnly) {
+      state.remote.onMessage = handleRoomMessage;
+      state.remote.onRoom = handleRemoteRoom;
+      state.remote.onJoinRequest = handleRemoteJoinRequests;
+    }
+    return state.remote;
+  }
+
+  async function requestRemoteJoin() {
+    const roomId = String(elements.joinRoomCode ? elements.joinRoomCode.value : '').trim().toUpperCase();
+    const password = String(elements.joinRoomPassword ? elements.joinRoomPassword.value : '');
+    if (!roomId) {
+      setJoinStatus('Enter the room code the host shared.', 'error');
+      return;
+    }
+    let remote = null;
+    try {
+      remote = await ensureRemote();
+    } catch {
+      remote = null;
+    }
+    if (!remote || remote.localOnly) {
+      setJoinStatus('Cloud rooms are not configured for this site.', 'error');
+      return;
+    }
+    state.remote = remote;
+    if (!state.displayName) {
+      const name = await ensureDisplayName();
+      if (!name) return;
+    }
+    try {
+      const passwordHash = password ? await hashRoomPassword(password) : '';
+      state.joinRequest = { roomId, status: 'pending' };
+      if (typeof state.remote.subscribeRoom === 'function') {
+        try { state.remote.subscribeRoom(roomId, handleRemoteRoom); } catch { /* relay unavailable */ }
+      }
+      if (typeof state.remote.listen === 'function') {
+        try { state.remote.listen(roomId, handleRoomMessage); } catch { /* relay unavailable */ }
+      }
+      setJoinStatus('Request sent. Waiting for the host to approve.');
+      renderJoinStatus();
+      await state.remote.requestJoin(roomId, passwordHash, state.displayName, getClientId());
+    } catch {
+      setJoinStatus('That room code is invalid or the room is full.', 'error');
+      renderJoinStatus();
+    }
+  }
+
+  function approveJoin(uid) {
+    const room = state.activeRoom;
+    const request = state.pendingJoins.find(item => item.uid === uid);
+    if (!room || !isHost(room) || room.status !== 'lobby' || !request) return;
+    if (room.passwordHash && request.passwordHash !== room.passwordHash) {
+      postRoomMessage({ type: 'join-declined', roomId: room.id, uid });
+      state.remote && state.remote.removeJoinRequest(room.id, uid);
+      state.pendingJoins = state.pendingJoins.filter(item => item.uid !== uid);
+      setLobbyNotice('That password did not match the room.', 'error');
+      renderLobby();
+      return;
+    }
+    const maxSeats = room.maxSeats || roomMaxSeats();
+    let seatIndex = room.seats.findIndex(seat => seat.state === 'off');
+    if (seatIndex < 0 && room.seats.length < maxSeats) seatIndex = room.seats.length;
+    if (seatIndex < 0) {
+      setLobbyNotice('This room is full.', 'error');
+      postRoomMessage({ type: 'join-declined', roomId: room.id, uid });
+      return;
+    }
+    const seat = { state: 'human', name: request.name, clientId: String(request.clientId || ''), uid };
+    if (seatIndex < room.seats.length) room.seats[seatIndex] = seat;
+    else room.seats.push(seat);
+    if (uid) {
+      room.members = room.members || {};
+      room.members[uid] = { seat: seatIndex, name: seat.name, joinedAt: Date.now() };
+    }
+    room.updatedAt = Date.now();
+    room.version += 1;
+    state.pendingJoins = state.pendingJoins.filter(item => item.uid !== uid);
+    persistRooms();
+    broadcastRoom(room);
+    postRoomMessage({ type: 'join-approved', roomId: room.id, uid, seat: seatIndex });
+    if (state.remote && !state.remote.localOnly) state.remote.removeJoinRequest(room.id, uid);
+    renderLobby();
+    setLobbyNotice(`${seat.name || 'Player'} joined the room.`, 'good');
+  }
+
+  function declineJoin(uid) {
+    const room = state.activeRoom;
+    if (!room || !isHost(room)) return;
+    state.pendingJoins = state.pendingJoins.filter(item => item.uid !== uid);
+    postRoomMessage({ type: 'join-declined', roomId: room.id, uid });
+    if (state.remote && !state.remote.localOnly) state.remote.removeJoinRequest(room.id, uid);
+    renderLobby();
+  }
+
+  function handleLeaveMessage(message) {
+    const room = state.activeRoom;
+    if (!room || !isHost(room) || room.id !== message.roomId || !message.uid) return;
+    const seat = room.seats.find(item => item.uid && item.uid === message.uid);
+    if (!seat) return;
+    seat.state = 'off';
+    seat.name = '';
+    seat.clientId = '';
+    seat.uid = '';
+    if (room.members) delete room.members[message.uid];
+    room.updatedAt = Date.now();
+    room.version += 1;
+    persistRooms();
+    broadcastRoom(room);
+    renderLobby();
+    setLobbyNotice('A player left the room.', '');
+  }
+
+  async function createRoom() {
+    if (!state.data || !state.pool.length) {
+      setLobbyNotice('Load a cube before creating a room.', 'error');
+      return;
+    }
+    const name = await ensureDisplayName();
+    if (!name) return;
+    syncShapeFromInputs();
+    const maxSeats = roomMaxSeats();
+    if (maxSeats < 2) {
+      setLobbyNotice('This cube is too small for a room. Choose smaller packs or fewer picks.', 'error');
+      return;
+    }
+    const startingSeats = clampDraftInt(elements.roomSeatCount.value, 4, 2, maxSeats);
+    const code = generateRoomCode();
+    const clientId = getClientId();
+    const password = String(elements.roomPasswordInput.value || '').trim().slice(0, 32);
+    const passwordHash = await hashRoomPassword(password);
+    if (password && !passwordHash) {
+      setLobbyNotice('Password hashing is unavailable in this browser, so the room will be created without a password.', 'error');
+    }
+    const hostUid = state.remote && !state.remote.localOnly ? state.remote.uid : '';
+    const room = {
+      id: `room-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      code,
+      name: normalizeRoomName(elements.roomNameInput.value) || `Room ${code}`,
+      password,
+      passwordHash,
+      hostId: clientId,
+      hostUid,
+      hostName: name,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      config: currentDraftConfig(),
+      maxSeats,
+      seats: Array.from({ length: startingSeats }, (_, index) => index === 0
+        ? { state: 'human', name, clientId, uid: hostUid }
+        : { state: 'off', name: '', clientId: '', uid: '' }),
+      members: hostUid ? { [hostUid]: { seat: 0, name, joinedAt: Date.now() } } : {},
+      status: 'lobby',
+      version: 1,
+    };
+    state.rooms.unshift(room);
+    persistRooms();
+    broadcastRoom(room);
+    state.activeRoom = room;
+    state.mySeat = 0;
+    state.displayName = name;
+    elements.roomNameInput.value = '';
+    elements.roomPasswordInput.value = '';
+    switchTab('lobby-view');
+    renderLobby();
+    setLobbyNotice(state.remote && !state.remote.localOnly
+      ? `Room ${room.code} created. Share this code; a player on another device can request to join.`
+      : `Room ${room.code} created. Open another tab to join it.`, 'good');
+  }
+
+  function leaveRoom() {
+    const room = state.activeRoom;
+    if (!room) return;
+    if (room.status === 'draft') {
+      setLobbyNotice('Seats are locked while a draft is running. Finish or reload the page to leave.', 'error');
+      return;
+    }
+    const wasHost = room.hostId === getClientId();
+    const uid = state.remote && !state.remote.localOnly ? state.remote.uid : '';
+    const seat = room.seats.find(item => (uid && item.uid === uid) || item.clientId === getClientId());
+    if (seat) {
+      seat.state = 'off';
+      seat.name = '';
+      seat.clientId = '';
+      seat.uid = '';
+    }
+    if (uid && room.members && room.members[uid]) delete room.members[uid];
+    if (room && !isHost(room) && state.remote && !state.remote.localOnly) {
+      postRoomMessage({ type: 'leave', roomId: room.id, uid });
+    }
+    if (wasHost) {
+      const nextHost = room.seats.find(item => item.state === 'human' && item.clientId);
+      if (nextHost) {
+        room.hostId = nextHost.clientId;
+        room.hostUid = nextHost.uid || '';
+        room.hostName = nextHost.name;
+      } else {
+        removeRoom(room.id);
+        state.activeRoom = null;
+        state.mySeat = -1;
+        clearDraftState();
+        renderLobby();
+        return;
+      }
+    }
+    room.updatedAt = Date.now();
+    room.version += 1;
+    persistRooms();
+    broadcastRoom(room);
+    state.activeRoom = room;
+    state.mySeat = -1;
+    clearDraftState();
+    setShapeControlsDisabled(false);
+    renderLobby();
+    setLobbyNotice(wasHost ? 'You left the room; hosting passed to another player.' : 'You left the room.', '');
+  }
+
+  function setSeatState(seatIndex, nextState) {
+    const room = state.activeRoom;
+    if (!room || !isHost(room) || room.status !== 'lobby') return;
+    const seat = roomSeatAt(room, seatIndex);
+    if (!seat || !ROOM_STATES.includes(nextState)) return;
+    if (seatIndex === 0 && room.hostId === getClientId() && nextState !== 'human') {
+      setLobbyNotice('The host seat stays human. Add another seat for a second player.', 'error');
+      return;
+    }
+    if (seat.clientId && nextState !== 'human' && !window.confirm(`Remove ${seat.name || 'this player'} from the seat?`)) {
+      return;
+    }
+    seat.state = nextState;
+    if (nextState !== 'human') {
+      seat.name = '';
+      seat.clientId = '';
+      if (seat.uid && room.members) delete room.members[seat.uid];
+      seat.uid = '';
+    }
+    room.updatedAt = Date.now();
+    room.version += 1;
+    persistRooms();
+    broadcastRoom(room);
+    renderLobby();
+  }
+
+  function changeSeatCount(delta) {
+    const room = state.activeRoom;
+    if (!room || !isHost(room) || room.status !== 'lobby') return;
+    const current = room.seats.length;
+    const max = Math.max(current, Number(room.maxSeats) || 0);
+    const next = Math.min(max, Math.max(2, current + delta));
+    if (next === current) return;
+    if (next < current) {
+      const removeIndices = [];
+      for (let index = current - 1; index >= 0 && removeIndices.length < current - next; index -= 1) {
+        if (room.seats[index].state === 'off') removeIndices.push(index);
+      }
+      for (let index = current - 1; index >= 0 && removeIndices.length < current - next; index -= 1) {
+        if (!removeIndices.includes(index)) removeIndices.push(index);
+      }
+      const removesPlayer = removeIndices.some(index => room.seats[index].clientId);
+      if (removesPlayer && !window.confirm('Removing a seat will disconnect the player in it. Continue?')) return;
+      for (const index of removeIndices.sort((left, right) => right - left)) {
+        const removed = room.seats[index];
+        if (removed && removed.uid && room.members) delete room.members[removed.uid];
+        room.seats.splice(index, 1);
+      }
+    } else {
+      while (room.seats.length < next) room.seats.push({ state: 'off', name: '', clientId: '', uid: '' });
+    }
+    room.updatedAt = Date.now();
+    room.version += 1;
+    persistRooms();
+    broadcastRoom(room);
+    renderLobby();
+  }
+
+  function populateRoomSeatCount() {
+    if (!elements.roomSeatCount) return;
+    const max = roomMaxSeats();
+    const previous = Number(elements.roomSeatCount.value);
+    const options = [];
+    for (let value = 2; value <= max; value += 1) {
+      const option = document.createElement('option');
+      option.value = String(value);
+      option.textContent = `${value} seats`;
+      options.push(option);
+    }
+    if (!options.length) {
+      const option = document.createElement('option');
+      option.value = '';
+      option.textContent = 'Not enough cards';
+      option.disabled = true;
+      options.push(option);
+    }
+    elements.roomSeatCount.replaceChildren(...options);
+    if (Number.isFinite(previous) && previous >= 2 && previous <= max) {
+      elements.roomSeatCount.value = String(previous);
+    } else if (options.length > 1) {
+      elements.roomSeatCount.value = String(Math.max(2, Math.min(4, max)));
+    }
+    if (elements.createRoom) elements.createRoom.disabled = max < 2;
+  }
+
+  function updateRoomCreationSummary() {
+    if (elements.roomConfigSummaryNew) {
+      elements.roomConfigSummaryNew.textContent = roomConfigSummary({ config: currentDraftConfig() });
+    }
+  }
+
+  function renderRoomList() {
+    const openRooms = state.rooms
+      .filter(room => room.status === 'lobby')
+      .sort((left, right) => right.updatedAt - left.updatedAt);
+    if (elements.roomListCount) elements.roomListCount.textContent = String(openRooms.length);
+    if (!elements.roomList) return;
+    elements.roomList.replaceChildren();
+    if (!openRooms.length) {
+      const empty = document.createElement('p');
+      empty.className = 'empty-copy';
+      empty.textContent = 'No open rooms in this browser yet. Create one above, then open this page in another tab to join it.';
+      elements.roomList.append(empty);
+      return;
+    }
+    for (const room of openRooms) {
+      const counts = roomSeatCounts(room);
+      const card = document.createElement('article');
+      card.className = 'room-card';
+      const header = document.createElement('div');
+      header.className = 'room-card-head';
+      const title = document.createElement('h4');
+      title.textContent = room.name || `Room ${room.code}`;
+      const meta = document.createElement('p');
+      meta.className = 'room-card-meta';
+      meta.textContent = `${room.code} · host ${room.hostName || 'player'}${room.password ? ' · password protected' : ''}`;
+      header.append(title, meta);
+      const summary = document.createElement('p');
+      summary.className = 'room-card-summary';
+      summary.textContent = `${room.seats.length} seats · ${counts.human} human · ${counts.ai} AI · ${counts.off} open`;
+      const actions = document.createElement('div');
+      actions.className = 'room-card-actions';
+      const join = document.createElement('button');
+      join.type = 'button';
+      join.className = 'button button-primary';
+      join.textContent = room.id === state.activeRoom?.id ? 'In this room' : 'Join room';
+      const hasOpenSeat = counts.human > 0 && room.seats.some(seat => seat.state === 'human' && !seat.clientId && !seat.name)
+        || counts.off > 0
+        || room.seats.length < (room.maxSeats || roomMaxSeats());
+      join.disabled = room.id === state.activeRoom?.id || !hasOpenSeat;
+      join.addEventListener('click', () => requestJoinRoom(room.id));
+      actions.append(join);
+      card.append(header, summary, actions);
+      elements.roomList.append(card);
+    }
+  }
+
+  function renderSeatGrid(room) {
+    if (!elements.seatGrid) return;
+    elements.seatGrid.replaceChildren();
+    room.seats.forEach((seat, index) => {
+      const card = document.createElement('article');
+      card.className = `seat-card seat-${seat.state}`;
+      const head = document.createElement('div');
+      head.className = 'seat-card-head';
+      const number = document.createElement('span');
+      number.className = 'seat-number';
+      number.textContent = `Seat ${index + 1}`;
+      head.append(number);
+      if (index === 0 && room.hostId === getClientId()) {
+        head.append(makeSeatBadge('Host', 'seat-badge-host'));
+      } else if (seat.clientId === getClientId()) {
+        head.append(makeSeatBadge('You', 'seat-badge-you'));
+      } else if (seat.state === 'ai') {
+        head.append(makeSeatBadge('Bot', 'seat-badge-ai'));
+      } else if (seat.state === 'human' && seat.name) {
+        head.append(makeSeatBadge('Player', 'seat-badge-human'));
+      } else if (seat.state === 'off') {
+        head.append(makeSeatBadge('Empty', 'seat-badge-off'));
+      }
+      card.append(head);
+      const select = document.createElement('select');
+      select.className = 'seat-state-select';
+      select.setAttribute('aria-label', `Seat ${index + 1} state`);
+      for (const state of ROOM_STATES) {
+        const option = document.createElement('option');
+        option.value = state;
+        option.textContent = state === 'off' ? 'Off' : state === 'ai' ? 'AI' : 'Human';
+        select.append(option);
+      }
+      select.value = seat.state;
+      const editable = isHost(room) && room.status === 'lobby'
+        && !(index === 0 && room.hostId === getClientId());
+      select.disabled = !editable;
+      select.addEventListener('change', () => setSeatState(index, select.value));
+      card.append(select);
+      const detail = document.createElement('p');
+      detail.className = 'seat-detail';
+      if (seat.state === 'human') {
+        detail.textContent = seat.name ? `Player: ${seat.name}` : 'Open human seat — a player can join here';
+      } else if (seat.state === 'ai') {
+        detail.textContent = 'Bot seat — picks automatically';
+      } else {
+        detail.textContent = 'Not used in this draft';
+      }
+      if (index === 0 && room.hostId === getClientId()) detail.textContent = 'Host seat — stays human';
+      card.append(detail);
+      elements.seatGrid.append(card);
+    });
+  }
+
+  function makeSeatBadge(text, className) {
+    const badge = document.createElement('span');
+    badge.className = `seat-badge ${className}`;
+    badge.textContent = text;
+    return badge;
+  }
+
+  function updateStartRoomButton(room) {
+    if (!elements.startRoomDraft) return;
+    const host = isHost(room);
+    const off = room.seats.filter(seat => seat.state === 'off').length;
+    const full = off === 0 && room.seats.length >= 2;
+    const capacity = (room.maxSeats || roomMaxSeats()) >= room.seats.length;
+    const canStart = host && room.status === 'lobby' && full && capacity;
+    elements.startRoomDraft.disabled = !canStart;
+    const seatControlLocked = !host || room.status !== 'lobby';
+    if (elements.seatCountPlus) {
+      elements.seatCountPlus.disabled = seatControlLocked || (room.maxSeats || roomMaxSeats()) <= room.seats.length;
+    }
+    if (elements.seatCountMinus) {
+      elements.seatCountMinus.disabled = seatControlLocked || room.seats.length <= 2;
+    }
+    if (room.status === 'draft') {
+      elements.startRoomHint.textContent = 'The draft is running; seats are locked.';
+    } else if (room.status === 'finished') {
+      elements.startRoomHint.textContent = 'This draft is complete. Leave the room to start another.';
+    } else if (!host) {
+      elements.startRoomHint.textContent = 'Waiting for the host to start the draft.';
+    } else if (room.seats.length < 2) {
+      elements.startRoomHint.textContent = 'A room needs at least two seats.';
+    } else if (off > 0) {
+      elements.startRoomHint.textContent = `${off} seat${off === 1 ? '' : 's'} still off. Set every seat to AI or human to start.`;
+    } else if (!capacity) {
+      elements.startRoomHint.textContent = 'This room has more seats than the cube can support.';
+    } else {
+      elements.startRoomHint.textContent = 'All seats are full. Ready to start.';
+    }
+  }
+
+  function renderActiveRoom(room) {
+    if (!room) return;
+    if (elements.roomTitle) elements.roomTitle.textContent = room.name || `Room ${room.code}`;
+    if (elements.roomCodeChip) elements.roomCodeChip.textContent = room.code;
+    if (elements.roomHostChip) elements.roomHostChip.textContent = isHost(room) ? 'You are the host' : `Host · ${room.hostName || 'player'}`;
+    if (elements.roomConfigSummary) elements.roomConfigSummary.textContent = roomConfigSummary(room);
+    if (elements.roomPasswordStatus) {
+      elements.roomPasswordStatus.textContent = (room.password || room.passwordHash) ? 'Password protected' : 'Open room';
+    }
+    if (elements.roomCreated) elements.roomCreated.textContent = `Created ${formatRoomTime(room.createdAt)}`;
+    if (elements.roomStatus) {
+      elements.roomStatus.textContent = room.status === 'lobby'
+        ? 'Lobby open'
+        : room.status === 'draft' ? 'Draft in progress' : 'Draft complete';
+    }
+    if (elements.seatCountValue) elements.seatCountValue.textContent = String(room.seats.length);
+    if (elements.seatMaxValue) elements.seatMaxValue.textContent = String(room.maxSeats || roomMaxSeats());
+    if (elements.seatHelper) {
+      elements.seatHelper.textContent = isHost(room)
+        ? 'Set each seat to off, AI, or human. The host seat stays human.'
+        : 'The host controls seat states.';
+    }
+    if (elements.copyRoomCode) elements.copyRoomCode.disabled = false;
+    if (elements.leaveRoom) elements.leaveRoom.disabled = room.status === 'draft';
+    if (state.remote && !state.remote.localOnly && typeof state.remote.listen === 'function') {
+      try { state.remote.listen(room.code || room.id, handleRoomMessage); } catch { /* relay unavailable */ }
+    }
+    if (isHost(room) && room.status === 'lobby' && state.remote && !state.remote.localOnly && typeof state.remote.listenJoinRequests === 'function') {
+      try { state.remote.listenJoinRequests(room.code || room.id, handleRemoteJoinRequests); } catch { /* relay unavailable */ }
+    }
+    renderSeatGrid(room);
+    updateStartRoomButton(room);
+  }
+
+  function renderLobby() {
+    const room = state.activeRoom;
+    if (elements.activeRoomPanel) elements.activeRoomPanel.hidden = !room;
+    if (elements.roomCreationPanel) elements.roomCreationPanel.hidden = Boolean(room);
+    if (elements.joinRoomPanel) elements.joinRoomPanel.hidden = Boolean(room);
+    renderRoomList();
+    if (room) renderActiveRoom(room);
+    else populateRoomSeatCount();
+    renderPendingJoins();
+    renderJoinStatus();
+    updateRoomCreationSummary();
+    updatePlayerNameUi();
+  }
+
+  function renderPendingJoins() {
+    if (!elements.pendingJoins) return;
+    elements.pendingJoins.replaceChildren();
+    const room = state.activeRoom;
+    const requests = room && isHost(room) && room.status === 'lobby' ? state.pendingJoins : [];
+    if (!requests.length) {
+      elements.pendingJoins.hidden = true;
+      return;
+    }
+    elements.pendingJoins.hidden = false;
+    for (const request of requests) {
+      const row = document.createElement('div');
+      row.className = 'pending-join';
+      const name = document.createElement('strong');
+      name.textContent = request.name || 'Player';
+      const approve = document.createElement('button');
+      approve.type = 'button';
+      approve.className = 'button button-primary button-small';
+      approve.textContent = 'Approve';
+      approve.addEventListener('click', () => approveJoin(request.uid));
+      const decline = document.createElement('button');
+      decline.type = 'button';
+      decline.className = 'button button-secondary button-small';
+      decline.textContent = 'Decline';
+      decline.addEventListener('click', () => declineJoin(request.uid));
+      row.append(name, approve, decline);
+      elements.pendingJoins.append(row);
+    }
+  }
+
+  function setJoinStatus(text, tone = '') {
+    state.joinStatus = text;
+    state.joinStatusTone = tone;
+    renderJoinStatus();
+  }
+
+  function renderJoinStatus() {
+    if (!elements.joinRoomStatus) return;
+    elements.joinRoomStatus.textContent = state.joinStatus;
+    elements.joinRoomStatus.className = state.joinStatusTone ? `helper-text ${state.joinStatusTone}` : 'helper-text';
+  }
+
+  function openLobby() {
+    switchTab('lobby-view');
+    renderLobby();
+    if (!state.activeRoom) window.setTimeout(() => elements.roomNameInput.focus(), 0);
+  }
+
+  function clearDraftState() {
+    state.draftSeats = [];
+    state.draftRoomId = '';
+    state.draftCoordinatorId = '';
+    state.draftConfig = null;
+    state.players = [];
+    state.botLogs = [];
+    state.packs = [];
+    state.playerCount = 0;
+    state.round = 0;
+    state.pick = 0;
+    state.seatCursor = 0;
+    state.finished = false;
+    draftFinishedAnnounced = false;
+    state.mySeat = -1;
+    elements.draftExports.hidden = true;
+    elements.deckTab.hidden = true;
+    elements.openDeckbuilder.hidden = true;
+    elements.openDeckbuilder.disabled = true;
+    elements.packGrid.replaceChildren();
+    elements.packEmpty.hidden = false;
+    elements.packTitle.textContent = 'No draft in progress';
+    elements.packCount.textContent = '—';
+    elements.draftProgress.textContent = 'Start a draft to open your first pack.';
+    elements.draftSeedFootnote.hidden = true;
+    elements.draftSeedFootnote.textContent = '';
+    elements.turnBanner.hidden = true;
+    elements.draftSeatRoster.replaceChildren();
+  }
+
+  async function changeDisplayName() {
+    const name = await promptDisplayName();
+    if (!name) return;
+    state.displayName = name;
+    writeDisplayName(name);
+    updatePlayerNameUi();
+    const room = state.activeRoom;
+    if (!room) return;
+    if (isHost(room)) room.hostName = name;
+    const seatIndex = state.mySeat;
+    const seat = seatIndex >= 0 ? room.seats[seatIndex] : null;
+    if (seat && seat.clientId === getClientId()) seat.name = name;
+    room.updatedAt = Date.now();
+    room.version += 1;
+    persistRooms();
+    broadcastRoom(room);
+    renderLobby();
+  }
+
+  async function copyRoomCode() {
+    const room = state.activeRoom;
+    if (!room) return;
+    const text = `${room.name || 'CubeForge room'} · room code ${room.code}`;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        setLobbyNotice(`Copied room code ${room.code}.`, 'good');
+      } else {
+        throw new Error('Clipboard unavailable');
+      }
+    } catch {
+      setLobbyNotice(`Room code: ${room.code}`, '');
+    }
   }
 
   function setShapeFieldsVisible(visible) {
@@ -152,6 +1392,7 @@
   }
 
   function setShapeControlsDisabled(disabled) {
+    elements.preset.disabled = disabled;
     elements.ruleset.disabled = disabled;
     elements.packSize.disabled = disabled;
     elements.numPacks.disabled = disabled;
@@ -187,7 +1428,7 @@
         ? 'Cards marked oversized in metadata use two deck slots. Linked companions are added with their trigger. House tokens fill each selected house to twelve.'
         : 'Cards marked oversized in metadata use two deck slots. Linked companions are added with their trigger. Token filler is off for this ruleset, so exported decks use drafted slots only.';
     }
-    if (!state.players[0]?.length) {
+    if (!state.players[localPlayerSeat()]?.length) {
       elements.pickTotal.textContent = `0 / ${total}`;
     }
     updatePlayerOptions();
@@ -712,6 +1953,29 @@
   }
 
   async function initializeLab() {
+    state.rooms = loadRooms();
+    state.displayName = readDisplayName();
+    updatePlayerNameUi();
+    setupRoomChannel();
+    if (window.CubeForgeRealtime) {
+      try {
+        state.remote = await window.CubeForgeRealtime.init();
+      } catch {
+        state.remote = null;
+      }
+      if (state.remote && !state.remote.localOnly) {
+        state.remote.onMessage = handleRoomMessage;
+        state.remote.onRoom = handleRemoteRoom;
+        state.remote.onJoinRequest = handleRemoteJoinRequests;
+        if (state.activeRoom) {
+          try { state.remote.subscribeRoom(state.activeRoom.code || state.activeRoom.id, handleRemoteRoom); } catch { /* relay unavailable */ }
+        }
+      } else if (state.remote && state.remote.error) {
+        setLobbyNotice('Cloud relay unavailable; rooms stay local.', 'error');
+      }
+    }
+    postRoomMessage({ type: 'rooms-request' });
+    renderLobby();
     try {
       const [catalog, linkedPackages, fillerTokens, rulesets] = await Promise.all([
         fetchStaticJson('presets.json'),
@@ -757,6 +2021,7 @@
       elements.preset.value = initialPreset.name;
       state.preset = initialPreset.name;
       await loadPreset(initialPreset.name);
+      renderLobby();
     } catch (error) {
       elements.start.disabled = true;
       setNotice(elements.loadStatus, `Could not initialize the static Lab (${error.message}). Rebuild and serve the site over HTTP.`, 'error');
@@ -919,10 +2184,70 @@
       : `${draftCards.length} copies`;
   }
 
-  function getCurrentPack() {
+  function activeSeatIndex() {
+    if (!state.playerCount) return 0;
     const direction = state.round % 2 === 0 ? 1 : -1;
-    const seat = wrapIndex(state.humanIndex + state.pick * direction, state.playerCount);
+    const cursor = Number.isFinite(state.seatCursor) ? state.seatCursor : 0;
+    // The cursor already points at the next seat. Round 1 reverses the
+    // direction, so its first pick starts from the last seat rather than
+    // restarting at seat 1.
+    const offset = direction === 1 ? 0 : state.playerCount - 1;
+    return wrapIndex(cursor + offset, state.playerCount);
+  }
+
+  function seatStateAt(seatIndex) {
+    return state.draftSeats[seatIndex]?.state || 'off';
+  }
+
+  function seatNameAt(seatIndex) {
+    return state.draftSeats[seatIndex]?.name || '';
+  }
+
+  function hasOtherHumanClient() {
+    const uid = state.remote && state.remote.uid;
+    return state.draftSeats.some(seat => seat.state === 'human'
+      && ((seat.clientId && seat.clientId !== getClientId())
+        || (uid && seat.uid && seat.uid !== uid)));
+  }
+
+  function canPickForSeat(seatIndex) {
+    if (!state.draftSeats.length || state.finished) return false;
+    if (seatStateAt(seatIndex) !== 'human') return false;
+    if (state.mySeat === seatIndex) return true;
+    // A lone host can hot-seat empty human seats; once another player has
+    // joined, each human seat is controlled by the tab that owns it.
+    return isHost(state.activeRoom) && !hasOtherHumanClient();
+  }
+
+  function getCurrentPack() {
+    const seat = activeSeatIndex();
     return state.packs[state.round * state.playerCount + seat];
+  }
+
+  function buildDraftPool(config) {
+    const useAsDesigned = Boolean(config.asDesigned && state.data?.asDesignedAvailable);
+    if (useAsDesigned) return state.pool.map(copyCard);
+    const houses = state.data.housesInCube || [];
+    const houseRng = mulberry32((config.seed ^ 0x9E3779B9) >>> 0);
+    const enhancementRng = mulberry32((config.seed ^ 0xBF58476D) >>> 0);
+    const houseEnhancementRng = mulberry32((config.seed ^ 0x94D049BB) >>> 0);
+    const supportRng = mulberry32((config.seed ^ 0xD1B54A32) >>> 0);
+    let draftPool = assignHouses(state.pool, houses, houseRng);
+    draftPool = assignHouseEnhancements(
+      draftPool,
+      state.data.houseEnhancementRate,
+      houses,
+      houseEnhancementRng,
+    );
+    draftPool = assignEnhancements(
+      draftPool,
+      state.data.enhancementInventory || {},
+      enhancementRng,
+    );
+    if (state.giganticSupportPool.length && draftPool.some(card => card.isGigantic)) {
+      draftPool = assignGiganticSupports(draftPool, state.giganticSupportPool, supportRng);
+    }
+    return draftPool;
   }
 
   // Bot drafting mirrors scripts/draft_simulator.py: AERC goals are a reference
@@ -1122,62 +2447,74 @@
   }
 
   function startDraft() {
-    if (!state.pool.length) return;
-    syncShapeFromInputs();
-    updateRulesetDisplays();
-    const playerCount = Number(elements.players.value);
-    if (!Number.isFinite(playerCount) || playerCount < 2) {
-      setNotice(elements.loadStatus, 'Choose at least two players for this draft.', 'error');
+    // Starting a draft now means entering a room lobby; the host starts the
+    // actual draft from the room controls once every seat is filled.
+    openLobby();
+  }
+
+  async function startRoomDraft() {
+    const room = state.activeRoom;
+    if (!room || !isHost(room) || room.status !== 'lobby') return;
+    if (room.seats.length < 2) {
+      setLobbyNotice('A room needs at least two seats.', 'error');
       return;
     }
-    const needed = playerCount * picksPerPlayer();
-    if (state.pool.length < needed) {
-      setNotice(elements.loadStatus, `This preset has ${state.pool.length} draftable copies; ${playerCount} seats need ${needed} (${state.numPacks} packs × ${state.packSize} cards). Choose fewer players or smaller packs.`, 'error');
+    if (room.seats.some(seat => seat.state === 'off')) {
+      setLobbyNotice('Set every seat to AI or human before starting.', 'error');
       return;
     }
-    switchTab('draft-view');
-    const typedSeed = elements.seed.value.trim();
-    state.seed = typedSeed ? Number.parseInt(typedSeed, 10) : Math.floor(Math.random() * 0xFFFFFFFF);
-    if (!Number.isFinite(state.seed)) state.seed = Math.floor(Math.random() * 0xFFFFFFFF);
-    state.rng = mulberry32(state.seed);
-    elements.draftSeedFootnote.textContent = (
-      `Draft seed: ${state.seed} · keep this with the preset, ruleset, and assignment mode to reproduce the draft.`
-    );
-    elements.draftSeedFootnote.hidden = false;
-    const useAsDesigned = state.asDesignedAvailable && elements.asDesignedToggle.checked;
-    let draftPool;
-    if (useAsDesigned) {
-      draftPool = state.pool.map(copyCard);
-    } else {
-      const houses = state.data.housesInCube || [];
-      const houseRng = mulberry32((state.seed ^ 0x9E3779B9) >>> 0);
-      const enhancementRng = mulberry32((state.seed ^ 0xBF58476D) >>> 0);
-      const houseEnhancementRng = mulberry32((state.seed ^ 0x94D049BB) >>> 0);
-      const supportRng = mulberry32((state.seed ^ 0xD1B54A32) >>> 0);
-      draftPool = assignHouses(state.pool, houses, houseRng);
-      draftPool = assignHouseEnhancements(
-        draftPool,
-        state.data.houseEnhancementRate,
-        houses,
-        houseEnhancementRng,
-      );
-      draftPool = assignEnhancements(
-        draftPool,
-        state.data.enhancementInventory || {},
-        enhancementRng,
-      );
-      if (state.giganticSupportPool.length && draftPool.some((card) => card.isGigantic)) {
-        draftPool = assignGiganticSupports(draftPool, state.giganticSupportPool, supportRng);
-      }
+    if (!room.maxSeats || room.maxSeats < room.seats.length) {
+      setLobbyNotice('This room has more seats than the cube can support.', 'error');
+      return;
     }
-    state.playerCount = playerCount;
-    state.players = Array.from({ length: playerCount }, () => []);
-    state.botLogs = Array.from({ length: playerCount }, () => []);
-    state.packs = Array.from({ length: playerCount * state.numPacks }, () => []);
+    const rawConfig = room.config || {};
+    const config = {
+      preset: rawConfig.preset || state.preset,
+      ruleset: rawConfig.ruleset || state.ruleset,
+      packSize: clampDraftInt(rawConfig.packSize, state.packSize, 1, 20),
+      numPacks: clampDraftInt(rawConfig.numPacks, state.numPacks, 1, 12),
+      fillTokens: rawConfig.fillTokens !== false,
+      seed: rawConfig.seed == null ? null : Number(rawConfig.seed),
+      asDesigned: Boolean(rawConfig.asDesigned),
+    };
+    if (!state.data || state.preset !== config.preset) {
+      elements.start.disabled = true;
+      await loadPreset(config.preset);
+      elements.start.disabled = false;
+    }
+    if (!state.data || !state.pool.length) {
+      setLobbyNotice('Could not load the selected cube for this room.', 'error');
+      return;
+    }
+    state.packSize = config.packSize;
+    state.numPacks = config.numPacks;
+    state.fillTokens = config.fillTokens;
+    state.ruleset = config.ruleset;
+    elements.packSize.value = String(config.packSize);
+    elements.numPacks.value = String(config.numPacks);
+    elements.fillTokensToggle.checked = Boolean(config.fillTokens);
+    const picks = picksPerPlayer();
+    if (state.pool.length < room.seats.length * picks) {
+      setLobbyNotice(`This preset has ${state.pool.length} draftable copies; ${room.seats.length} seats need ${room.seats.length * picks}.`, 'error');
+      return;
+    }
+    const seed = config.seed == null ? Math.floor(Math.random() * 0xFFFFFFFF) : config.seed;
+    state.seed = seed;
+    state.rng = mulberry32(seed);
+    state.draftSeats = room.seats.map(seat => ({ ...seat }));
+    state.draftRoomId = room.id;
+    state.draftCoordinatorId = room.hostId;
+    state.draftConfig = { ...config, seed };
+    state.playerCount = room.seats.length;
+    state.players = Array.from({ length: state.playerCount }, () => []);
+    state.botLogs = Array.from({ length: state.playerCount }, () => []);
+    const uid = state.remote && !state.remote.localOnly ? state.remote.uid : '';
+    state.mySeat = room.seats.findIndex(seat => (uid && seat.uid === uid) || seat.clientId === getClientId());
     state.round = 0;
     state.pick = 0;
-    state.humanIndex = 0;
+    state.seatCursor = 0;
     state.finished = false;
+    draftFinishedAnnounced = false;
     state.byHouse = new Map();
     state.eligibleHouses = [];
     state.houseSelections = new Set();
@@ -1186,27 +2523,146 @@
     state.currentDeck = null;
     state.sideboardCount = 0;
 
+    const draftPool = buildDraftPool(state.draftConfig);
+    state.packs = Array.from({ length: state.playerCount * config.numPacks }, () => []);
     const shuffled = shuffle([...draftPool], state.rng);
     for (let packIndex = 0; packIndex < state.packs.length; packIndex += 1) {
-      state.packs[packIndex] = shuffled.splice(0, state.packSize);
+      state.packs[packIndex] = shuffled.splice(0, config.packSize);
     }
+    room.status = 'draft';
+    room.updatedAt = Date.now();
+    room.version += 1;
+    persistRooms();
+    broadcastRoom(room);
+    broadcastDraftStart(room);
+
+    elements.draftSeedFootnote.textContent = (
+      `Draft seed: ${state.seed} · keep this with the preset, ruleset, and assignment mode to reproduce the draft.`
+    );
+    elements.draftSeedFootnote.hidden = false;
     elements.draftExports.hidden = true;
-    elements.packEmpty.hidden = true;
     elements.deckTab.hidden = true;
     elements.openDeckbuilder.hidden = true;
     elements.openDeckbuilder.disabled = true;
-    elements.pickTotal.textContent = `0 / ${picksPerPlayer()}`;
+    elements.pickTotal.textContent = `0 / ${picks}`;
+    elements.draftProgress.textContent = 'Draft started.';
+    elements.packEmpty.hidden = true;
     setShapeControlsDisabled(true);
-    renderPickSummary();
-    renderPack();
-    const modeSummary = useAsDesigned
+    switchTab('draft-view');
+    renderDraft();
+    const modeSummary = state.draftConfig.asDesigned
       ? 'as-designed variable assignments'
       : 'seeded randomized variable assignments';
-    setNotice(
-      elements.loadStatus,
-      `Draft started · ${state.preset} preset · ${state.numPacks} packs × ${state.packSize} cards · ${modeSummary}. Picks stay in memory unless downloaded.`,
-      'good',
-    );
+    setLobbyNotice(`Draft started · ${state.preset} · ${config.numPacks} packs × ${config.packSize} · ${modeSummary}.`, 'good');
+  }
+
+  function broadcastDraftStart(room) {
+    postRoomMessage({
+      type: 'draft-start',
+      roomId: room.id,
+      seed: state.seed,
+      config: { ...state.draftConfig },
+      seats: state.draftSeats.map((seat, index) => ({ ...seat, index })),
+      packs: state.packs.map(pack => pack.map(card => card.copyId || card.title)),
+      startedAt: Date.now(),
+    });
+  }
+
+  function mapPackRefs(refs) {
+    const byCopy = new Map();
+    const byTitle = new Map();
+    for (const card of state.pool) {
+      if (card.copyId) byCopy.set(card.copyId, card);
+      if (card.title) byTitle.set(card.title, card);
+    }
+    return (Array.isArray(refs) ? refs : []).map(pack => (Array.isArray(pack) ? pack : [])
+      .map(ref => byCopy.get(String(ref)) || byTitle.get(String(ref)))
+      .filter(Boolean));
+  }
+
+  async function handleDraftStart(message) {
+    const room = state.activeRoom;
+    if (!room || room.id !== message.roomId) return;
+    try {
+      const config = message.config || {};
+      if (config.preset && config.preset !== state.preset) {
+        await loadPreset(config.preset);
+      }
+      if (!state.data) throw new Error('The cube bundle is not loaded.');
+      state.packSize = clampDraftInt(config.packSize, state.packSize, 1, 20);
+      state.numPacks = clampDraftInt(config.numPacks, state.numPacks, 1, 12);
+      state.fillTokens = config.fillTokens !== false;
+      state.seed = Number(message.seed) || 0;
+      state.rng = mulberry32(state.seed);
+      state.draftSeats = (Array.isArray(message.seats) ? message.seats : []).map((seat, index) => ({
+        state: ROOM_STATES.includes(seat?.state) ? seat.state : 'off',
+        name: normalizeDisplayName(seat?.name),
+        clientId: String(seat?.clientId || ''),
+        uid: String(seat?.uid || ''),
+      }));
+      state.draftRoomId = message.roomId;
+      state.draftCoordinatorId = message.sender;
+      state.draftConfig = { ...config, seed: state.seed };
+      state.playerCount = state.draftSeats.length;
+      state.players = Array.from({ length: state.playerCount }, () => []);
+      state.botLogs = Array.from({ length: state.playerCount }, () => []);
+      const uid = state.remote && state.remote.uid;
+      state.mySeat = state.draftSeats.findIndex(seat => (uid && seat.uid === uid) || seat.clientId === getClientId());
+      state.packs = mapPackRefs(message.packs);
+      if (elements.draftExports) elements.draftExports.hidden = true;
+      if (elements.deckTab) elements.deckTab.hidden = true;
+      if (elements.openDeckbuilder) {
+        elements.openDeckbuilder.hidden = true;
+        elements.openDeckbuilder.disabled = true;
+      }
+      state.round = 0;
+      state.pick = 0;
+      state.seatCursor = 0;
+      state.finished = false;
+      draftFinishedAnnounced = false;
+      state.byHouse = new Map();
+      state.eligibleHouses = [];
+      state.houseSelections = new Set();
+      state.cardSelections = new Map();
+      state.slotLabels = new Map();
+      state.currentDeck = null;
+      state.sideboardCount = 0;
+      room.status = 'draft';
+      room.updatedAt = Date.now();
+      room.version += 1;
+      persistRooms();
+      broadcastRoom(room);
+      elements.draftSeedFootnote.textContent = `Draft seed: ${state.seed} · shared room draft.`;
+      elements.draftSeedFootnote.hidden = false;
+      elements.draftExports.hidden = true;
+      elements.deckTab.hidden = true;
+      elements.openDeckbuilder.hidden = true;
+      elements.openDeckbuilder.disabled = true;
+      elements.pickTotal.textContent = `0 / ${picksPerPlayer()}`;
+      elements.packEmpty.hidden = true;
+      setShapeControlsDisabled(true);
+      switchTab('draft-view');
+      renderDraft();
+      setLobbyNotice('Draft in progress. AI seats pick automatically; human seats wait for their turn.', '');
+    } catch (error) {
+      setLobbyNotice(`Could not join the running draft (${error.message}).`, 'error');
+    }
+  }
+
+  function localPlayerSeat() {
+    return state.mySeat >= 0 && state.players[state.mySeat] ? state.mySeat : 0;
+  }
+
+  function displaySeatIndex() {
+    if (state.mySeat >= 0 && (state.players[state.mySeat] || []).length) return state.mySeat;
+    return activeSeatIndex();
+  }
+
+  function seatPicksLabel(seatIndex) {
+    const seat = state.draftSeats[seatIndex];
+    if (!seat) return `Seat ${seatIndex + 1}`;
+    if (seat.state === 'ai') return `AI seat ${seatIndex + 1}`;
+    return seat.name ? `${seat.name}’s picks` : `Seat ${seatIndex + 1} picks`;
   }
 
   function renderPack() {
@@ -1217,13 +2673,17 @@
       elements.draftProgress.textContent = `All ${state.numPacks} rounds complete`;
       elements.packEmpty.hidden = false;
       elements.packEmpty.querySelector('p').textContent = 'Your card pool is ready. Open the deckbuilder to compare houses or download the files you want.';
+      renderTurnBanner();
       return;
     }
+    const seatIndex = activeSeatIndex();
+    const seat = state.draftSeats[seatIndex] || {};
     const pack = getCurrentPack();
     if (!pack || !pack.length) {
       finishDraft();
       return;
     }
+    const canPick = canPickForSeat(seatIndex);
     elements.packEmpty.hidden = true;
     elements.packTitle.textContent = `Round ${state.round + 1} · Pick ${state.pick + 1}`;
     elements.packCount.textContent = `${pack.length} cards`;
@@ -1235,13 +2695,16 @@
       tile.className = 'card-tile';
       const button = document.createElement('button');
       button.type = 'button';
+      button.disabled = !canPick;
+      if (!canPick) button.classList.add('awaiting-pick');
       const companions = linkedCards(card);
       const companionLabel = companions.length
         ? `; brings linked cards: ${companions.map(displayText).join(', ')}`
         : '';
+      const seatLabel = seat.state === 'ai' ? 'AI seat' : (seat.name || `Player ${seatIndex + 1}`);
       button.setAttribute(
         'aria-label',
-        `Pick ${displayText(card.title)}, ${houseName(card.house)}${companionLabel}`,
+        `${seatLabel}: pick ${displayText(card.title)}, ${houseName(card.house)}${companionLabel}`,
       );
       button.addEventListener('click', () => pickCard(index));
       const image = createCardImage(card);
@@ -1258,44 +2721,189 @@
     }
   }
 
+  function applyPick(seatIndex, card, applied, botLog = null) {
+    const seat = state.draftSeats[seatIndex];
+    if (!seat || !state.players[seatIndex]) return false;
+    if (!Number.isFinite(state.seatCursor)) state.seatCursor = 0;
+    const pickNumber = state.round * state.packSize + state.pick + 1;
+    state.players[seatIndex].push(card);
+    if (seat.state === 'ai') {
+      const log = botLog || {
+        pick: pickNumber,
+        card: serializedCard(card, state.botLogs[seatIndex]?.length || 0),
+        score: null,
+      };
+      state.botLogs[seatIndex].push(log);
+    }
+    const direction = state.round % 2 === 0 ? 1 : -1;
+    const packIndex = state.round * state.playerCount
+      + wrapIndex(seatIndex + state.pick * direction, state.playerCount);
+    applied.push({
+      seat: seatIndex,
+      round: state.round,
+      packIndex,
+      copyId: card.copyId || '',
+      title: card.title || '',
+      botLog: seat.state === 'ai' ? state.botLogs[seatIndex][state.botLogs[seatIndex].length - 1] : undefined,
+    });
+    state.seatCursor += 1;
+    if (state.seatCursor >= state.playerCount) {
+      state.seatCursor = 0;
+      state.pick += 1;
+      if (state.pick >= state.packSize) {
+        state.round += 1;
+        state.pick = 0;
+      }
+      if (state.round >= state.numPacks) finishDraft();
+    }
+    return true;
+  }
+
+  function autoPickFollowingSeats(applied) {
+    let guard = 0;
+    while (!state.finished && guard < 10000) {
+      guard += 1;
+      const seatIndex = activeSeatIndex();
+      if (seatStateAt(seatIndex) !== 'ai') break;
+      const pack = getCurrentPack();
+      if (!pack || !pack.length) {
+        finishDraft();
+        break;
+      }
+      const choice = chooseBotPick(pack, state.players[seatIndex]);
+      const [botCard] = pack.splice(choice.index, 1);
+      applyPick(seatIndex, botCard, applied, {
+        pick: state.round * state.packSize + state.pick + 1,
+        card: serializedCard(botCard, state.botLogs[seatIndex].length),
+        score: Number(choice.score.toFixed(3)),
+      });
+    }
+  }
+
+  function broadcastDraftEvent(applied) {
+    if (!applied.length && !state.finished) return;
+    postRoomMessage({
+      type: 'draft-event',
+      roomId: state.draftRoomId,
+      round: state.round,
+      pick: state.pick,
+      seatCursor: state.seatCursor,
+      activeSeat: state.finished ? null : activeSeatIndex(),
+      picks: applied.map(item => ({
+        seat: item.seat,
+        round: item.round,
+        packIndex: item.packIndex,
+        copyId: item.copyId,
+        title: item.title,
+        botLog: item.botLog || null,
+      })),
+      finished: state.finished,
+    });
+  }
+
+  function handleDraftEvent(message) {
+    if (!state.activeRoom || state.activeRoom.id !== message.roomId) return;
+    if (!state.draftSeats.length) return;
+    const picks = Array.isArray(message.picks) ? message.picks : [];
+    for (const item of picks) {
+      const seatIndex = Number(item.seat);
+      const round = Number(item.round);
+      if (!Number.isInteger(seatIndex) || !Number.isInteger(round)) continue;
+      const pack = Number.isInteger(item.packIndex)
+        ? state.packs[item.packIndex]
+        : state.packs[round * state.playerCount + seatIndex];
+      if (!pack || !state.players[seatIndex]) continue;
+      const index = pack.findIndex(card => (card.copyId || card.title) === (item.copyId || item.title));
+      if (index < 0) continue;
+      const [card] = pack.splice(index, 1);
+      state.players[seatIndex].push(card);
+      if (item.botLog && state.botLogs[seatIndex]) state.botLogs[seatIndex].push(item.botLog);
+    }
+    if (Number.isFinite(message.round)) state.round = message.round;
+    if (Number.isFinite(message.pick)) state.pick = message.pick;
+    if (Number.isFinite(message.seatCursor)) state.seatCursor = message.seatCursor;
+    if (message.finished) finishDraft(false);
+    renderDraft();
+    if (state.finished) markRoomFinished();
+  }
+
+  function handlePickRequest(message) {
+    const room = state.activeRoom;
+    if (!room || !isHost(room) || room.id !== message.roomId) return;
+    if (!state.draftSeats.length || state.finished) return;
+    const seatIndex = Number(message.seat);
+    if (seatIndex !== activeSeatIndex() || seatStateAt(seatIndex) !== 'human') return;
+    const seat = state.draftSeats[seatIndex];
+    const seatClient = seat?.clientId;
+    const seatUid = seat?.uid;
+    if (seatUid && message.uid !== seatUid) return;
+    if (seatClient && message.clientId && message.clientId !== seatClient) return;
+    if (!seatUid && seatClient && message.sender && message.sender !== seatClient) return;
+    const pack = getCurrentPack();
+    const index = Number(message.cardIndex);
+    if (!pack || !Number.isInteger(index) || !pack[index]) return;
+    const [picked] = pack.splice(index, 1);
+    const applied = [];
+    applyPick(seatIndex, picked, applied);
+    autoPickFollowingSeats(applied);
+    renderDraft();
+    broadcastDraftEvent(applied);
+  }
+
+  function markRoomFinished() {
+    const room = state.activeRoom;
+    if (!room || room.id !== state.draftRoomId || room.status === 'finished') return;
+    room.status = 'finished';
+    room.updatedAt = Date.now();
+    room.version += 1;
+    persistRooms();
+    broadcastRoom(room);
+  }
+
   function pickCard(index) {
-    if (state.finished) return;
+    if (!state.draftSeats.length || state.finished) return;
+    const seatIndex = activeSeatIndex();
+    if (seatStateAt(seatIndex) !== 'human' || !canPickForSeat(seatIndex)) return;
+    const room = state.activeRoom;
+    if (room && !isHost(room)) {
+      if (state.mySeat !== seatIndex) return;
+      postRoomMessage({
+        type: 'pick-request',
+        roomId: room.id,
+        seat: seatIndex,
+        cardIndex: index,
+        uid: state.remote && state.remote.uid,
+      });
+      return;
+    }
     hidePreview();
     const pack = getCurrentPack();
     if (!pack || !pack[index]) return;
     const [picked] = pack.splice(index, 1);
-    state.players[0].push(picked);
-
-    const direction = state.round % 2 === 0 ? 1 : -1;
-    const base = state.round * state.playerCount;
-    for (let seat = 1; seat < state.playerCount; seat += 1) {
-      const packIndex = base + wrapIndex(seat + state.pick * direction, state.playerCount);
-      const botPack = state.packs[packIndex];
-      if (!botPack || !botPack.length) continue;
-      const choice = chooseBotPick(botPack, state.players[seat]);
-      const [botCard] = botPack.splice(choice.index, 1);
-      state.players[seat].push(botCard);
-      state.botLogs[seat].push({
-        pick: state.round * state.packSize + state.pick + 1,
-        card: serializedCard(botCard, state.botLogs[seat].length),
-        score: Number(choice.score.toFixed(3)),
-      });
-    }
-
-    state.pick += 1;
-    if (state.pick >= state.packSize) {
-      state.round += 1;
-      state.pick = 0;
-    }
-    renderPickSummary();
-    elements.openDeckbuilder.disabled = true;
-    if (state.round >= state.numPacks) finishDraft();
-    else renderPack();
-    if ($('#deck-view').classList.contains('active')) renderDeckbuilder();
+    const applied = [];
+    applyPick(seatIndex, picked, applied);
+    autoPickFollowingSeats(applied);
+    broadcastDraftEvent(applied);
+    renderDraft();
+    if (state.finished) finishDraft();
   }
 
-  function finishDraft() {
+  function finishDraft(announce = true) {
+    if (draftFinishedAnnounced) return;
+    draftFinishedAnnounced = true;
     state.finished = true;
+    markRoomFinished();
+    if (announce) {
+      postRoomMessage({
+        type: 'draft-event',
+        roomId: state.draftRoomId,
+        round: state.round,
+        pick: state.pick,
+        activeSeat: null,
+        picks: [],
+        finished: true,
+      });
+    }
     elements.draftExports.hidden = false;
     elements.deckTab.hidden = false;
     elements.openDeckbuilder.hidden = false;
@@ -1305,20 +2913,75 @@
     elements.packTitle.textContent = 'Draft complete';
     elements.packCount.textContent = 'Complete';
     elements.draftProgress.textContent = `All ${state.numPacks} rounds complete`;
-    elements.openDeckbuilder.disabled = state.players[0].length === 0;
+    elements.openDeckbuilder.disabled = (state.players[localPlayerSeat()] || []).length === 0;
+    renderTurnBanner();
     if ($('#deck-view').classList.contains('active')) renderDeckbuilder();
   }
 
+  function renderTurnBanner() {
+    if (!elements.turnBanner) return;
+    if (!state.draftSeats.length || state.finished) {
+      elements.turnBanner.hidden = true;
+      return;
+    }
+    const seatIndex = activeSeatIndex();
+    const seat = state.draftSeats[seatIndex] || {};
+    const name = seat.state === 'ai' ? `AI seat ${seatIndex + 1}` : (seat.name || `Player ${seatIndex + 1}`);
+    elements.turnBanner.hidden = false;
+    elements.turnBannerKicker.textContent = `SEAT ${seatIndex + 1} OF ${state.playerCount}`;
+    elements.turnBannerTitle.textContent = seat.state === 'ai' ? `${name} picks automatically` : `${name}, choose a card`;
+    elements.turnBannerNote.textContent = canPickForSeat(seatIndex)
+      ? 'Pick one card from this pack.'
+      : seat.state === 'ai' ? 'Working…' : 'Waiting for this player in another tab.';
+  }
+
+  function renderDraftRoster() {
+    if (!elements.draftSeatRoster) return;
+    elements.draftSeatRoster.replaceChildren();
+    if (!state.draftSeats.length) return;
+    state.draftSeats.forEach((seat, index) => {
+      const chip = document.createElement('span');
+      chip.className = `draft-seat-chip seat-${seat.state}${index === activeSeatIndex() ? ' active' : ''}`;
+      const number = document.createElement('span');
+      number.className = 'draft-seat-number';
+      number.textContent = `Seat ${index + 1}`;
+      const name = document.createElement('span');
+      name.className = 'draft-seat-name';
+      name.textContent = seat.state === 'ai' ? 'AI' : (seat.name || 'Open');
+      chip.append(number, name);
+      if (index === 0 && isHost(state.activeRoom)) {
+        const host = document.createElement('span');
+        host.className = 'draft-seat-host';
+        host.textContent = 'Host';
+        chip.append(host);
+      }
+      elements.draftSeatRoster.append(chip);
+    });
+  }
+
+  function renderDraft() {
+    if (!state.draftSeats.length) return;
+    renderPack();
+    renderPickSummary();
+    renderTurnBanner();
+    renderDraftRoster();
+  }
+
   function renderPickSummary() {
-    const picks = state.players[0] || [];
+    const seatIndex = displaySeatIndex();
+    const picks = state.players[seatIndex] || [];
     elements.pickTotal.textContent = `${picks.length} / ${picksPerPlayer()}`;
     elements.picks.replaceChildren();
+    elements.openDeckbuilder.disabled = picks.length === 0;
     if (!picks.length) {
       elements.picks.className = 'pick-summary empty-copy';
-      elements.picks.textContent = 'Your drafted cards will appear here, grouped by house.';
+      elements.picks.textContent = seatIndex === state.mySeat
+        ? 'Your drafted cards will appear here, grouped by house.'
+        : 'This seat has not picked yet.';
       return;
     }
     elements.picks.className = 'pick-summary';
+    elements.picksHeading.textContent = seatIndex === state.mySeat ? 'Your picks' : seatPicksLabel(seatIndex);
     const grouped = new Map();
     for (const card of picks) {
       if (!grouped.has(card.house)) grouped.set(card.house, []);
@@ -1352,25 +3015,46 @@
     }
   }
 
+  function exportSeatLabel(index) {
+    const seat = state.draftSeats[index];
+    if (seat?.state === 'human' && seat.name) return seat.name;
+    if (seat?.state === 'ai') return `AI seat ${index + 1}`;
+    return `Player ${index + 1}`;
+  }
+
   function exportDraft() {
     const result = {};
     state.players.forEach((picks, index) => {
-      result[`Player ${index + 1}`] = picks.map((card, cardIndex) => serializedCard(card, cardIndex));
+      result[exportSeatLabel(index)] = picks.map((card, cardIndex) => serializedCard(card, cardIndex));
     });
-    result._meta = { preset: state.preset, seed: state.seed, players: state.playerCount, rounds: state.numPacks, packSize: state.packSize, ruleset: state.ruleset, fillPodWithTokens: state.fillTokens };
+    result._meta = {
+      preset: state.preset,
+      seed: state.seed,
+      players: state.playerCount,
+      rounds: state.numPacks,
+      packSize: state.packSize,
+      ruleset: state.ruleset,
+      fillPodWithTokens: state.fillTokens,
+      seats: state.draftSeats.map((seat, index) => ({ seat: index + 1, state: seat.state, name: seat.name })),
+    };
     const stamp = state.seed == null ? 'draft' : `seed-${state.seed}`;
     downloadJson(result, `cubeforge-${state.preset}-draft-${stamp}.json`);
   }
 
   function exportBotPicks() {
+    const players = [];
+    state.draftSeats.forEach((seat, index) => {
+      if (seat.state !== 'ai') return;
+      players.push({
+        player: `AI seat ${index + 1}`,
+        picks: state.botLogs[index] || [],
+      });
+    });
     const result = {
       preset: state.preset,
       seed: state.seed,
       _meta: { preset: state.preset, seed: state.seed, players: state.playerCount, rounds: state.numPacks, packSize: state.packSize, ruleset: state.ruleset, fillPodWithTokens: state.fillTokens },
-      players: state.botLogs.slice(1).map((picks, index) => ({
-        player: `Player ${index + 2}`,
-        picks,
-      })),
+      players,
     };
     const stamp = state.seed == null ? 'draft' : `seed-${state.seed}`;
     downloadJson(result, `cubeforge-${state.preset}-bot-picks-${stamp}.json`);
@@ -1379,7 +3063,7 @@
   function buildHouseMap() {
     const draftedByHouse = new Map();
     const companionTitlesByHouse = new Map();
-    for (const card of state.players[0] || []) {
+    for (const card of state.players[localPlayerSeat()] || []) {
       if (!state.tokenNames[card.house]) continue;
       if (!draftedByHouse.has(card.house)) draftedByHouse.set(card.house, []);
       draftedByHouse.get(card.house).push(card);
@@ -1431,7 +3115,7 @@
   }
 
   function renderDeckbuilder() {
-    const picks = state.players[0] || [];
+    const picks = state.players[localPlayerSeat()] || [];
     if (!picks.length) {
       elements.houseChoices.textContent = 'Complete a draft to populate house pools.';
       elements.houseChoices.className = 'house-choices empty-copy';
@@ -1702,7 +3386,7 @@
     try {
       const deck = computeDeck(chosen);
       state.currentDeck = deck;
-      state.sideboardCount = (state.players[0] || []).length - Object.values(chosen).reduce((sum, cards) => sum + cards.length, 0);
+      state.sideboardCount = (state.players[localPlayerSeat()] || []).length - Object.values(chosen).reduce((sum, cards) => sum + cards.length, 0);
       elements.downloadDeck.disabled = false;
       elements.generateArchonCard.disabled = false;
       const readyMessage = state.fillTokens
@@ -2045,10 +3729,27 @@
     hidePreview();
     if (viewId === 'deck-view') renderDeckbuilder();
     if (viewId === 'contents-view') renderCubeContents();
+    if (viewId === 'lobby-view') renderLobby();
+    if (viewId === 'draft-view' && state.draftSeats.length) renderDraft();
   }
 
   document.querySelectorAll('.tab').forEach((tab) => {
     tab.addEventListener('click', () => switchTab(tab.dataset.tab));
+  });
+  window.addEventListener('storage', (event) => {
+    if (event.key !== STORAGE_KEYS.rooms) return;
+    state.rooms = loadRooms();
+    if (state.activeRoom) {
+      const room = findRoom(state.activeRoom.id);
+      if (room) {
+        state.activeRoom = room;
+        state.mySeat = room.seats.findIndex(seat => seat.clientId === getClientId());
+      } else {
+        state.activeRoom = null;
+        state.mySeat = -1;
+      }
+    }
+    renderLobby();
   });
   elements.start.addEventListener('click', startDraft);
   elements.contentsSearch.addEventListener('input', renderCubeContents);
@@ -2064,22 +3765,28 @@
     // so switching from a stored ruleset starts from that ruleset's values.
     applyRulesetToInputs(ruleset, { keepShape: ruleset.name === 'custom' });
     updateRulesetDisplays();
+    populateRoomSeatCount();
+    updateRoomCreationSummary();
     if ($('#deck-view').classList.contains('active')) renderDeckbuilder();
   });
   for (const input of [elements.packSize, elements.numPacks]) {
     input.addEventListener('input', () => {
       syncShapeFromInputs();
       updateRulesetDisplays();
+      populateRoomSeatCount();
+      updateRoomCreationSummary();
       if ($('#deck-view').classList.contains('active')) renderDeckbuilder();
     });
   }
   elements.fillTokensToggle.addEventListener('change', () => {
     syncShapeFromInputs();
     updateRulesetDisplays();
+    populateRoomSeatCount();
+    updateRoomCreationSummary();
     if ($('#deck-view').classList.contains('active')) renderDeckbuilder();
   });
   elements.preset.addEventListener('change', async () => {
-    if (state.players[0]?.length && !window.confirm('Change preset and discard the in-memory draft?')) {
+    if (state.players[localPlayerSeat()]?.length && !window.confirm('Change preset and discard the in-memory draft?')) {
       elements.preset.value = state.preset;
       return;
     }
@@ -2100,6 +3807,55 @@
     setShapeControlsDisabled(false);
     renderDeckbuilder();
     await loadPreset(elements.preset.value);
+    populateRoomSeatCount();
+    updateRoomCreationSummary();
+  });
+
+  elements.seed.addEventListener('input', updateRoomCreationSummary);
+  elements.createRoom.addEventListener('click', createRoom);
+  elements.roomNameInput.addEventListener('input', updateRoomCreationSummary);
+  elements.changeNameButton.addEventListener('click', changeDisplayName);
+  elements.copyRoomCode.addEventListener('click', copyRoomCode);
+  elements.leaveRoom.addEventListener('click', leaveRoom);
+  elements.joinRoomSubmit.addEventListener('click', requestRemoteJoin);
+  elements.joinRoomCode.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') requestRemoteJoin();
+  });
+  elements.seatCountMinus.addEventListener('click', () => changeSeatCount(-1));
+  elements.seatCountPlus.addEventListener('click', () => changeSeatCount(1));
+  elements.startRoomDraft.addEventListener('click', startRoomDraft);
+  elements.nameSave.addEventListener('click', () => submitDisplayName(elements.displayNameInput.value));
+  elements.nameCancel.addEventListener('click', () => resolveNamePrompt(''));
+  elements.nameForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    submitDisplayName(elements.displayNameInput.value);
+  });
+  elements.passwordSubmit.addEventListener('click', () => submitPassword(elements.passwordEntry.value));
+  elements.passwordCancel.addEventListener('click', () => {
+    state.pendingJoinRoomId = '';
+    closePasswordDialog();
+  });
+  elements.passwordForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    submitPassword(elements.passwordEntry.value);
+  });
+  elements.nameDialog.addEventListener('click', (event) => {
+    if (event.target === elements.nameDialog) resolveNamePrompt('');
+  });
+  elements.nameDialog.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    resolveNamePrompt('');
+  });
+  elements.passwordDialog.addEventListener('click', (event) => {
+    if (event.target === elements.passwordDialog) {
+      state.pendingJoinRoomId = '';
+      closePasswordDialog();
+    }
+  });
+  elements.passwordDialog.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    state.pendingJoinRoomId = '';
+    closePasswordDialog();
   });
 
   initializeLab();

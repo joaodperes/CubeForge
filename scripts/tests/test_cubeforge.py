@@ -1696,12 +1696,18 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertEqual(GENERATED_BOT_PICKS_DIR, ROOT / 'output' / 'bot-picks')
         self.assertNotEqual(GENERATED_DECKS_DIR, GENERATED_BOT_PICKS_DIR)
 
-    def test_static_browser_mode_keeps_results_in_memory_until_download(self):
+    def test_static_browser_mode_keeps_draft_results_in_memory_until_download(self):
         app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
-        self.assertNotIn('localStorage', app_js)
-        self.assertNotIn('sessionStorage', app_js)
-        self.assertNotIn('indexedDB', app_js)
-        self.assertIn('URL.createObjectURL(blob)', app_js)
+        # Identity and room metadata are local; draft picks are never persisted.
+        self.assertIn("STORAGE_KEYS.displayName", app_js)
+        self.assertIn("STORAGE_KEYS.rooms", app_js)
+        self.assertIn("localStorage", app_js)
+        self.assertIn("sessionStorage", app_js)
+        self.assertNotIn("indexedDB", app_js)
+        self.assertNotIn("JSON.stringify(state.players)", app_js)
+        self.assertNotIn("JSON.stringify(state.packs)", app_js)
+        self.assertNotIn("JSON.stringify(state.botLogs)", app_js)
+        self.assertIn("URL.createObjectURL(blob)", app_js)
         self.assertIn("elements.downloadDeck.addEventListener('click', exportDeck)", app_js)
         self.assertIn("elements.generateArchonCard.addEventListener('click', generateArchonCard)", app_js)
         self.assertIn('function generateArchonCard()', app_js)
@@ -1738,7 +1744,7 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertNotIn('id="support-mode-toggle"', index_html)
         self.assertIn('<h1>CubeForge <span>Lab</span></h1>', index_html)
         self.assertIn('Uncheck to randomize houses, standard and House Enhancements, and Gigantic supports from the seed', index_html)
-        self.assertIn('Draft results are not stored, but you may download them at the end.', index_html)
+        self.assertIn('optional Firebase relay can link a second device', index_html)
         self.assertNotIn('CubeForge is an unofficial fan-made KeyForge drafting tool', index_html)
         self.assertIn('<title>CubeForge Lab</title>', index_html)
         self.assertIn('id="contents-view"', index_html)
@@ -1795,6 +1801,118 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertIn("'--manual-enhancements'", cli_py)
         self.assertIn("'--manual-gigantic-supports'", cli_py)
         self.assertIn("'--random-gigantic-supports'", cli_py)
+
+        self.assertIn("elements.downloadDeck.addEventListener('click', exportDeck)", app_js)
+        self.assertIn("elements.generateArchonCard.addEventListener('click', generateArchonCard)", app_js)
+        self.assertIn('function generateArchonCard()', app_js)
+        self.assertIn('houseEnhancement', app_js)
+        self.assertIn('house_enhancement', app_js)
+        self.assertIn('card.house && cardNeedsHouseBadge(card)', app_js)
+        self.assertIn('function cardNeedsHouseBadge(card)', app_js)
+        self.assertIn('deck-linked-row', app_js)
+        self.assertIn('attachCardPreview(linkedName, linkedCardPreview(companion, card))', app_js)
+        self.assertNotIn('attachCardPreview(button, card)', app_js)
+        self.assertNotIn('Draft complete. Nothing has been saved', app_js)
+        self.assertIn('Linked · +1 slot', app_js)
+        self.assertIn('assignHouses(state.pool', app_js)
+        self.assertIn('assignHouseEnhancements(', app_js)
+        self.assertIn('assignEnhancements(', app_js)
+        self.assertIn("switchTab('draft-view');", app_js)
+        self.assertIn('elements.deckTab.hidden = false', app_js)
+        self.assertIn('filler token: ${state.tokenNames[house]}', app_js)
+        self.assertIn('Draft seed: ${state.seed}', app_js)
+        self.assertIn("_meta: { preset: state.preset, seed: state.seed", app_js)
+        self.assertIn('context.fillText(`DRAFT SEED · ${state.seed}`', app_js)
+        self.assertNotIn('THREE HOUSES · 36 CARDS', app_js)
+        self.assertIn('info-card-preview', app_js)
+        self.assertIn('attachCardPreview(image, card)', app_js)
+        self.assertIn('activeHouses.length > 3', app_js)
+        self.assertIn('showPreview(card, event)', app_js)
+        index_html = (ROOT / 'web' / 'index.html').read_text(encoding='utf-8')
+        self.assertIn('id="generate-archon-card"', index_html)
+        self.assertIn('Generate Archon Card', index_html)
+        self.assertIn('href="./favicon.svg"', index_html)
+        self.assertIn('id="assignment-mode-field"', index_html)
+        self.assertIn('id="as-designed-toggle"', index_html)
+        self.assertNotIn('id="manual-mode-toggle"', index_html)
+        self.assertNotIn('id="support-mode-toggle"', index_html)
+        self.assertIn('<h1>CubeForge <span>Lab</span></h1>', index_html)
+        self.assertIn('Uncheck to randomize houses, standard and House Enhancements, and Gigantic supports from the seed', index_html)
+
+    def test_lab_multiplayer_room_lobby_and_seat_controls_exist(self):
+        index_html = (ROOT / 'web' / 'index.html').read_text(encoding='utf-8')
+        for marker in (
+            'id="lobby-view"',
+            'id="active-room-panel"',
+            'id="room-creation-panel"',
+            'id="room-name-input"',
+            'id="room-password-input"',
+            'id="room-seat-count"',
+            'id="create-room"',
+            'id="seat-grid"',
+            'id="seat-count-minus"',
+            'id="seat-count-plus"',
+            'id="start-room-draft"',
+            'id="leave-room"',
+            'id="room-list"',
+            'id="name-dialog"',
+            'id="password-dialog"',
+            'id="turn-banner"',
+            'id="draft-seat-roster"',
+        ):
+            self.assertIn(marker, index_html)
+
+        app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
+        for marker in (
+            'function createRoom()',
+            'function joinRoom(roomId, password)',
+            'function setSeatState(seatIndex, nextState)',
+            'function changeSeatCount(delta)',
+            'function startRoomDraft()',
+            'function ensureDisplayName()',
+            'function renderSeatGrid(room)',
+            'function handleDraftStart(message)',
+            'function handleDraftEvent(message)',
+            'function handlePickRequest(message)',
+            "const ROOM_STATES = ['off', 'ai', 'human'];",
+            'function roomMaxSeats()',
+            'config: currentDraftConfig()',
+            "new BroadcastChannel(ROOM_CHANNEL_NAME)",
+            "type: 'pick-request'",
+        ):
+            self.assertIn(marker, app_js)
+        # Room state, not draft picks, is what localStorage persists.
+        self.assertNotIn('JSON.stringify(state.players)', app_js)
+        self.assertNotIn('JSON.stringify(state.packs)', app_js)
+
+    def test_lab_cloud_relay_is_opt_in_and_documented(self):
+        config = (ROOT / 'web' / 'realtime-config.js').read_text(encoding='utf-8')
+        relay = (ROOT / 'web' / 'realtime.js').read_text(encoding='utf-8')
+        index_html = (ROOT / 'web' / 'index.html').read_text(encoding='utf-8')
+        docs = (ROOT / 'docs' / 'multiplayer-cloud.md').read_text(encoding='utf-8')
+        self.assertIn('enabled: false', config)
+        self.assertNotIn('firebaseio.com', config)
+        self.assertIn('signInAnonymously', relay)
+        self.assertIn('joinRequests', relay)
+        self.assertIn('requests', relay)
+        self.assertIn('messages', relay)
+        self.assertIn('realtime-config.js', index_html)
+        self.assertIn('realtime.js', index_html)
+        self.assertIn('join-room-panel', index_html)
+        self.assertIn('pending-joins', index_html)
+        self.assertIn('Firebase Realtime Database', docs)
+        self.assertIn('Anonymous', docs)
+        self.assertIn('Realtime Database rules', docs)
+        self.assertIn('Cloud relay unavailable', (ROOT / 'web' / 'app.js').read_text(encoding='utf-8'))
+
+    def test_lab_docs_describe_local_multiplayer_rooms(self):
+        lab = (ROOT / 'docs' / 'lab.md').read_text(encoding='utf-8')
+        self.assertIn('## Multiplayer rooms', lab)
+        self.assertIn('localStorage', lab)
+        self.assertIn('BroadcastChannel', lab)
+        self.assertIn('same browser', lab)
+        self.assertIn('AI', lab)
+        self.assertIn('human', lab)
 
     def test_static_lab_bundles_one_as_designed_pool_for_runtime_assignment_modes(self):
         output_root = ROOT / 'output'

@@ -292,7 +292,7 @@ def build_site(output_dir: str | Path) -> Path:
     site_root.mkdir(parents=True)
 
     web_root = ROOT / 'web'
-    for filename in ('index.html', 'app.js', 'styles.css', 'favicon.svg'):
+    for filename in ('index.html', 'app.js', 'styles.css', 'realtime-config.js', 'realtime.js', 'favicon.svg'):
         shutil.copy2(web_root / filename, site_root / filename)
 
     for name, source in (

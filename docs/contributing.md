@@ -81,8 +81,10 @@ request, plus smoke runs of all three shipped presets (including a Draconian Mea
 ## Conventions
 
 - Pure Python for scripts; no new runtime dependencies without discussion (see `requirements.txt`).
-- The Lab is static and offline: no network calls at draft time, no stored draft state — picks stay
-  in memory until the user downloads a file.
+- The Lab is static and offline by default: no network calls at draft time. Display names and room
+  metadata live in localStorage; draft picks, bot logs, and deck selections stay in memory until the
+  user downloads a file. The optional Firebase relay (`docs/multiplayer-cloud.md`) is the only
+  exception; keep it disabled unless a deployment explicitly opts in.
 - UI labels and catalogs live in data files (`data/cube_presets.json`, `data/rulesets.json`) rather
   than being hard-coded per interface.
 - Reproducibility matters: seeded behavior must stay reproducible for the same seed, preset, and
