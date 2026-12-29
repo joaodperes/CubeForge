@@ -79,7 +79,7 @@ created without a password and the Lab says so before creation.
         "messages": {
           "$messageId": {
             ".read": "auth != null && (data.parent().child('hostUid').val() === auth.uid || data.parent().child('members').child(auth.uid).val() !== null)",
-            ".write": "auth != null && (data.parent().child('hostUid').val() === auth.uid || (data.parent().child('members').child(auth.uid).val() !== null && newData.child('type').val() === 'leave'))"
+            ".write": "auth != null && (data.parent().child('hostUid').val() === auth.uid || (data.parent().child('members').child(auth.uid).val() !== null && (newData.child('type').val() === 'leave' || newData.child('type').val() === 'pick-request')))"
           }
         }
       }
@@ -110,6 +110,26 @@ Notes:
   boundary. Never paste a service-account key into `realtime-config.js`.
 - Anonymous sign-in does not create an account; clearing site data creates a new
   UID, which is why the host tab should stay open while a draft runs.
+
+## Troubleshooting
+
+When the relay is enabled but something is wrong, the Lab keeps running in
+local-only mode and shows the exact reason in the Lobby. Match the message to
+the fix:
+
+| Lobby message | What to do in the Firebase console |
+| --- | --- |
+| `Firebase config is incomplete: … are required in web/realtime-config.js` | Fill every field in `web/realtime-config.js` (`apiKey`, `authDomain`, `databaseURL`, `projectId`) from the Web app settings and save the deployed site. |
+| `Could not load https://www.gstatic.com/firebasejs/…` | The browser could not reach Google's CDN. Check network access to `www.gstatic.com` on the device running the Lab, then reload. |
+| `Firebase anonymous sign-in failed; enable Anonymous sign-in…` | **Authentication → Sign-in method → Anonymous** → enable, then reload. |
+| `Realtime Database denied access; check the security rules…` | **Realtime Database → Rules** tab: replace the rules with the block from this document and publish. |
+| `That room code is invalid or the room is full.` (join request rejected) | Confirm the room code, and if the request was denied by the rules, re-check the rules block above. |
+
+Each of these is also worth checking after changing the rules: rules only take
+effect when published from the **Rules** tab, and a stale cached site can keep
+showing old behavior — hard-reload (Ctrl/Cmd+Shift+R) once the config or rules
+change. After a successful connection, the Lobby shows no relay notice and the
+room panel tells you the room code is shareable across devices.
 
 ## Known limits
 

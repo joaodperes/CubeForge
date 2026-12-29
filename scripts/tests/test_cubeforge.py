@@ -1890,12 +1890,36 @@ class DraftAndMechanicsTests(unittest.TestCase):
         relay = (ROOT / 'web' / 'realtime.js').read_text(encoding='utf-8')
         index_html = (ROOT / 'web' / 'index.html').read_text(encoding='utf-8')
         docs = (ROOT / 'docs' / 'multiplayer-cloud.md').read_text(encoding='utf-8')
-        self.assertIn('enabled: false', config)
+        app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
+        self.assertIn('enabled: true', config)
+        # The relay is config-driven: it stays off unless this file enables it
+        # and supplies the full web config.
+        for field in ('apiKey', 'authDomain', 'databaseURL', 'projectId'):
+            self.assertIn(field, config)
         self.assertNotIn('firebaseio.com', config)
         self.assertIn('signInAnonymously', relay)
         self.assertIn('joinRequests', relay)
-        self.assertIn('requests', relay)
+        self.assertIn('requestJoin', relay)
         self.assertIn('messages', relay)
+        # Pick requests travel as relay messages; the app never writes the
+        # separate requests/ branch (the documented rules do not cover it).
+        self.assertNotIn('writePickRequest', relay)
+        self.assertNotIn('listenPickRequests', relay)
+        # Password hashing stays with the app; the relay only carries hashes.
+        self.assertNotIn('hashPassword', relay)
+        # Actionable setup errors instead of a silent local-only fallback.
+        self.assertIn('Anonymous sign-in', relay)
+        self.assertIn('PERMISSION_DENIED', relay)
+        self.assertIn('realtime-config.js', relay)
+        # The app no longer assigns handler slots the relay never consumes.
+        self.assertNotIn('state.remote.onMessage', app_js)
+        self.assertNotIn('state.remote.onRoom', app_js)
+        self.assertNotIn('state.remote.onJoinRequest', app_js)
+        # Join-request cleanup must target the room code path that
+        # requestJoin() wrote to, not the room id.
+        self.assertIn('removeJoinRequest(room.code, uid)', app_js)
+        self.assertNotIn('removeJoinRequest(room.id, uid)', app_js)
+        self.assertIn('PERMISSION_DENIED', app_js)
         self.assertIn('realtime-config.js', index_html)
         self.assertIn('realtime.js', index_html)
         self.assertIn('join-room-panel', index_html)
@@ -1903,7 +1927,22 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertIn('Firebase Realtime Database', docs)
         self.assertIn('Anonymous', docs)
         self.assertIn('Realtime Database rules', docs)
-        self.assertIn('Cloud relay unavailable', (ROOT / 'web' / 'app.js').read_text(encoding='utf-8'))
+        # The documented rules must let approved members write the same
+        # message types the app sends, including guest pick requests.
+        self.assertIn('pick-request', docs)
+        self.assertIn('## Troubleshooting', docs)
+        self.assertIn('Cloud relay unavailable', app_js)
+
+    def test_lab_cloud_relay_subscriptions_track_active_room(self):
+        app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
+        relay = (ROOT / 'web' / 'realtime.js').read_text(encoding='utf-8')
+        # One helper owns relay subscriptions so switching or leaving a room
+        # detaches the previous room's listeners instead of leaking them.
+        self.assertIn('function syncRemoteRoom(room)', app_js)
+        self.assertIn('remoteSubscriptionRoom', app_js)
+        self.assertIn('syncRemoteRoom(state.activeRoom)', app_js)
+        self.assertIn('function detachAll()', relay)
+        self.assertIn('detachAll,', relay)
 
     def test_lab_docs_describe_local_multiplayer_rooms(self):
         lab = (ROOT / 'docs' / 'lab.md').read_text(encoding='utf-8')
