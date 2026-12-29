@@ -1898,6 +1898,11 @@ class DraftAndMechanicsTests(unittest.TestCase):
             self.assertIn(field, config)
         self.assertNotIn('firebaseio.com', config)
         self.assertIn('signInAnonymously', relay)
+        # The relay uses the namespaced compat API, so it must load the
+        # compat CDN bundles (the modular bundles expose no
+        # firebase.database()/firebase.auth() namespace).
+        for bundle in ('firebase-app-compat.js', 'firebase-database-compat.js', 'firebase-auth-compat.js'):
+            self.assertIn(bundle, relay)
         self.assertIn('joinRequests', relay)
         self.assertIn('requestJoin', relay)
         self.assertIn('messages', relay)

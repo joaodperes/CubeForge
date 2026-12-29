@@ -64,12 +64,16 @@
       return runtime;
     }
     try {
-      await loadScript(`https://www.gstatic.com/firebasejs/${FIREBASE_VERSION}/firebase-app.js`);
-      await loadScript(`https://www.gstatic.com/firebasejs/${FIREBASE_VERSION}/firebase-database.js`);
-      await loadScript(`https://www.gstatic.com/firebasejs/${FIREBASE_VERSION}/firebase-auth.js`);
+      // Compat bundles implement the namespaced API this file uses
+      // (firebase.database(), firebase.auth(), db.ref(...).on(...)). The
+      // modular bundles only expose the function-based API, so loading
+      // firebase-database.js instead would leave firebase.database undefined.
+      await loadScript(`https://www.gstatic.com/firebasejs/${FIREBASE_VERSION}/firebase-app-compat.js`);
+      await loadScript(`https://www.gstatic.com/firebasejs/${FIREBASE_VERSION}/firebase-database-compat.js`);
+      await loadScript(`https://www.gstatic.com/firebasejs/${FIREBASE_VERSION}/firebase-auth-compat.js`);
       const firebase = window.firebase;
-      if (!firebase || !firebase.database) {
-        throw new Error('The Firebase SDK did not initialize.');
+      if (!firebase || typeof firebase.database !== 'function' || typeof firebase.auth !== 'function') {
+        throw new Error('The Firebase compat SDK did not initialize; check the SDK bundle URLs in web/realtime.js.');
       }
       runtime.app = firebase.initializeApp(firebaseConfig);
       runtime.db = firebase.database();
