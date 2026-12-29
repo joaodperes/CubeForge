@@ -5,6 +5,14 @@
  * as before with localStorage + BroadcastChannel. When enabled it signs the
  * browser in anonymously and mirrors room documents and draft messages through
  * a Firebase Realtime Database so a second device can join the same table.
+ *
+ * The relay is transport only: room documents go to rooms/{roomCode}, join
+ * requests to rooms/{roomCode}/joinRequests/{uid}, and every draft message
+ * (draft-start, draft-event, pick-request, leave, join-approved,
+ * join-declined) to rooms/{roomCode}/messages. The host tab remains the
+ * authority for seats, pack order, and bot picks; nothing here runs draft
+ * logic. Keep the Realtime Database rules from docs/multiplayer-cloud.md in
+ * sync with these paths.
  */
 (function () {
   'use strict';
@@ -23,10 +31,6 @@
     messageListeners: new Map(),
     roomListeners: new Map(),
     joinListeners: new Map(),
-    requestListeners: new Map(),
-    onMessage: null,
-    onRoom: null,
-    onJoinRequest: null,
   };
 
   function loadScript(src) {
@@ -40,15 +44,23 @@
     });
   }
 
+  function relayError(message, cause) {
+    const error = new Error(message);
+    if (cause) error.cause = cause;
+    return error;
+  }
+
   async function init() {
     if (!CONFIG.enabled) {
       runtime.localOnly = true;
       return runtime;
     }
     const firebaseConfig = CONFIG.firebase || {};
-    if (!firebaseConfig.databaseURL) {
+    const missing = ['apiKey', 'authDomain', 'databaseURL', 'projectId']
+      .filter((field) => !String(firebaseConfig[field] || '').trim());
+    if (missing.length) {
       runtime.localOnly = true;
-      runtime.error = new Error('Firebase databaseURL is missing.');
+      runtime.error = relayError(`Firebase config is incomplete: ${missing.join(', ')} are required in web/realtime-config.js.`);
       return runtime;
     }
     try {
@@ -63,12 +75,16 @@
       runtime.db = firebase.database();
       runtime.auth = firebase.auth();
       if (!runtime.auth.currentUser) {
-        await runtime.auth.signInAnonymously();
+        try {
+          await runtime.auth.signInAnonymously();
+        } catch (cause) {
+          throw relayError('Firebase anonymous sign-in failed; enable Anonymous sign-in in the Firebase console (Authentication → Sign-in method).', cause);
+        }
       }
       runtime.uid = runtime.auth.currentUser ? runtime.auth.currentUser.uid : '';
       runtime.ready = Boolean(runtime.uid);
       runtime.localOnly = !runtime.ready;
-      if (!runtime.ready) runtime.error = new Error('Firebase sign-in did not return a user.');
+      if (!runtime.ready) runtime.error = relayError('Firebase sign-in did not return a user.');
       return runtime;
     } catch (error) {
       runtime.localOnly = true;
@@ -80,6 +96,15 @@
 
   function roomRef(roomId) {
     return runtime.db.ref('rooms').child(String(roomId));
+  }
+
+  /* Every Firebase listener below passes an error callback so a rules or
+   * permission problem surfaces as a readable relay error instead of silence. */
+  function describeDatabaseError(error) {
+    if (error && error.code === 'PERMISSION_DENIED') {
+      return relayError('Realtime Database denied access; check the security rules in docs/multiplayer-cloud.md.', error);
+    }
+    return relayError(`Cloud relay error: ${(error && error.message) || 'unknown Firebase error'}.`, error);
   }
 
   function send(roomId, message) {
@@ -103,6 +128,8 @@
     const handle = ref.on('child_added', (snapshot) => {
       const value = snapshot.val();
       if (value && typeof handler === 'function') handler(value);
+    }, (error) => {
+      runtime.error = describeDatabaseError(error);
     });
     runtime.messageListeners.set(roomId, handle);
     return true;
@@ -116,11 +143,19 @@
     runtime.messageListeners.delete(roomId);
   }
 
+  function detachAll() {
+    for (const roomId of Array.from(runtime.messageListeners.keys())) unlisten(roomId);
+    for (const roomId of Array.from(runtime.roomListeners.keys())) unsubscribeRoom(roomId);
+    for (const roomId of Array.from(runtime.joinListeners.keys())) unlistenJoinRequests(roomId);
+  }
+
   function subscribeRoom(roomId, handler) {
     if (!runtime.ready || !roomId) return false;
     unsubscribeRoom(roomId);
     const handle = roomRef(roomId).on('value', (snapshot) => {
       if (typeof handler === 'function') handler(roomId, snapshot.exists() ? snapshot.val() : null);
+    }, (error) => {
+      runtime.error = describeDatabaseError(error);
     });
     runtime.roomListeners.set(roomId, handle);
     return true;
@@ -157,7 +192,7 @@
   }
 
   function requestJoin(roomId, passwordHash, name, clientId) {
-    if (!runtime.ready || !roomId) return Promise.reject(new Error('Relay not ready.'));
+    if (!runtime.ready || !roomId) return Promise.reject(relayError('Relay not ready.'));
     return roomRef(roomId).child('joinRequests').child(runtime.uid).set({
       name: String(name || ''),
       passwordHash: String(passwordHash || ''),
@@ -174,6 +209,8 @@
       const value = snapshot.val() || {};
       const list = Object.keys(value).map((key) => ({ uid: key, ...value[key] }));
       if (typeof handler === 'function') handler(roomId, list);
+    }, (error) => {
+      runtime.error = describeDatabaseError(error);
     });
     runtime.joinListeners.set(roomId, handle);
     return true;
@@ -197,53 +234,12 @@
     }
   }
 
-  function writePickRequest(roomId, seatIndex, cardIndex, clientId) {
-    if (!runtime.ready || !roomId) return false;
-    try {
-      roomRef(roomId).child('requests').child(String(seatIndex)).set({
-        cardIndex: Number(cardIndex),
-        clientId: String(clientId || ''),
-        at: Date.now(),
-      });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  function listenPickRequests(roomId, handler) {
-    if (!runtime.ready || !roomId) return false;
-    unlistenPickRequests(roomId);
-    const ref = roomRef(roomId).child('requests');
-    const handle = ref.on('value', (snapshot) => {
-      const value = snapshot.val() || {};
-      const list = Object.keys(value).map((key) => ({ seat: Number(key), ...value[key] }));
-      if (typeof handler === 'function') handler(list);
-    });
-    runtime.requestListeners.set(roomId, handle);
-    return true;
-  }
-
-  function unlistenPickRequests(roomId) {
-    const handle = runtime.requestListeners.get(roomId);
-    if (handle && runtime.db) {
-      try { runtime.db.ref('rooms').child(String(roomId)).child('requests').off('value', handle); } catch { /* ignore */ }
-    }
-    runtime.requestListeners.delete(roomId);
-  }
-
-  async function hashPassword(value) {
-    if (!window.crypto || !window.crypto.subtle || typeof TextEncoder === 'undefined') throw new Error('Password hashing is unavailable.');
-    const bytes = new TextEncoder().encode(String(value || ''));
-    const digest = await window.crypto.subtle.digest('SHA-256', bytes);
-    return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, '0')).join('');
-  }
-
   window.CubeForgeRealtime = {
     init,
     send,
     listen,
     unlisten,
+    detachAll,
     subscribeRoom,
     unsubscribeRoom,
     writeRoom,
@@ -252,10 +248,6 @@
     listenJoinRequests,
     unlistenJoinRequests,
     removeJoinRequest,
-    writePickRequest,
-    listenPickRequests,
-    unlistenPickRequests,
-    hashPassword,
     isRemote: () => !runtime.localOnly,
     get uid() { return runtime.uid; },
     get error() { return runtime.error; },

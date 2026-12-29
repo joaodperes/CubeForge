@@ -618,6 +618,7 @@
       state.activeRoom = null;
       state.mySeat = -1;
     }
+    syncRemoteRoom(state.activeRoom);
     renderLobby();
   }
 
@@ -634,6 +635,7 @@
       state.activeRoom = null;
       state.mySeat = -1;
     }
+    syncRemoteRoom(state.activeRoom);
     renderLobby();
   }
 
@@ -744,9 +746,7 @@
     if (state.mySeat < 0 && room.members && room.members[uid]) {
       state.mySeat = Number(room.members[uid].seat) || 0;
     }
-    if (state.remote && !state.remote.localOnly && typeof state.remote.listen === 'function') {
-      try { state.remote.listen(room.code || room.id, handleRoomMessage); } catch { /* relay unavailable */ }
-    }
+    syncRemoteRoom(room);
     state.joinStatus = '';
     state.joinStatusTone = '';
     renderLobby();
@@ -765,11 +765,49 @@
     if (!window.CubeForgeRealtime) return null;
     state.remote = await window.CubeForgeRealtime.init();
     if (state.remote && !state.remote.localOnly) {
-      state.remote.onMessage = handleRoomMessage;
-      state.remote.onRoom = handleRemoteRoom;
-      state.remote.onJoinRequest = handleRemoteJoinRequests;
+      syncRemoteRoom(state.activeRoom);
     }
     return state.remote;
+  }
+
+  function relayNotice() {
+    if (!state.remote || state.remote.localOnly) {
+      if (state.remote && state.remote.error) {
+        setLobbyNotice(`Cloud relay unavailable: ${state.remote.error.message} Rooms stay local-only until this is fixed.`, 'error');
+      }
+      return;
+    }
+  }
+
+  /* Attach exactly the relay subscriptions the active room needs: message
+   * traffic for everyone, join-request polling for a host in a lobby. Any
+   * subscription for another room is detached so a stale listener cannot
+   * deliver another room's messages. */
+  function syncRemoteRoom(room) {
+    const remote = state.remote;
+    if (!remote || remote.localOnly || !room) {
+      if (remote && typeof remote.detachAll === 'function') remote.detachAll();
+      state.remoteSubscriptionRoom = '';
+      return;
+    }
+    const roomKey = room.code || room.id;
+    if (state.remoteSubscriptionRoom && state.remoteSubscriptionRoom !== roomKey) {
+      remote.unlisten(state.remoteSubscriptionRoom);
+      remote.unsubscribeRoom(state.remoteSubscriptionRoom);
+      remote.unlistenJoinRequests(state.remoteSubscriptionRoom);
+    }
+    state.remoteSubscriptionRoom = roomKey;
+    if (typeof remote.listen === 'function') {
+      try { remote.listen(roomKey, handleRoomMessage); } catch { /* relay unavailable */ }
+    }
+    if (typeof remote.subscribeRoom === 'function') {
+      try { remote.subscribeRoom(roomKey, handleRemoteRoom); } catch { /* relay unavailable */ }
+    }
+    if (isHost(room) && room.status === 'lobby' && typeof remote.listenJoinRequests === 'function') {
+      try { remote.listenJoinRequests(roomKey, handleRemoteJoinRequests); } catch { /* relay unavailable */ }
+    } else {
+      remote.unlistenJoinRequests(roomKey);
+    }
   }
 
   async function requestRemoteJoin() {
@@ -786,7 +824,9 @@
       remote = null;
     }
     if (!remote || remote.localOnly) {
-      setJoinStatus('Cloud rooms are not configured for this site.', 'error');
+      setJoinStatus(remote && remote.error
+        ? `Cloud relay unavailable: ${remote.error.message}`
+        : 'Cloud rooms are not configured for this site.', 'error');
       return;
     }
     state.remote = remote;
@@ -806,8 +846,12 @@
       setJoinStatus('Request sent. Waiting for the host to approve.');
       renderJoinStatus();
       await state.remote.requestJoin(roomId, passwordHash, state.displayName, getClientId());
-    } catch {
-      setJoinStatus('That room code is invalid or the room is full.', 'error');
+    } catch (error) {
+      if (error && error.code === 'PERMISSION_DENIED') {
+        setJoinStatus('The relay security rules rejected this request; check the rules in docs/multiplayer-cloud.md.', 'error');
+      } else {
+        setJoinStatus('That room code is invalid or the room is full.', 'error');
+      }
       renderJoinStatus();
     }
   }
@@ -818,7 +862,7 @@
     if (!room || !isHost(room) || room.status !== 'lobby' || !request) return;
     if (room.passwordHash && request.passwordHash !== room.passwordHash) {
       postRoomMessage({ type: 'join-declined', roomId: room.id, uid });
-      state.remote && state.remote.removeJoinRequest(room.id, uid);
+      state.remote && state.remote.removeJoinRequest(room.code, uid);
       state.pendingJoins = state.pendingJoins.filter(item => item.uid !== uid);
       setLobbyNotice('That password did not match the room.', 'error');
       renderLobby();
@@ -845,7 +889,7 @@
     persistRooms();
     broadcastRoom(room);
     postRoomMessage({ type: 'join-approved', roomId: room.id, uid, seat: seatIndex });
-    if (state.remote && !state.remote.localOnly) state.remote.removeJoinRequest(room.id, uid);
+    if (state.remote && !state.remote.localOnly) state.remote.removeJoinRequest(room.code, uid);
     renderLobby();
     setLobbyNotice(`${seat.name || 'Player'} joined the room.`, 'good');
   }
@@ -855,7 +899,7 @@
     if (!room || !isHost(room)) return;
     state.pendingJoins = state.pendingJoins.filter(item => item.uid !== uid);
     postRoomMessage({ type: 'join-declined', roomId: room.id, uid });
-    if (state.remote && !state.remote.localOnly) state.remote.removeJoinRequest(room.id, uid);
+    if (state.remote && !state.remote.localOnly) state.remote.removeJoinRequest(room.code, uid);
     renderLobby();
   }
 
@@ -929,9 +973,13 @@
     elements.roomPasswordInput.value = '';
     switchTab('lobby-view');
     renderLobby();
-    setLobbyNotice(state.remote && !state.remote.localOnly
-      ? `Room ${room.code} created. Share this code; a player on another device can request to join.`
-      : `Room ${room.code} created. Open another tab to join it.`, 'good');
+    if (state.remote && !state.remote.localOnly) {
+      setLobbyNotice(`Room ${room.code} created. Share this code; a player on another device can request to join.`, 'good');
+    } else if (state.remote && state.remote.error) {
+      setLobbyNotice(`Room ${room.code} created, but the cloud relay is unavailable (${state.remote.error.message}) — this room stays local-only until the relay is fixed.`, 'error');
+    } else {
+      setLobbyNotice(`Room ${room.code} created. Open another tab to join it.`, 'good');
+    }
   }
 
   function leaveRoom() {
@@ -977,6 +1025,7 @@
     state.mySeat = -1;
     clearDraftState();
     setShapeControlsDisabled(false);
+    syncRemoteRoom(state.activeRoom);
     renderLobby();
     setLobbyNotice(wasHost ? 'You left the room; hosting passed to another player.' : 'You left the room.', '');
   }
@@ -1235,12 +1284,7 @@
     }
     if (elements.copyRoomCode) elements.copyRoomCode.disabled = false;
     if (elements.leaveRoom) elements.leaveRoom.disabled = room.status === 'draft';
-    if (state.remote && !state.remote.localOnly && typeof state.remote.listen === 'function') {
-      try { state.remote.listen(room.code || room.id, handleRoomMessage); } catch { /* relay unavailable */ }
-    }
-    if (isHost(room) && room.status === 'lobby' && state.remote && !state.remote.localOnly && typeof state.remote.listenJoinRequests === 'function') {
-      try { state.remote.listenJoinRequests(room.code || room.id, handleRemoteJoinRequests); } catch { /* relay unavailable */ }
-    }
+    syncRemoteRoom(room);
     renderSeatGrid(room);
     updateStartRoomButton(room);
   }
@@ -1964,15 +2008,9 @@
         state.remote = null;
       }
       if (state.remote && !state.remote.localOnly) {
-        state.remote.onMessage = handleRoomMessage;
-        state.remote.onRoom = handleRemoteRoom;
-        state.remote.onJoinRequest = handleRemoteJoinRequests;
-        if (state.activeRoom) {
-          try { state.remote.subscribeRoom(state.activeRoom.code || state.activeRoom.id, handleRemoteRoom); } catch { /* relay unavailable */ }
-        }
-      } else if (state.remote && state.remote.error) {
-        setLobbyNotice('Cloud relay unavailable; rooms stay local.', 'error');
+        syncRemoteRoom(state.activeRoom);
       }
+      relayNotice();
     }
     postRoomMessage({ type: 'rooms-request' });
     renderLobby();
