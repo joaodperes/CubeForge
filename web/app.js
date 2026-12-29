@@ -33,11 +33,12 @@
     numPacksField: $('#num-packs-field'),
     fillTokensToggle: $('#fill-tokens-toggle'),
     fillTokensField: $('#fill-tokens-field'),
-    players: $('#players-select'),
     seed: $('#seed-input'),
     assignmentModeField: $('#assignment-mode-field'),
     asDesignedToggle: $('#as-designed-toggle'),
-    start: $('#start-draft'),
+    draftTab: $('#draft-tab'),
+    pickTimer: $('#pick-timer'),
+    disconnectPanel: $('#disconnect-panel'),
     infoDraftHeading: $('#info-draft-heading'),
     infoDraftShape: $('#info-draft-shape'),
     infoStatRounds: $('#info-stat-rounds'),
@@ -48,7 +49,6 @@
     deckTab: $('#deckbuilder-tab'),
     contentsSummary: $('#contents-summary'),
     contentsPresetTitle: $('#contents-preset-title'),
-    contentsDescription: $('#contents-description'),
     contentsSearch: $('#contents-search'),
     contentsCount: $('#contents-count'),
     contentsList: $('#cube-contents-list'),
@@ -78,7 +78,6 @@
     previewLinked: $('#preview-linked'),
     previewLinkedList: $('#preview-linked-list'),
     lobbyNotice: $('#lobby-notice'),
-    relayNoticeText: $('#relay-notice-text'),
     activeRoomPanel: $('#active-room-panel'),
     roomCreationPanel: $('#room-creation-panel'),
     roomTitle: $('#room-title'),
@@ -88,11 +87,6 @@
     roomConfigSummaryNew: $('#room-config-summary-new'),
     copyRoomCode: $('#copy-room-code'),
     leaveRoom: $('#leave-room'),
-    joinRoomPanel: $('#join-room-panel'),
-    joinRoomCode: $('#join-room-code'),
-    joinRoomPassword: $('#join-room-password'),
-    joinRoomSubmit: $('#join-room-submit'),
-    joinRoomStatus: $('#join-room-status'),
     pendingJoins: $('#pending-joins'),
     seatCountMinus: $('#seat-count-minus'),
     seatCountPlus: $('#seat-count-plus'),
@@ -193,9 +187,13 @@
     roomChannel: null,
     remote: null,
     pendingJoins: [],
-    joinStatus: '',
-    joinStatusTone: '',
-    joinRequest: null,
+    presence: {},
+    resync: null,
+    pickTimer: null,
+    presenceTimer: null,
+    resyncPollTimer: null,
+    lastAlertedTurn: '',
+    audioContext: null,
   };
 
   function picksPerPlayer() {
@@ -567,6 +565,50 @@
       case 'pick-request':
         handlePickRequest(message);
         break;
+      case 'presence': {
+        if (!state.activeRoom || state.activeRoom.id !== message.roomId) return;
+        const seatIndex = Number(message.seat);
+        if (Number.isInteger(seatIndex)) state.presence[seatIndex] = Number(message.ts) || Date.now();
+        break;
+      }
+      case 'resync-vote': {
+        if (!state.activeRoom || state.activeRoom.id !== message.roomId || !state.draftSeats.length) return;
+        const seatIndex = Number(message.seat);
+        if (!Number.isInteger(seatIndex)) return;
+        if (!state.resync || state.resync.seat !== seatIndex) {
+          state.resync = {
+            seat: seatIndex,
+            votes: { wait: new Set(), replace: new Set() },
+            deadline: Number(message.deadline) || (Date.now() + RESYNC_VOTE_MS),
+            round: Number(message.round) || 1,
+          };
+        }
+        if (message.decision === 'wait' || message.decision === 'replace') {
+          state.resync.votes[message.decision].add(String(message.clientId || 'remote'));
+        }
+        if (isHost(state.activeRoom)) checkResyncMajority();
+        renderDisconnectPanel();
+        break;
+      }
+      case 'resync-resolved': {
+        if (!state.activeRoom || state.activeRoom.id !== message.roomId) return;
+        if (state.resync && state.resync.seat === Number(message.seat)) {
+          state.resync = null;
+          renderDisconnectPanel();
+        }
+        if (message.decision === 'replace' && isHost(state.activeRoom)) {
+          applyResyncReplace(Number(message.seat));
+        }
+        break;
+      }
+      case 'resync-clear': {
+        if (!state.activeRoom || state.activeRoom.id !== message.roomId) return;
+        if (state.resync) {
+          state.resync = null;
+          renderDisconnectPanel();
+        }
+        break;
+      }
       case 'leave':
         handleLeaveMessage(message);
         break;
@@ -575,7 +617,7 @@
         break;
       case 'join-declined':
         if (message.uid && state.remote && state.remote.uid === message.uid) {
-          setJoinStatus('The host declined the join request.', 'error');
+          setLobbyNotice('The host declined the join request.', 'error');
         }
         break;
       default:
@@ -637,6 +679,31 @@
       state.mySeat = -1;
     }
     syncRemoteRoom(state.activeRoom);
+    renderLobby();
+  }
+
+  /* Auto-delete rooms where every human player has left, regardless of
+   * state. A room with only AI (or empty) seats has no one to draft with, so
+   * it is removed from the list and storage. The host tab runs this after any
+   * seat change; other tabs pick the deletion up through the room channel. */
+  function pruneEmptyRooms() {
+    const empty = state.rooms.filter(room => !room.seats.some(seat => seat.state === 'human'));
+    if (!empty.length) return;
+    for (const room of empty) {
+      const index = state.rooms.findIndex(item => item.id === room.id);
+      if (index < 0) continue;
+      state.rooms.splice(index, 1);
+      postRoomMessage({ type: 'room-remove', roomId: room.id });
+      if (state.remote && !state.remote.localOnly && isHost(room) && typeof state.remote.deleteRoom === 'function') {
+        try { state.remote.deleteRoom(room.code || room.id); } catch { /* relay unavailable */ }
+      }
+      if (state.activeRoom && state.activeRoom.id === room.id) {
+        state.activeRoom = null;
+        state.mySeat = -1;
+      }
+    }
+    if (!state.activeRoom) syncRemoteRoom(null);
+    persistRooms();
     renderLobby();
   }
 
@@ -748,8 +815,6 @@
       state.mySeat = Number(room.members[uid].seat) || 0;
     }
     syncRemoteRoom(room);
-    state.joinStatus = '';
-    state.joinStatusTone = '';
     renderLobby();
   }
 
@@ -769,28 +834,6 @@
       syncRemoteRoom(state.activeRoom);
     }
     return state.remote;
-  }
-
-  function relayNotice() {
-    if (!state.remote || state.remote.localOnly) {
-      if (state.remote && state.remote.error) {
-        setLobbyNotice(`Cloud relay unavailable: ${state.remote.error.message} Rooms stay local-only until this is fixed.`, 'error');
-      }
-      return;
-    }
-  }
-
-  /* The header card is the single privacy/relay statement; keep its copy in
-   * sync with the actual relay state so it never claims "local-only" while
-   * the Firebase relay is connected. */
-  function updateRoomPrivacyNotice() {
-    const holder = elements.relayNoticeText;
-    if (!holder) return;
-    if (state.remote && !state.remote.localOnly) {
-      holder.innerHTML = '<strong>Rooms sync across devices</strong><br>Room details mirror to your Firebase relay so another device can join. Draft picks stay in the browser tab.';
-    } else {
-      holder.innerHTML = '<strong>Local-first rooms</strong><br>Room details stay in this browser. Open another tab or window to join the same room.';
-    }
   }
 
   /* Attach exactly the relay subscriptions the active room needs: message
@@ -821,52 +864,6 @@
       try { remote.listenJoinRequests(roomKey, handleRemoteJoinRequests); } catch { /* relay unavailable */ }
     } else {
       remote.unlistenJoinRequests(roomKey);
-    }
-  }
-
-  async function requestRemoteJoin() {
-    const roomId = String(elements.joinRoomCode ? elements.joinRoomCode.value : '').trim().toUpperCase();
-    const password = String(elements.joinRoomPassword ? elements.joinRoomPassword.value : '');
-    if (!roomId) {
-      setJoinStatus('Enter the room code the host shared.', 'error');
-      return;
-    }
-    let remote = null;
-    try {
-      remote = await ensureRemote();
-    } catch {
-      remote = null;
-    }
-    if (!remote || remote.localOnly) {
-      setJoinStatus(remote && remote.error
-        ? `Cloud relay unavailable: ${remote.error.message}`
-        : 'Cloud rooms are not configured for this site.', 'error');
-      return;
-    }
-    state.remote = remote;
-    if (!state.displayName) {
-      const name = await ensureDisplayName();
-      if (!name) return;
-    }
-    try {
-      const passwordHash = password ? await hashRoomPassword(password) : '';
-      state.joinRequest = { roomId, status: 'pending' };
-      if (typeof state.remote.subscribeRoom === 'function') {
-        try { state.remote.subscribeRoom(roomId, handleRemoteRoom); } catch { /* relay unavailable */ }
-      }
-      if (typeof state.remote.listen === 'function') {
-        try { state.remote.listen(roomId, handleRoomMessage); } catch { /* relay unavailable */ }
-      }
-      setJoinStatus('Request sent. Waiting for the host to approve.');
-      renderJoinStatus();
-      await state.remote.requestJoin(roomId, passwordHash, state.displayName, getClientId());
-    } catch (error) {
-      if (error && error.code === 'PERMISSION_DENIED') {
-        setJoinStatus('The relay security rules rejected this request; check the rules in docs/multiplayer-cloud.md.', 'error');
-      } else {
-        setJoinStatus('That room code is invalid or the room is full.', 'error');
-      }
-      renderJoinStatus();
     }
   }
 
@@ -1049,10 +1046,6 @@
     if (!room || !isHost(room) || room.status !== 'lobby') return;
     const seat = roomSeatAt(room, seatIndex);
     if (!seat || !ROOM_STATES.includes(nextState)) return;
-    if (seatIndex === 0 && room.hostId === getClientId() && nextState !== 'human') {
-      setLobbyNotice('The host seat stays human. Add another seat for a second player.', 'error');
-      return;
-    }
     if (seat.clientId && nextState !== 'human' && !window.confirm(`Remove ${seat.name || 'this player'} from the seat?`)) {
       return;
     }
@@ -1136,6 +1129,7 @@
   }
 
   function renderRoomList() {
+    pruneEmptyRooms();
     const openRooms = state.rooms
       .filter(room => room.status === 'lobby')
       .sort((left, right) => right.updatedAt - left.updatedAt);
@@ -1215,8 +1209,7 @@
         select.append(option);
       }
       select.value = seat.state;
-      const editable = isHost(room) && room.status === 'lobby'
-        && !(index === 0 && room.hostId === getClientId());
+      const editable = isHost(room) && room.status === 'lobby';
       select.disabled = !editable;
       select.addEventListener('change', () => setSeatState(index, select.value));
       card.append(select);
@@ -1229,7 +1222,7 @@
       } else {
         detail.textContent = 'Not used in this draft';
       }
-      if (index === 0 && room.hostId === getClientId()) detail.textContent = 'Host seat — stays human';
+      if (index === 0 && room.hostId === getClientId()) detail.textContent = 'Host seat — controls the room';
       card.append(detail);
       elements.seatGrid.append(card);
     });
@@ -1293,7 +1286,7 @@
     if (elements.seatMaxValue) elements.seatMaxValue.textContent = String(room.maxSeats || roomMaxSeats());
     if (elements.seatHelper) {
       elements.seatHelper.textContent = isHost(room)
-        ? 'Set each seat to off, AI, or human. The host seat stays human.'
+        ? 'Set each seat to Off, AI, or Human. The host runs the table.'
         : 'The host controls seat states.';
     }
     if (elements.copyRoomCode) elements.copyRoomCode.disabled = false;
@@ -1307,15 +1300,13 @@
     const room = state.activeRoom;
     if (elements.activeRoomPanel) elements.activeRoomPanel.hidden = !room;
     if (elements.roomCreationPanel) elements.roomCreationPanel.hidden = Boolean(room);
-    if (elements.joinRoomPanel) elements.joinRoomPanel.hidden = Boolean(room);
+    if (elements.draftTab) elements.draftTab.hidden = !room;
     renderRoomList();
     if (room) renderActiveRoom(room);
     else populateRoomSeatCount();
     renderPendingJoins();
-    renderJoinStatus();
     updateRoomCreationSummary();
     updatePlayerNameUi();
-    updateRoomPrivacyNotice();
   }
 
   function renderPendingJoins() {
@@ -1348,18 +1339,6 @@
     }
   }
 
-  function setJoinStatus(text, tone = '') {
-    state.joinStatus = text;
-    state.joinStatusTone = tone;
-    renderJoinStatus();
-  }
-
-  function renderJoinStatus() {
-    if (!elements.joinRoomStatus) return;
-    elements.joinRoomStatus.textContent = state.joinStatus;
-    elements.joinRoomStatus.className = state.joinStatusTone ? `helper-text ${state.joinStatusTone}` : 'helper-text';
-  }
-
   function openLobby() {
     switchTab('lobby-view');
     renderLobby();
@@ -1381,6 +1360,12 @@
     state.finished = false;
     draftFinishedAnnounced = false;
     state.mySeat = -1;
+    clearPickTimer();
+    stopPresenceHeartbeat();
+    stopResyncPolling();
+    state.resync = null;
+    state.presence = {};
+    elements.disconnectPanel.hidden = true;
     elements.draftExports.hidden = true;
     elements.deckTab.hidden = true;
     elements.openDeckbuilder.hidden = true;
@@ -1886,36 +1871,10 @@
   }
 
   function updatePlayerOptions() {
-    const picks = Math.max(1, picksPerPlayer());
-    const cubeMax = Math.floor(state.pool.length / picks);
-    // The ruleset cap only tightens the cube-size limit; without a stored cap the
-    // classic 10-seat UI ceiling applies.
-    const uiCeiling = state.rulesetMaxPlayers ?? 10;
-    const maxPlayers = Math.min(cubeMax, uiCeiling);
-    const previous = Number(elements.players.value);
-    const options = [];
-    for (let value = 2; value <= maxPlayers; value += 1) {
-      const option = document.createElement('option');
-      option.value = String(value);
-      option.textContent = `${value} players`;
-      options.push(option);
-    }
-    if (!options.length) {
-      const option = document.createElement('option');
-      option.value = '';
-      option.textContent = 'Not enough cards';
-      option.disabled = true;
-      options.push(option);
-      elements.players.replaceChildren(option);
-      return 0;
-    }
-    elements.players.replaceChildren(...options);
-    if (Number.isFinite(previous) && previous >= 2 && previous <= maxPlayers) {
-      elements.players.value = String(previous);
-    } else {
-      elements.players.value = String(Math.max(2, Math.min(4, maxPlayers)));
-    }
-    return maxPlayers;
+    // The per-room seat count select is the single source of player count; the
+    // cube-size ceiling is derived from the loaded pool and ruleset.
+    populateRoomSeatCount();
+    return roomMaxSeats();
   }
 
   async function fetchStaticJson(filename) {
@@ -2025,9 +1984,7 @@
       if (state.remote && !state.remote.localOnly) {
         syncRemoteRoom(state.activeRoom);
       }
-      relayNotice();
     }
-    updateRoomPrivacyNotice();
     postRoomMessage({ type: 'rooms-request' });
     renderLobby();
     try {
@@ -2077,14 +2034,14 @@
       await loadPreset(initialPreset.name);
       renderLobby();
     } catch (error) {
-      elements.start.disabled = true;
       setNotice(elements.loadStatus, `Could not initialize the static Lab (${error.message}). Rebuild and serve the site over HTTP.`, 'error');
     }
+    const initialView = viewFromHash();
+    if (initialView) switchTab(initialView, { fromHash: true });
   }
 
   async function loadPreset(preset) {
     state.preset = preset;
-    elements.start.disabled = true;
     setNotice(elements.loadStatus, `Loading the ${preset} card pool…`);
     try {
       const response = await fetch(`./data/${encodeURIComponent(preset)}.json`, { cache: 'no-store' });
@@ -2098,7 +2055,6 @@
       elements.asDesignedToggle.checked = state.asDesignedAvailable;
       updateRulesetDisplays();
       const maxPlayers = updatePlayerOptions();
-      elements.start.disabled = false;
       const presetLabel = state.presetCatalog.get(preset)?.displayName || preset;
       setNotice(
         elements.loadStatus,
@@ -2128,7 +2084,6 @@
     const presetDetails = state.presetCatalog.get(state.preset);
     const presetLabel = presetDetails?.displayName || state.preset;
     elements.contentsPresetTitle.textContent = presetLabel;
-    elements.contentsDescription.textContent = presetDetails?.description || '';
 
     const byHouse = new Map();
     const draftCards = state.pool.filter((card) => !card.isToken);
@@ -2501,8 +2456,13 @@
   }
 
   function startDraft() {
-    // Starting a draft now means entering a room lobby; the host starts the
-    // actual draft from the room controls once every seat is filled.
+    // The Draft tab is only offered once a room exists. With a draft already
+    // running it jumps straight to it; otherwise it opens the lobby, where the
+    // host starts the draft from the room controls.
+    if (state.draftSeats.length && !state.finished) {
+      switchTab('draft-view');
+      return;
+    }
     openLobby();
   }
 
@@ -2532,9 +2492,7 @@
       asDesigned: Boolean(rawConfig.asDesigned),
     };
     if (!state.data || state.preset !== config.preset) {
-      elements.start.disabled = true;
       await loadPreset(config.preset);
-      elements.start.disabled = false;
     }
     if (!state.data || !state.pool.length) {
       setLobbyNotice('Could not load the selected cube for this room.', 'error');
@@ -2604,6 +2562,8 @@
     setShapeControlsDisabled(true);
     switchTab('draft-view');
     renderDraft();
+    startPresenceHeartbeat();
+    startResyncPolling();
     const modeSummary = state.draftConfig.asDesigned
       ? 'as-designed variable assignments'
       : 'seeded randomized variable assignments';
@@ -2697,6 +2657,8 @@
       setShapeControlsDisabled(true);
       switchTab('draft-view');
       renderDraft();
+      startPresenceHeartbeat();
+      startResyncPolling();
       setLobbyNotice('Draft in progress. AI seats pick automatically; human seats wait for their turn.', '');
     } catch (error) {
       setLobbyNotice(`Could not join the running draft (${error.message}).`, 'error');
@@ -2987,6 +2949,7 @@
     elements.turnBannerNote.textContent = canPickForSeat(seatIndex)
       ? 'Pick one card from this pack.'
       : seat.state === 'ai' ? 'Working…' : 'Waiting for this player in another tab.';
+    alertNewPick();
   }
 
   function renderDraftRoster() {
@@ -3019,6 +2982,333 @@
     renderPickSummary();
     renderTurnBanner();
     renderDraftRoster();
+    renderDisconnectPanel();
+    startPickTimer();
+  }
+
+  /* ---------- Pick timer ----------
+   * Every human pick gets a countdown. The longer the remaining card pool,
+   * the longer the timer; it bottoms out at five seconds when one card is
+   * left. On expiry the pick is made automatically from the first card of
+   * the pack (for the tab that can pick that seat). */
+  function remainingPoolCards() {
+    return state.packs.reduce((total, pack) => total + (pack?.length || 0), 0);
+  }
+
+  function pickTimeLimitSeconds() {
+    return Math.min(60, Math.max(5, 5 + Math.ceil(remainingPoolCards() / 4)));
+  }
+
+  function clearPickTimer() {
+    if (state.pickTimer?.timeoutId) window.clearTimeout(state.pickTimer.timeoutId);
+    state.pickTimer = null;
+    if (elements.pickTimer) elements.pickTimer.hidden = true;
+  }
+
+  function startPickTimer() {
+    clearPickTimer();
+    if (!state.draftSeats.length || state.finished) return;
+    const seatIndex = activeSeatIndex();
+    if (seatStateAt(seatIndex) !== 'human') return;
+    const seconds = pickTimeLimitSeconds();
+    state.pickTimer = { seatIndex, seconds, remaining: seconds, timeoutId: null };
+    if (!elements.pickTimer) return;
+    elements.pickTimer.hidden = false;
+    const tick = () => {
+      const timer = state.pickTimer;
+      if (!timer || timer.seatIndex !== seatIndex) return;
+      timer.remaining -= 1;
+      if (elements.pickTimer) {
+        elements.pickTimer.textContent = `Pick timer · ${Math.max(0, timer.remaining)}s`;
+      }
+      if (timer.remaining <= 0) {
+        state.pickTimer = null;
+        if (elements.pickTimer) elements.pickTimer.textContent = 'Time is up — picking automatically';
+        if (canPickForSeat(seatIndex)) {
+          pickCard(0);
+        } else {
+          // The seat belongs to another tab; its own timer drives the pick.
+          startPickTimer();
+        }
+        return;
+      }
+      timer.timeoutId = window.setTimeout(tick, 1000);
+    };
+    state.pickTimer.timeoutId = window.setTimeout(tick, 1000);
+  }
+
+  /* ---------- New-pick alert (flash + soft sound) ----------
+   * When a draft event makes it the local player's turn and this browser tab
+   * is not focused, the page flashes and (when possible) plays a soft chime.
+   * Sound is best-effort: if the audio context cannot start, the flash alone
+   * is delivered and no sound is played at all. */
+  function playPickChime() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!state.audioContext) state.audioContext = new Ctx();
+      const ctx = state.audioContext;
+      if (ctx.state === 'suspended') ctx.resume();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 660;
+      gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.08, ctx.currentTime + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.45);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.5);
+    } catch {
+      /* flash alone */
+    }
+  }
+
+  function alertNewPick() {
+    if (!state.draftSeats.length || state.finished) return;
+    const seatIndex = activeSeatIndex();
+    if (!canPickForSeat(seatIndex)) return;
+    const key = `${state.round}:${state.pick}:${seatIndex}`;
+    if (state.lastAlertedTurn === key) return;
+    state.lastAlertedTurn = key;
+    if (document.visibilityState !== 'hidden') return;
+    document.body.classList.add('pick-alert');
+    window.setTimeout(() => document.body.classList.remove('pick-alert'), 1500);
+    playPickChime();
+  }
+
+  /* ---------- Disconnect resync ----------
+   * While a draft runs, every client posts a presence heartbeat for its seat.
+   * The host watches the human seats; when one goes silent (the player
+   * closed the tab or lost the room), the host opens a resync vote: the
+   * players still present choose to wait or replace the missing seat with a
+   * bot. A majority +1 vote wins; if no decision lands within a minute, a
+   * fresh vote starts until the draft resumes normally. */
+  const PRESENCE_INTERVAL_MS = 10000;
+  const PRESENCE_TIMEOUT_MS = 35000;
+  const RESYNC_VOTE_MS = 60000;
+
+  function startPresenceHeartbeat() {
+    stopPresenceHeartbeat();
+    if (!state.draftSeats.length || state.finished) return;
+    state.presenceTimer = window.setInterval(() => {
+      if (!state.draftSeats.length || state.finished) return;
+      postRoomMessage({
+        type: 'presence',
+        roomId: state.draftRoomId,
+        seat: state.mySeat,
+        clientId: getClientId(),
+        ts: Date.now(),
+      });
+    }, PRESENCE_INTERVAL_MS);
+  }
+
+  function stopPresenceHeartbeat() {
+    if (state.presenceTimer) {
+      window.clearInterval(state.presenceTimer);
+      state.presenceTimer = null;
+    }
+  }
+
+  function startResyncPolling() {
+    stopResyncPolling();
+    if (!state.draftSeats.length || state.finished) return;
+    state.resyncPollTimer = window.setInterval(() => {
+      const room = state.activeRoom;
+      if (!room || room.id !== state.draftRoomId || !isHost(room) || state.finished) return;
+      const now = Date.now();
+      if (state.resync) {
+        const seatIndex = state.resync.seat;
+        if (seatStateAt(seatIndex) !== 'human') {
+          clearResync();
+          return;
+        }
+        if (now - (state.presence[seatIndex] || 0) <= PRESENCE_TIMEOUT_MS) {
+          // The player came back; let the draft resume normally.
+          clearResync();
+          return;
+        }
+        if (now > state.resync.deadline) {
+          // No majority within the window: start a fresh vote round.
+          state.resync.round += 1;
+          state.resync.votes = { wait: new Set(), replace: new Set() };
+          state.resync.deadline = now + RESYNC_VOTE_MS;
+          broadcastResyncState();
+          renderDisconnectPanel();
+        }
+        return;
+      }
+      for (let seatIndex = 0; seatIndex < state.draftSeats.length; seatIndex += 1) {
+        const seat = state.draftSeats[seatIndex];
+        if (seat.state !== 'human' || seatIndex === state.mySeat) continue;
+        if (now - (state.presence[seatIndex] || 0) > PRESENCE_TIMEOUT_MS) {
+          startResync(seatIndex);
+          break;
+        }
+      }
+    }, 5000);
+  }
+
+  function stopResyncPolling() {
+    if (state.resyncPollTimer) {
+      window.clearInterval(state.resyncPollTimer);
+      state.resyncPollTimer = null;
+    }
+  }
+
+  function startResync(seatIndex) {
+    state.resync = {
+      seat: seatIndex,
+      votes: { wait: new Set(), replace: new Set() },
+      deadline: Date.now() + RESYNC_VOTE_MS,
+      round: 1,
+    };
+    broadcastResyncState();
+    renderDisconnectPanel();
+  }
+
+  function clearResync() {
+    if (!state.resync) return;
+    state.resync = null;
+    broadcastResyncState();
+    renderDisconnectPanel();
+  }
+
+  function broadcastResyncState() {
+    if (!state.resync) {
+      postRoomMessage({ type: 'resync-clear', roomId: state.draftRoomId });
+      return;
+    }
+    postRoomMessage({
+      type: 'resync-vote',
+      roomId: state.draftRoomId,
+      seat: state.resync.seat,
+      round: state.resync.round,
+      deadline: state.resync.deadline,
+      decision: null,
+    });
+  }
+
+  function resyncVoters() {
+    return state.draftSeats.filter((seat, index) => seat.state === 'human' && index !== state.resync?.seat).length;
+  }
+
+  function resyncMajority() {
+    return Math.floor(resyncVoters() / 2) + 1;
+  }
+
+  function voteResync(decision) {
+    if (!state.resync) return;
+    const clientId = getClientId();
+    state.resync.votes[decision].add(clientId);
+    postRoomMessage({
+      type: 'resync-vote',
+      roomId: state.draftRoomId,
+      seat: state.resync.seat,
+      round: state.resync.round,
+      deadline: state.resync.deadline,
+      decision,
+      clientId,
+    });
+    if (isHost(state.activeRoom)) checkResyncMajority();
+    renderDisconnectPanel();
+  }
+
+  function checkResyncMajority() {
+    const resync = state.resync;
+    if (!resync) return;
+    const needed = resyncMajority();
+    if (resync.votes.replace.size >= needed) {
+      resolveResync('replace');
+    } else if (resync.votes.wait.size >= needed) {
+      resolveResync('wait');
+    }
+  }
+
+  function resolveResync(decision) {
+    const resync = state.resync;
+    if (!resync) return;
+    state.resync = null;
+    postRoomMessage({
+      type: 'resync-resolved',
+      roomId: state.draftRoomId,
+      seat: resync.seat,
+      decision,
+    });
+    if (decision === 'replace') {
+      if (isHost(state.activeRoom)) applyResyncReplace(resync.seat);
+    } else {
+      // Wait: the draft stays paused; the poll restarts a fresh vote in a
+      // minute, and the vote resets if the player returns.
+      if (isHost(state.activeRoom)) {
+        state.resync = {
+          seat: resync.seat,
+          votes: { wait: new Set(), replace: new Set() },
+          deadline: Date.now() + RESYNC_VOTE_MS,
+          round: resync.round + 1,
+        };
+        broadcastResyncState();
+      }
+    }
+    renderDisconnectPanel();
+  }
+
+  function applyResyncReplace(seatIndex) {
+    const room = state.activeRoom;
+    const draftSeat = state.draftSeats[seatIndex];
+    if (!room || !draftSeat) return;
+    draftSeat.state = 'ai';
+    draftSeat.name = '';
+    draftSeat.clientId = '';
+    draftSeat.uid = '';
+    const roomSeat = room.seats[seatIndex];
+    if (roomSeat) {
+      roomSeat.state = 'ai';
+      roomSeat.name = '';
+      roomSeat.clientId = '';
+      roomSeat.uid = '';
+      if (roomSeat.uid && room.members) delete room.members[roomSeat.uid];
+    }
+    room.updatedAt = Date.now();
+    room.version += 1;
+    persistRooms();
+    broadcastRoom(room);
+    const applied = [];
+    autoPickFollowingSeats(applied);
+    renderDraft();
+    if (applied.length) broadcastDraftEvent(applied);
+  }
+
+  function renderDisconnectPanel() {
+    const panel = elements.disconnectPanel;
+    if (!panel) return;
+    if (!state.resync || !state.draftSeats.length || state.finished) {
+      panel.hidden = true;
+      panel.replaceChildren();
+      return;
+    }
+    const seatIndex = state.resync.seat;
+    const seat = state.draftSeats[seatIndex];
+    const label = seat?.name || `Player ${seatIndex + 1}`;
+    const voters = resyncVoters();
+    const needed = resyncMajority();
+    panel.hidden = false;
+    panel.replaceChildren();
+    const text = document.createElement('p');
+    text.className = 'disconnect-text';
+    text.textContent = `Seat ${seatIndex + 1} (${label}) went away. Vote to wait or replace them with a bot — ${needed} of ${voters} votes needed.`;
+    panel.append(text);
+    const row = document.createElement('div');
+    row.className = 'disconnect-actions';
+    for (const [decision, label2] of [['wait', 'Wait for the player'], ['replace', 'Replace with a bot']]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = `button ${decision === 'replace' ? 'button-secondary' : 'button-primary'}`;
+      button.textContent = label2;
+      button.addEventListener('click', () => voteResync(decision));
+      row.append(button);
+    }
+    panel.append(row);
   }
 
   function renderPickSummary() {
@@ -3771,7 +4061,20 @@
     elements.preview.setAttribute('aria-hidden', 'true');
   }
 
-  function switchTab(viewId) {
+  function viewFromHash() {
+    const match = /(?:^|[#&])view=([a-z-]+)/.exec(window.location.hash || '');
+    return match ? match[1] : '';
+  }
+
+  function switchTab(viewId, { fromHash = false } = {}) {
+    // While a draft is running, opening another view (Info, Cubes, deckbuilder)
+    // must not navigate away from the draft: the view opens in a new browser
+    // tab instead, leaving the draft tab active.
+    if (state.draftSeats.length && !state.finished && viewId !== 'draft-view' && !fromHash) {
+      const target = `${window.location.pathname}${window.location.search}#view=${viewId}`;
+      window.open(target, '_blank');
+      return;
+    }
     document.querySelectorAll('.tab').forEach((tab) => {
       const active = tab.dataset.tab === viewId;
       tab.classList.toggle('active', active);
@@ -3785,10 +4088,19 @@
     if (viewId === 'contents-view') renderCubeContents();
     if (viewId === 'lobby-view') renderLobby();
     if (viewId === 'draft-view' && state.draftSeats.length) renderDraft();
+    window.history.replaceState(null, '', `#view=${viewId}`);
   }
 
   document.querySelectorAll('.tab').forEach((tab) => {
+    if (tab.dataset.tab === 'draft-view') {
+      tab.addEventListener('click', startDraft);
+      return;
+    }
     tab.addEventListener('click', () => switchTab(tab.dataset.tab));
+  });
+  window.addEventListener('hashchange', () => {
+    const view = viewFromHash();
+    if (view) switchTab(view, { fromHash: true });
   });
   window.addEventListener('storage', (event) => {
     if (event.key !== STORAGE_KEYS.rooms) return;
@@ -3805,7 +4117,6 @@
     }
     renderLobby();
   });
-  elements.start.addEventListener('click', startDraft);
   elements.contentsSearch.addEventListener('input', renderCubeContents);
   elements.openDeckbuilder.addEventListener('click', () => switchTab('deck-view'));
   elements.downloadDraft.addEventListener('click', exportDraft);
@@ -3871,10 +4182,6 @@
   elements.changeNameButton.addEventListener('click', changeDisplayName);
   elements.copyRoomCode.addEventListener('click', copyRoomCode);
   elements.leaveRoom.addEventListener('click', leaveRoom);
-  elements.joinRoomSubmit.addEventListener('click', requestRemoteJoin);
-  elements.joinRoomCode.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') requestRemoteJoin();
-  });
   elements.seatCountMinus.addEventListener('click', () => changeSeatCount(-1));
   elements.seatCountPlus.addEventListener('click', () => changeSeatCount(1));
   elements.startRoomDraft.addEventListener('click', startRoomDraft);

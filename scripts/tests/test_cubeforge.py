@@ -1744,8 +1744,8 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertNotIn('id="support-mode-toggle"', index_html)
         self.assertIn('<h1>CubeForge <span>Lab</span></h1>', index_html)
         self.assertIn('Uncheck to randomize houses, standard and House Enhancements, and Gigantic supports from the seed', index_html)
-        self.assertIn('id="relay-notice"', index_html)
-        self.assertIn('id="relay-notice-text"', index_html)
+        self.assertNotIn('id="relay-notice"', index_html)
+        self.assertNotIn('id="relay-notice-text"', index_html)
         self.assertNotIn('CubeForge is an unofficial fan-made KeyForge drafting tool', index_html)
         self.assertIn('<title>CubeForge Lab</title>', index_html)
         self.assertIn('id="contents-view"', index_html)
@@ -1861,8 +1861,9 @@ class DraftAndMechanicsTests(unittest.TestCase):
             'id="turn-banner"',
             'id="draft-seat-roster"',
             'id="seat-flow-hint"',
-            'id="relay-notice"',
-            'id="relay-notice-text"',
+            'id="draft-tab"',
+            'id="pick-timer"',
+            'id="disconnect-panel"',
         ):
             self.assertIn(marker, index_html)
 
@@ -1928,10 +1929,12 @@ class DraftAndMechanicsTests(unittest.TestCase):
         # requestJoin() wrote to, not the room id.
         self.assertIn('removeJoinRequest(room.code, uid)', app_js)
         self.assertNotIn('removeJoinRequest(room.id, uid)', app_js)
-        self.assertIn('PERMISSION_DENIED', app_js)
+        # The relay surfaces PERMISSION_DENIED for the join path; the app no
+        # longer runs a separate join-by-code panel that handled it inline.
+        self.assertIn('PERMISSION_DENIED', relay)
         self.assertIn('realtime-config.js', index_html)
         self.assertIn('realtime.js', index_html)
-        self.assertIn('join-room-panel', index_html)
+        self.assertNotIn('join-room-panel', index_html)
         self.assertIn('pending-joins', index_html)
         self.assertIn('Firebase Realtime Database', docs)
         self.assertIn('Anonymous', docs)
@@ -1940,7 +1943,7 @@ class DraftAndMechanicsTests(unittest.TestCase):
         # message types the app sends, including guest pick requests.
         self.assertIn('pick-request', docs)
         self.assertIn('## Troubleshooting', docs)
-        self.assertIn('Cloud relay unavailable', app_js)
+        self.assertIn('cloud relay is unavailable', app_js)
 
     def test_lab_cloud_relay_subscriptions_track_active_room(self):
         app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
@@ -1953,28 +1956,37 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertIn('function detachAll()', relay)
         self.assertIn('detachAll,', relay)
 
-    def test_lab_relay_privacy_notice_is_single_and_state_aware(self):
+    def test_lab_header_notice_and_join_panel_are_removed(self):
         index_html = (ROOT / 'web' / 'index.html').read_text(encoding='utf-8')
         app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
-        # One header card is the single privacy/relay statement.
-        self.assertIn('id="relay-notice"', index_html)
-        self.assertIn('id="relay-notice-text"', index_html)
-        # The old local-first blurb is not repeated across the page.
-        for blurb in (
-            'Display names and room details stay in this browser by default',
-            'Rooms live in this browser profile by default',
-            'No account, no server',
-            'Join with another tab',
-        ):
-            self.assertNotIn(blurb, index_html)
-        # The copy follows the relay state instead of staying "local-first".
-        self.assertIn('function updateRoomPrivacyNotice()', app_js)
-        self.assertIn('Rooms sync across devices', app_js)
-        self.assertIn('relayNoticeText', app_js)
-        self.assertIn('updateRoomPrivacyNotice();', app_js)
-        # The creation flow tells the user where seat states live.
-        self.assertIn('id="seat-flow-hint"', index_html)
-        self.assertIn('set each seat to Off, AI, or Human', index_html)
+        # The relay header notice is expected behaviour, not privacy copy: it
+        # and the empty bar it left in the lobby are gone.
+        self.assertNotIn('id="relay-notice"', index_html)
+        self.assertNotIn('id="relay-notice-text"', index_html)
+        self.assertNotIn('Rooms sync across devices', app_js)
+        self.assertNotIn('<strong>Local-first rooms</strong>', app_js)
+        self.assertNotIn('function updateRoomPrivacyNotice()', app_js)
+        self.assertNotIn('relayNoticeText', app_js)
+        # The JOIN A ROOM panel is gone; the server browser is the join path.
+        self.assertNotIn('join-room-panel', index_html)
+        self.assertNotIn('JOIN A ROOM', index_html)
+        self.assertNotIn('requestRemoteJoin', app_js)
+        self.assertNotIn('join-room-code', index_html)
+        # The "How rooms work" box and its copy are gone.
+        self.assertNotIn('How rooms work', index_html)
+        # The room-browser helper text is gone.
+        self.assertNotIn('Rooms appear here while their lobby is open', index_html)
+        # The host-seat-stays-human copy is gone from the seat helper.
+        self.assertNotIn('The host seat stays human', app_js)
+        self.assertNotIn('Host seat — stays human', app_js)
+        # The name-dialog helper copy is gone.
+        self.assertNotIn('This name appears on seats in the room lobby', index_html)
+        # The green cube message in the contents view is gone.
+        self.assertNotIn('id="contents-description"', index_html)
+        self.assertNotIn('contentsDescription', app_js)
+        # The draft tab exists but is hidden until a room exists.
+        self.assertIn('id="draft-tab"', index_html)
+        self.assertIn("elements.draftTab.hidden = !room", app_js)
 
     def test_lab_docs_describe_local_multiplayer_rooms(self):
         lab = (ROOT / 'docs' / 'lab.md').read_text(encoding='utf-8')
@@ -1984,6 +1996,94 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertIn('same browser', lab)
         self.assertIn('AI', lab)
         self.assertIn('human', lab)
+
+    def test_lab_cube_config_lives_in_the_lobby(self):
+        index_html = (ROOT / 'web' / 'index.html').read_text(encoding='utf-8')
+        app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
+        # Cube configuration moved into the room-creation (lobby) panel.
+        for marker in (
+            'id="preset-select"',
+            'id="ruleset-select"',
+            'id="pack-size-input"',
+            'id="num-packs-input"',
+            'id="seed-input"',
+            'id="as-designed-toggle"',
+            'id="fill-tokens-toggle"',
+        ):
+            self.assertIn(marker, index_html)
+        # The top-level control bar is gone.
+        self.assertNotIn('class="control-bar"', index_html)
+        self.assertNotIn('id="start-draft"', index_html)
+        self.assertNotIn('id="players-select"', index_html)
+        # The lobby summary is driven by the room configuration inputs.
+        self.assertIn('function currentDraftConfig()', app_js)
+        self.assertIn('config: currentDraftConfig()', app_js)
+        # The draft tab is the only entry point and is gated on a room.
+        self.assertIn('function startDraft()', app_js)
+        self.assertIn("tab.dataset.tab === 'draft-view'", app_js)
+
+    def test_lab_empty_rooms_auto_delete(self):
+        app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
+        self.assertIn('function pruneEmptyRooms()', app_js)
+        self.assertIn("!room.seats.some(seat => seat.state === 'human')", app_js)
+        self.assertIn('pruneEmptyRooms();', app_js)
+        # Deletion is broadcast so other tabs drop the room too.
+        self.assertIn("type: 'room-remove'", app_js)
+
+    def test_lab_pick_timer_scales_with_pool(self):
+        app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
+        index_html = (ROOT / 'web' / 'index.html').read_text(encoding='utf-8')
+        self.assertIn('function startPickTimer()', app_js)
+        self.assertIn('function pickTimeLimitSeconds()', app_js)
+        self.assertIn('function remainingPoolCards()', app_js)
+        # Five seconds is the floor when one card remains.
+        self.assertIn('Math.max(5, 5 + Math.ceil(remainingPoolCards() / 4)', app_js)
+        self.assertIn('id="pick-timer"', index_html)
+        self.assertIn('elements.pickTimer', app_js)
+        self.assertIn('clearPickTimer()', app_js)
+
+    def test_lab_draft_resync_vote(self):
+        app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
+        index_html = (ROOT / 'web' / 'index.html').read_text(encoding='utf-8')
+        # Presence heartbeats let the host notice a missing human seat.
+        self.assertIn('function startPresenceHeartbeat()', app_js)
+        self.assertIn("type: 'presence'", app_js)
+        # The host polls and opens a wait/replace vote.
+        self.assertIn('function startResyncPolling()', app_js)
+        self.assertIn('function startResync(seatIndex)', app_js)
+        self.assertIn('function voteResync(decision)', app_js)
+        self.assertIn('function resolveResync(decision)', app_js)
+        self.assertIn('function applyResyncReplace(seatIndex)', app_js)
+        # Majority +1 of the remaining human seats wins.
+        self.assertIn('function resyncMajority()', app_js)
+        self.assertIn('Math.floor(resyncVoters() / 2) + 1', app_js)
+        # A new vote round starts every minute until the draft resumes.
+        self.assertIn('RESYNC_VOTE_MS = 60000', app_js)
+        # The panel lives in the draft view.
+        self.assertIn('id="disconnect-panel"', index_html)
+        self.assertIn('function renderDisconnectPanel()', app_js)
+
+    def test_lab_draft_navigation_opens_new_tabs(self):
+        app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
+        # During a draft, other views open in a new browser tab via
+        # window.open on the user gesture, leaving the draft tab active.
+        self.assertIn('function viewFromHash()', app_js)
+        self.assertIn('window.open(target, \'_blank\')', app_js)
+        self.assertIn('hashchange', app_js)
+        self.assertIn('fromHash', app_js)
+        self.assertIn("viewId !== 'draft-view'", app_js)
+
+    def test_lab_new_pick_alert_flashes_unfocused_tabs(self):
+        app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
+        # The alert only fires when the tab is not the active browser tab.
+        self.assertIn('function alertNewPick()', app_js)
+        self.assertIn("document.visibilityState !== 'hidden'", app_js)
+        self.assertIn('pick-alert', app_js)
+        # Sound is best-effort: a soft chime, guarded so a failure ships the
+        # flash alone with no broken beep.
+        self.assertIn('function playPickChime()', app_js)
+        self.assertIn('window.AudioContext', app_js)
+        self.assertIn('catch {', app_js)
 
     def test_static_lab_bundles_one_as_designed_pool_for_runtime_assignment_modes(self):
         output_root = ROOT / 'output'

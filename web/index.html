@@ -20,67 +20,15 @@
         <h1>CubeForge <span>Lab</span></h1>
         <p class="subtitle">A browser-based KeyForge cube drafting and deckbuilding workspace.</p>
       </div>
-      <div id="relay-notice" class="privacy-card" role="note">
-        <span class="privacy-icon" aria-hidden="true">◈</span>
-        <span id="relay-notice-text"><strong>Local-first rooms</strong><br>Room details stay in this browser. Open another tab or window to join the same room.</span>
-      </div>
     </header>
 
     <section id="load-status" class="notice" aria-live="polite">
       Loading bundled CubeForge card pools…
     </section>
 
-    <section class="control-bar panel" aria-label="Draft settings">
-      <label class="control-field">
-        <span>Cube preset</span>
-        <select id="preset-select" aria-label="Cube preset"></select>
-      </label>
-      <label class="control-field">
-        <span>Draft ruleset</span>
-        <select id="ruleset-select" aria-label="Draft ruleset"></select>
-      </label>
-      <label id="pack-size-field" class="control-field" hidden>
-        <span>Cards per pack</span>
-        <input id="pack-size-input" type="number" min="1" max="20" step="1" value="10" inputmode="numeric">
-      </label>
-      <label id="num-packs-field" class="control-field" hidden>
-        <span>Packs per player</span>
-        <input id="num-packs-input" type="number" min="1" max="12" step="1" value="6" inputmode="numeric">
-      </label>
-      <label class="control-field">
-        <span>Players, including you</span>
-        <select id="players-select">
-          <option value="2">2 players</option>
-          <option value="3">3 players</option>
-          <option value="4" selected>4 players</option>
-          <option value="5">5 players</option>
-          <option value="6">6 players</option>
-          <option value="7">7 players</option>
-          <option value="8">8 players</option>
-          <option value="9">9 players</option>
-          <option value="10">10 players</option>
-        </select>
-      </label>
-      <label class="control-field seed-field">
-        <span>Draft seed <small>(optional)</small></span>
-        <input id="seed-input" type="number" inputmode="numeric" placeholder="Random each run">
-      </label>
-      <label id="assignment-mode-field" class="control-field checkbox-field" hidden>
-        <span>Variable components</span>
-        <span class="checkbox-box"><input id="as-designed-toggle" type="checkbox" checked><span>Use as-designed assignments</span></span>
-        <small>Uncheck to randomize houses, standard and House Enhancements, and Gigantic supports from the seed.</small>
-      </label>
-      <label id="fill-tokens-field" class="control-field checkbox-field" hidden>
-        <span>Deck export</span>
-        <span class="checkbox-box"><input id="fill-tokens-toggle" type="checkbox" checked><span>Fill decks with tokens</span></span>
-        <small>Off exports drafted slots only (18–36 cards) instead of filling each house up to twelve.</small>
-      </label>
-      <button id="start-draft" class="button button-primary" type="button" disabled title="Create a room to start a multiplayer draft">Create a room</button>
-    </section>
-
     <nav class="tabbar" aria-label="Workflows">
-      <button class="tab" type="button" data-tab="lobby-view" aria-selected="false">Lobby</button>
-      <button class="tab active" type="button" data-tab="draft-view" aria-selected="true">Draft</button>
+      <button class="tab active" type="button" data-tab="lobby-view" aria-selected="true">Lobby</button>
+      <button id="draft-tab" class="tab" type="button" data-tab="draft-view" aria-selected="false" hidden>Draft</button>
       <button id="deckbuilder-tab" class="tab" type="button" data-tab="deck-view" aria-selected="false" hidden>Deckbuilder</button>
       <button class="tab" type="button" data-tab="contents-view" aria-selected="false">Cube Contents</button>
       <button class="tab" type="button" data-tab="info-view" aria-selected="false">Info &amp; Rules</button>
@@ -122,7 +70,7 @@
                 <button id="seat-count-plus" class="button button-secondary seat-step" type="button" aria-label="Add a seat">+</button>
               </div>
             </div>
-            <p id="seat-helper" class="helper-text">Host can set each seat to off, AI, or human. The host seat stays human.</p>
+            <p id="seat-helper" class="helper-text">Set each seat to Off, AI, or Human. The host runs the table.</p>
             <div id="seat-grid" class="seat-grid"></div>
             <div id="pending-joins" class="pending-joins" hidden></div>
           </div>
@@ -164,6 +112,41 @@
               <select id="room-seat-count"></select>
             </label>
           </div>
+          <div class="panel-heading"><h4>Draft configuration</h4></div>
+          <div class="form-grid">
+            <label class="control-field">
+              <span>Cube preset</span>
+              <select id="preset-select" aria-label="Cube preset"></select>
+            </label>
+            <label class="control-field">
+              <span>Draft ruleset</span>
+              <select id="ruleset-select" aria-label="Draft ruleset"></select>
+            </label>
+            <label id="pack-size-field" class="control-field" hidden>
+              <span>Cards per pack</span>
+              <input id="pack-size-input" type="number" min="1" max="20" step="1" value="10" inputmode="numeric">
+            </label>
+            <label id="num-packs-field" class="control-field" hidden>
+              <span>Packs per player</span>
+              <input id="num-packs-input" type="number" min="1" max="12" step="1" value="6" inputmode="numeric">
+            </label>
+            <label class="control-field seed-field">
+              <span>Draft seed <small>(optional)</small></span>
+              <input id="seed-input" type="number" inputmode="numeric" placeholder="Random each run">
+            </label>
+          </div>
+          <div class="checkbox-row">
+            <label id="assignment-mode-field" class="control-field checkbox-field" hidden>
+              <span>Variable components</span>
+              <span class="checkbox-box"><input id="as-designed-toggle" type="checkbox" checked><span>Use as-designed assignments</span></span>
+              <small>Uncheck to randomize houses, standard and House Enhancements, and Gigantic supports from the seed.</small>
+            </label>
+            <label id="fill-tokens-field" class="control-field checkbox-field" hidden>
+              <span>Deck export</span>
+              <span class="checkbox-box"><input id="fill-tokens-toggle" type="checkbox" checked><span>Fill decks with tokens</span></span>
+              <small>Off exports drafted slots only (18–36 cards) instead of filling each house up to twelve.</small>
+            </label>
+          </div>
           <p id="room-config-summary-new" class="room-config-summary"></p>
           <p id="seat-flow-hint" class="helper-text">After creating the room, set each seat to Off, AI, or Human in the room's Seats section, then start the draft.</p>
           <div class="room-actions">
@@ -172,39 +155,7 @@
             <button id="change-name-button" class="button button-secondary" type="button">Change name</button>
           </div>
         </article>
-        <aside class="panel room-side-panel">
-          <div class="panel-heading"><h3>How rooms work</h3></div>
-          <ul class="info-list">
-            <li><strong>Seats are your table.</strong> After creating a room, set each seat to off, AI, or human in the room's Seats section, then start the draft.</li>
-            <li><strong>The host runs the table.</strong> The host tab coordinates bot picks and validates human picks.</li>
-            <li><strong>Password optional.</strong> A room password only gates joining; it is never sent to a server.</li>
-          </ul>
-        </aside>
       </div>
-
-      <section id="join-room-panel" class="panel join-room-panel">
-        <div class="panel-heading">
-          <div>
-            <p class="eyebrow">JOIN A ROOM</p>
-            <h3>Enter a room code</h3>
-          </div>
-          <span class="count-chip">OPTIONAL</span>
-        </div>
-        <div class="form-grid">
-          <label class="control-field">
-            <span>Room code</span>
-            <input id="join-room-code" type="text" maxlength="12" placeholder="e.g. ABC12345" autocomplete="off">
-          </label>
-          <label class="control-field">
-            <span>Password <small>(optional)</small></span>
-            <input id="join-room-password" type="password" maxlength="32" autocomplete="new-password">
-          </label>
-        </div>
-        <p id="join-room-status" class="helper-text" role="status" aria-live="polite"></p>
-        <div class="room-actions">
-          <button id="join-room-submit" class="button button-primary" type="button">Request to join</button>
-        </div>
-      </section>
 
       <section class="panel room-browser-panel">
         <div class="panel-heading">
@@ -215,7 +166,6 @@
           <span id="room-list-count" class="count-chip">0</span>
         </div>
         <div id="room-list" class="room-list"></div>
-        <p class="helper-text">Rooms appear here while their lobby is open; a room that is already drafting is not joinable.</p>
       </section>
     </section>
 
@@ -232,6 +182,8 @@
         <strong id="turn-banner-title"></strong>
         <span id="turn-banner-note"></span>
       </div>
+      <div id="pick-timer" class="pick-timer" hidden aria-live="polite"></div>
+      <div id="disconnect-panel" class="panel disconnect-panel" hidden aria-live="polite"></div>
       <div id="draft-seat-roster" class="draft-seat-roster" aria-label="Draft seats"></div>
       <p id="draft-seed-footnote" class="draft-seed-footnote" hidden></p>
       <div class="draft-layout">
@@ -313,7 +265,6 @@
       <article class="panel cube-description-panel">
         <p class="eyebrow">SELECTED PRESET</p>
         <h3 id="contents-preset-title">Loading cube…</h3>
-        <p id="contents-description" class="cube-description"></p>
         <div class="contents-toolbar">
           <label for="contents-search">Find a card</label>
           <input id="contents-search" type="search" placeholder="Filter by name or house">
@@ -474,7 +425,6 @@
     <form id="name-form" class="modal-card">
       <p class="eyebrow">PLAYER PROFILE</p>
       <h2 id="name-dialog-title">Choose a display name</h2>
-      <p class="helper-text">This name appears on seats in the room lobby. It is stored in this browser and, when the optional cloud relay is enabled, with the room.</p>
       <label class="control-field">
         <span>Display name</span>
         <input id="display-name-input" type="text" maxlength="24" required autocomplete="nickname">
