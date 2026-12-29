@@ -20,9 +20,9 @@
         <h1>CubeForge <span>Lab</span></h1>
         <p class="subtitle">A browser-based KeyForge cube drafting and deckbuilding workspace.</p>
       </div>
-      <div class="privacy-card" role="note">
+      <div id="relay-notice" class="privacy-card" role="note">
         <span class="privacy-icon" aria-hidden="true">◈</span>
-        <span><strong>Local-first rooms</strong><br>Display names and room details stay in this browser by default. An optional Firebase relay can link a second device.</span>
+        <span id="relay-notice-text"><strong>Local-first rooms</strong><br>Room details stay in this browser. Open another tab or window to join the same room.</span>
       </div>
     </header>
 
@@ -136,7 +136,6 @@
           <p id="room-password-status" class="room-password-status"></p>
           <p id="room-created" class="room-created"></p>
           <p id="room-status" class="room-status"></p>
-          <p class="helper-text">Rooms live in this browser profile by default. Open this page in another tab or window to join the same room, or use the optional Firebase relay to join from another device.</p>
         </aside>
       </div>
 
@@ -166,6 +165,7 @@
             </label>
           </div>
           <p id="room-config-summary-new" class="room-config-summary"></p>
+          <p id="seat-flow-hint" class="helper-text">After creating the room, set each seat to Off, AI, or Human in the room's Seats section, then start the draft.</p>
           <div class="room-actions">
             <button id="create-room" class="button button-primary" type="button">Create room</button>
             <span id="player-name-display" class="player-name-display"></span>
@@ -175,9 +175,8 @@
         <aside class="panel room-side-panel">
           <div class="panel-heading"><h3>How rooms work</h3></div>
           <ul class="info-list">
-            <li><strong>No account, no server.</strong> Your display name and room metadata stay in this browser's local storage.</li>
-            <li><strong>Join with another tab.</strong> Open this page in a second tab or window, browse the room, and join. Room changes sync live between tabs.</li>
-            <li><strong>Host controls the table.</strong> Set each seat to off, AI, or human, then start once every seat is filled.</li>
+            <li><strong>Seats are your table.</strong> After creating a room, set each seat to off, AI, or human in the room's Seats section, then start the draft.</li>
+            <li><strong>The host runs the table.</strong> The host tab coordinates bot picks and validates human picks.</li>
             <li><strong>Password optional.</strong> A room password only gates joining; it is never sent to a server.</li>
           </ul>
         </aside>
@@ -216,7 +215,7 @@
           <span id="room-list-count" class="count-chip">0</span>
         </div>
         <div id="room-list" class="room-list"></div>
-        <p class="helper-text">Only rooms in this browser profile are listed. Rooms appear here while their lobby is open; a room that is already drafting is not joinable. To join a room on another device, use “Enter a room code” above.</p>
+        <p class="helper-text">Rooms appear here while their lobby is open; a room that is already drafting is not joinable.</p>
       </section>
     </section>
 

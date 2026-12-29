@@ -1744,7 +1744,8 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertNotIn('id="support-mode-toggle"', index_html)
         self.assertIn('<h1>CubeForge <span>Lab</span></h1>', index_html)
         self.assertIn('Uncheck to randomize houses, standard and House Enhancements, and Gigantic supports from the seed', index_html)
-        self.assertIn('optional Firebase relay can link a second device', index_html)
+        self.assertIn('id="relay-notice"', index_html)
+        self.assertIn('id="relay-notice-text"', index_html)
         self.assertNotIn('CubeForge is an unofficial fan-made KeyForge drafting tool', index_html)
         self.assertIn('<title>CubeForge Lab</title>', index_html)
         self.assertIn('id="contents-view"', index_html)
@@ -1859,6 +1860,9 @@ class DraftAndMechanicsTests(unittest.TestCase):
             'id="password-dialog"',
             'id="turn-banner"',
             'id="draft-seat-roster"',
+            'id="seat-flow-hint"',
+            'id="relay-notice"',
+            'id="relay-notice-text"',
         ):
             self.assertIn(marker, index_html)
 
@@ -1948,6 +1952,29 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertIn('syncRemoteRoom(state.activeRoom)', app_js)
         self.assertIn('function detachAll()', relay)
         self.assertIn('detachAll,', relay)
+
+    def test_lab_relay_privacy_notice_is_single_and_state_aware(self):
+        index_html = (ROOT / 'web' / 'index.html').read_text(encoding='utf-8')
+        app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
+        # One header card is the single privacy/relay statement.
+        self.assertIn('id="relay-notice"', index_html)
+        self.assertIn('id="relay-notice-text"', index_html)
+        # The old local-first blurb is not repeated across the page.
+        for blurb in (
+            'Display names and room details stay in this browser by default',
+            'Rooms live in this browser profile by default',
+            'No account, no server',
+            'Join with another tab',
+        ):
+            self.assertNotIn(blurb, index_html)
+        # The copy follows the relay state instead of staying "local-first".
+        self.assertIn('function updateRoomPrivacyNotice()', app_js)
+        self.assertIn('Rooms sync across devices', app_js)
+        self.assertIn('relayNoticeText', app_js)
+        self.assertIn('updateRoomPrivacyNotice();', app_js)
+        # The creation flow tells the user where seat states live.
+        self.assertIn('id="seat-flow-hint"', index_html)
+        self.assertIn('set each seat to Off, AI, or Human', index_html)
 
     def test_lab_docs_describe_local_multiplayer_rooms(self):
         lab = (ROOT / 'docs' / 'lab.md').read_text(encoding='utf-8')

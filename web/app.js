@@ -78,6 +78,7 @@
     previewLinked: $('#preview-linked'),
     previewLinkedList: $('#preview-linked-list'),
     lobbyNotice: $('#lobby-notice'),
+    relayNoticeText: $('#relay-notice-text'),
     activeRoomPanel: $('#active-room-panel'),
     roomCreationPanel: $('#room-creation-panel'),
     roomTitle: $('#room-title'),
@@ -779,6 +780,19 @@
     }
   }
 
+  /* The header card is the single privacy/relay statement; keep its copy in
+   * sync with the actual relay state so it never claims "local-only" while
+   * the Firebase relay is connected. */
+  function updateRoomPrivacyNotice() {
+    const holder = elements.relayNoticeText;
+    if (!holder) return;
+    if (state.remote && !state.remote.localOnly) {
+      holder.innerHTML = '<strong>Rooms sync across devices</strong><br>Room details mirror to your Firebase relay so another device can join. Draft picks stay in the browser tab.';
+    } else {
+      holder.innerHTML = '<strong>Local-first rooms</strong><br>Room details stay in this browser. Open another tab or window to join the same room.';
+    }
+  }
+
   /* Attach exactly the relay subscriptions the active room needs: message
    * traffic for everyone, join-request polling for a host in a lobby. Any
    * subscription for another room is detached so a stale listener cannot
@@ -1301,6 +1315,7 @@
     renderJoinStatus();
     updateRoomCreationSummary();
     updatePlayerNameUi();
+    updateRoomPrivacyNotice();
   }
 
   function renderPendingJoins() {
@@ -2012,6 +2027,7 @@
       }
       relayNotice();
     }
+    updateRoomPrivacyNotice();
     postRoomMessage({ type: 'rooms-request' });
     renderLobby();
     try {
