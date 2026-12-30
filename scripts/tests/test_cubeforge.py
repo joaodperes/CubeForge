@@ -2006,8 +2006,35 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertNotIn('loadStatus', app_js)
         # The host seat is always human: the restriction is restored even
         # though the descriptive helper copy was removed.
-        self.assertIn("seatIndex === 0 && room.hostId === getClientId() && nextState !== 'human'", app_js)
-        self.assertIn('!(index === 0 && room.hostId === getClientId())', app_js)
+        self.assertIn("seatIndex === 0 && isHost(room) && nextState !== 'human'", app_js)
+        self.assertIn('!(index === 0 && isHost(room))', app_js)
+
+    def test_lab_host_token_keeps_creator_in_control_across_sessions(self):
+        app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
+        # Rooms persist in localStorage but the host clientId lives in
+        # sessionStorage and is regenerated each session. A host token in
+        # localStorage lets the creator reclaim their room after a reload or
+        # on a fresh browser, so Start draft and seat editing stay available.
+        self.assertIn("hostToken: (roomId) => `cubeforge.hostToken.${roomId}`", app_js)
+        self.assertIn('function createHostToken()', app_js)
+        self.assertIn('function getHostToken(roomId)', app_js)
+        self.assertIn('function setHostToken(roomId, token)', app_js)
+        # isHost recognizes the token (and the relay hostUid) besides the
+        # session clientId.
+        self.assertIn('if (room.id && getHostToken(room.id) === room.hostToken) return true;', app_js)
+        self.assertIn('room.hostUid && room.hostUid === state.remote.uid', app_js)
+        # The token is created at room creation and persisted to localStorage.
+        self.assertIn('const hostToken = createHostToken();', app_js)
+        self.assertIn('setHostToken(room.id, hostToken);', app_js)
+        # The token is a local credential: stripped before relay/broadcast.
+        self.assertIn('delete publicRoom.hostToken;', app_js)
+        # A returning creator reclaims the host seat instead of joining as a
+        # guest, and the room is restored on load.
+        self.assertIn('function reclaimHostSeat(room)', app_js)
+        self.assertIn('if (reclaimHostSeat(room)) {', app_js)
+        self.assertIn('getHostToken(room.id) === room.hostToken', app_js)
+        # Remote syncs must not wipe the host's local token.
+        self.assertIn('if (!room.hostToken) room.hostToken = state.rooms[index].hostToken;', app_js)
 
     def test_lab_lobby_notice_collapses_when_empty(self):
         index_html = (ROOT / 'web' / 'index.html').read_text(encoding='utf-8')
