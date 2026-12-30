@@ -1988,6 +1988,39 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertIn('id="draft-tab"', index_html)
         self.assertIn("elements.draftTab.hidden = !room", app_js)
 
+    def test_lab_seat_configuration_is_visible_in_the_creation_panel(self):
+        index_html = (ROOT / 'web' / 'index.html').read_text(encoding='utf-8')
+        app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
+        # The per-seat Off/AI/Human configuration lives in the room-creation
+        # panel itself, not only inside an already-created room.
+        self.assertIn('id=\"creation-seat-grid\"', index_html)
+        self.assertIn('creationSeatGrid', app_js)
+        self.assertIn('function renderCreationSeatGrid()', app_js)
+        # The grid is (re)rendered whenever the starting seat count changes.
+        self.assertIn('renderCreationSeatGrid();', app_js)
+        # Selections flow into the room's seats at creation time.
+        self.assertIn('state.creationSeats', app_js)
+        self.assertIn("seatState === 'ai' ? 'ai' : seatState === 'human' ? 'human' : 'off'", app_js)
+        # The top green "pool ready" load-status card is gone entirely.
+        self.assertNotIn('id=\"load-status\"', index_html)
+        self.assertNotIn('loadStatus', app_js)
+        # The host seat is always human: the restriction is restored even
+        # though the descriptive helper copy was removed.
+        self.assertIn("seatIndex === 0 && room.hostId === getClientId() && nextState !== 'human'", app_js)
+        self.assertIn('!(index === 0 && room.hostId === getClientId())', app_js)
+
+    def test_lab_lobby_notice_collapses_when_empty(self):
+        index_html = (ROOT / 'web' / 'index.html').read_text(encoding='utf-8')
+        app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
+        # The empty notice paragraph must not render a floating blank box:
+        # it starts hidden and collapses whenever the text is cleared.
+        self.assertRegex(index_html, r'id="lobby-notice"[^>]*hidden')
+        self.assertIn('node.hidden = !text;', app_js)
+
+    def test_lab_footer_describes_temporary_storage(self):
+        index_html = (ROOT / 'web' / 'index.html').read_text(encoding='utf-8')
+        self.assertIn('Draft picks stay in memory; display names and room details are temporarily stored while draft occurs.', index_html)
+
     def test_lab_docs_describe_local_multiplayer_rooms(self):
         lab = (ROOT / 'docs' / 'lab.md').read_text(encoding='utf-8')
         self.assertIn('## Multiplayer rooms', lab)
