@@ -24,7 +24,6 @@
   const ROOM_STATES = ['off', 'ai', 'human'];
   const MAX_DISPLAY_NAME = 24;
   const elements = {
-    loadStatus: $('#load-status'),
     preset: $('#preset-select'),
     ruleset: $('#ruleset-select'),
     packSize: $('#pack-size-input'),
@@ -102,6 +101,7 @@
     roomNameInput: $('#room-name-input'),
     roomPasswordInput: $('#room-password-input'),
     roomSeatCount: $('#room-seat-count'),
+    creationSeatGrid: $('#creation-seat-grid'),
     createRoom: $('#create-room'),
     changeNameButton: $('#change-name-button'),
     playerNameDisplay: $('#player-name-display'),
@@ -177,6 +177,7 @@
     mySeat: -1,
     myClientId: '',
     displayName: '',
+    creationSeats: [],
     draftSeats: [],
     draftRoomId: '',
     draftCoordinatorId: '',
@@ -946,6 +947,9 @@
       return;
     }
     const startingSeats = clampDraftInt(elements.roomSeatCount.value, 4, 2, maxSeats);
+    const seatStates = state.creationSeats.length >= startingSeats
+      ? state.creationSeats.slice(0, startingSeats)
+      : Array.from({ length: startingSeats }, (_, index) => index === 0 ? 'human' : 'off');
     const code = generateRoomCode();
     const clientId = getClientId();
     const password = String(elements.roomPasswordInput.value || '').trim().slice(0, 32);
@@ -967,9 +971,18 @@
       updatedAt: Date.now(),
       config: currentDraftConfig(),
       maxSeats,
-      seats: Array.from({ length: startingSeats }, (_, index) => index === 0
-        ? { state: 'human', name, clientId, uid: hostUid }
-        : { state: 'off', name: '', clientId: '', uid: '' }),
+      seats: seatStates.map((seatState, index) => {
+        if (index === 0) {
+          // The host seat is always human and owned by the creating client.
+          return { state: 'human', name, clientId, uid: hostUid };
+        }
+        return {
+          state: seatState === 'ai' ? 'ai' : seatState === 'human' ? 'human' : 'off',
+          name: '',
+          clientId: '',
+          uid: '',
+        };
+      }),
       members: hostUid ? { [hostUid]: { seat: 0, name, joinedAt: Date.now() } } : {},
       status: 'lobby',
       version: 1,
@@ -1046,6 +1059,12 @@
     if (!room || !isHost(room) || room.status !== 'lobby') return;
     const seat = roomSeatAt(room, seatIndex);
     if (!seat || !ROOM_STATES.includes(nextState)) return;
+    // The host seat is always human: the host runs the table and cannot be
+    // swapped to Off or AI mid-room.
+    if (seatIndex === 0 && room.hostId === getClientId() && nextState !== 'human') {
+        setLobbyNotice('The host seat cannot be changed.', 'error');
+        return;
+      }
     if (seat.clientId && nextState !== 'human' && !window.confirm(`Remove ${seat.name || 'this player'} from the seat?`)) {
       return;
     }
@@ -1120,6 +1139,57 @@
       elements.roomSeatCount.value = String(Math.max(2, Math.min(4, max)));
     }
     if (elements.createRoom) elements.createRoom.disabled = max < 2;
+    // Keep the creation-panel seat grid in sync with the seat count so the
+    // player can configure each seat (Off/AI/Human) before the room exists.
+    renderCreationSeatGrid();
+  }
+
+  /* Render the per-seat Off/AI/Human selectors inside the room-creation
+   * panel. The host seat (seat 1) is always human and locked. Selections are
+   * stored in state.creationSeats and applied when the room is created. */
+  function renderCreationSeatGrid() {
+    const grid = elements.creationSeatGrid;
+    if (!grid) return;
+    const count = clampDraftInt(elements.roomSeatCount.value, 4, 2, roomMaxSeats());
+    state.creationSeats = Array.from({ length: count }, (_, index) => index === 0 ? 'human' : 'off');
+    grid.replaceChildren();
+    for (let index = 0; index < count; index += 1) {
+      const card = document.createElement('article');
+      card.className = `seat-card seat-${state.creationSeats[index]}`;
+      const head = document.createElement('div');
+      head.className = 'seat-card-head';
+      const number = document.createElement('span');
+      number.className = 'seat-number';
+      number.textContent = `Seat ${index + 1}`;
+      head.append(number);
+      if (index === 0) head.append(makeSeatBadge('Host', 'seat-badge-host'));
+      card.append(head);
+      const select = document.createElement('select');
+      select.className = 'seat-state-select';
+      select.setAttribute('aria-label', `Seat ${index + 1} state`);
+      for (const seatState of ROOM_STATES) {
+        const option = document.createElement('option');
+        option.value = seatState;
+        option.textContent = seatState === 'off' ? 'Off' : seatState === 'ai' ? 'AI' : 'Human';
+        select.append(option);
+      }
+      select.value = state.creationSeats[index];
+      select.disabled = index === 0;
+      select.addEventListener('change', () => {
+        state.creationSeats[index] = select.value;
+        card.className = `seat-card seat-${select.value}`;
+      });
+      card.append(select);
+      const detail = document.createElement('p');
+      detail.className = 'seat-detail';
+      detail.textContent = index === 0
+        ? 'Host seat'
+        : state.creationSeats[index] === 'human' ? 'Player seat'
+          : state.creationSeats[index] === 'ai' ? 'Bot seat — picks automatically'
+            : 'Not used in this draft';
+      card.append(detail);
+      grid.append(card);
+    }
   }
 
   function updateRoomCreationSummary() {
@@ -1209,7 +1279,8 @@
         select.append(option);
       }
       select.value = seat.state;
-      const editable = isHost(room) && room.status === 'lobby';
+      const editable = isHost(room) && room.status === 'lobby'
+        && !(index === 0 && room.hostId === getClientId());
       select.disabled = !editable;
       select.addEventListener('change', () => setSeatState(index, select.value));
       card.append(select);
@@ -1642,6 +1713,8 @@
     node.textContent = text;
     node.classList.remove('good', 'error');
     if (tone) node.classList.add(tone);
+    // Collapse empty notices so they do not leave a floating blank box.
+    node.hidden = !text;
   }
 
   function mulberry32(seed) {
@@ -2034,7 +2107,7 @@
       await loadPreset(initialPreset.name);
       renderLobby();
     } catch (error) {
-      setNotice(elements.loadStatus, `Could not initialize the static Lab (${error.message}). Rebuild and serve the site over HTTP.`, 'error');
+      setLobbyNotice(`Could not initialize the static Lab (${error.message}). Rebuild and serve the site over HTTP.`, 'error');
     }
     const initialView = viewFromHash();
     if (initialView) switchTab(initialView, { fromHash: true });
@@ -2042,7 +2115,6 @@
 
   async function loadPreset(preset) {
     state.preset = preset;
-    setNotice(elements.loadStatus, `Loading the ${preset} card pool…`);
     try {
       const response = await fetch(`./data/${encodeURIComponent(preset)}.json`, { cache: 'no-store' });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -2054,13 +2126,7 @@
       elements.assignmentModeField.hidden = !state.asDesignedAvailable;
       elements.asDesignedToggle.checked = state.asDesignedAvailable;
       updateRulesetDisplays();
-      const maxPlayers = updatePlayerOptions();
-      const presetLabel = state.presetCatalog.get(preset)?.displayName || preset;
-      setNotice(
-        elements.loadStatus,
-        `${presetLabel} pool ready · ${state.pool.length} draftable copies · up to ${maxPlayers} seats.`,
-        'good',
-      );
+      updatePlayerOptions();
       renderCubeContents();
     } catch (error) {
       state.data = null;
@@ -2070,7 +2136,7 @@
       elements.assignmentModeField.hidden = true;
       elements.asDesignedToggle.checked = false;
       updateRulesetDisplays();
-      setNotice(elements.loadStatus, `Could not load the static card bundle (${error.message}). Serve the built site over HTTP and retry.`, 'error');
+      setLobbyNotice(`Could not load the static card bundle (${error.message}). Serve the built site over HTTP and retry.`, 'error');
       renderCubeContents();
     }
   }

@@ -22,10 +22,6 @@
       </div>
     </header>
 
-    <section id="load-status" class="notice" aria-live="polite">
-      Loading bundled CubeForge card pools…
-    </section>
-
     <nav class="tabbar" aria-label="Workflows">
       <button class="tab active" type="button" data-tab="lobby-view" aria-selected="true">Lobby</button>
       <button id="draft-tab" class="tab" type="button" data-tab="draft-view" aria-selected="false" hidden>Draft</button>
@@ -87,7 +83,7 @@
         </aside>
       </div>
 
-      <p id="lobby-notice" class="notice" role="status" aria-live="polite"></p>
+      <p id="lobby-notice" class="notice" role="status" aria-live="polite" hidden></p>
 
       <div id="room-creation-panel" class="lobby-layout">
         <article class="panel room-panel">
@@ -112,6 +108,9 @@
               <select id="room-seat-count"></select>
             </label>
           </div>
+          <div class="panel-heading"><h4>Seats</h4></div>
+          <p class="helper-text">Set each seat to Off, AI, or Human.</p>
+          <div id="creation-seat-grid" class="seat-grid"></div>
           <div class="panel-heading"><h4>Draft configuration</h4></div>
           <div class="form-grid">
             <label class="control-field">
@@ -418,7 +417,7 @@
     <footer class="site-footer">
       <span>Card-data credit: <a href="https://decksofkeyforge.com/" target="_blank" rel="noopener noreferrer">Decks of KeyForge</a>. <a href="https://keyforging.com/" target="_blank" rel="noopener noreferrer">Ghost Galaxy</a> owns the KeyForge IP. This is an unofficial fan project, not affiliated with, sponsored by, or endorsed by either.</span>
       <span>Enhancement artwork is credited to <a href="https://github.com/keyteki/keyteki" target="_blank" rel="noopener noreferrer">Keyteki</a> and used under AGPL-3.0; see the <a href="./assets/enhancements/KEYTEKI-NOTICE.md" target="_blank" rel="noopener noreferrer">asset notice</a>.</span>
-      <span>Draft picks stay in memory; display names and room details are stored in this browser unless the optional cloud relay is enabled.</span>
+      <span>Draft picks stay in memory; display names and room details are temporarily stored while draft occurs.</span>
     </footer>
   </main>
   <dialog id="name-dialog" class="modal" aria-labelledby="name-dialog-title">
