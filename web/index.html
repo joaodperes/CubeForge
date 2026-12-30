@@ -20,11 +20,14 @@
         <h1>CubeForge <span>Lab</span></h1>
         <p class="subtitle">A browser-based KeyForge cube drafting and deckbuilding workspace.</p>
       </div>
+      <div class="player-name-bar">
+        <span id="player-name-display" class="player-name-display"></span>
+        <button id="change-name-button" class="button button-secondary" type="button">Change name</button>
+      </div>
     </header>
 
     <nav class="tabbar" aria-label="Workflows">
       <button class="tab active" type="button" data-tab="lobby-view" aria-selected="true">Lobby</button>
-      <button id="draft-tab" class="tab" type="button" data-tab="draft-view" aria-selected="false" hidden>Draft</button>
       <button id="deckbuilder-tab" class="tab" type="button" data-tab="deck-view" aria-selected="false" hidden>Deckbuilder</button>
       <button class="tab" type="button" data-tab="contents-view" aria-selected="false">Cube Contents</button>
       <button class="tab" type="button" data-tab="info-view" aria-selected="false">Info &amp; Rules</button>
@@ -86,14 +89,14 @@
 
       <p id="lobby-notice" class="notice" role="status" aria-live="polite" hidden></p>
 
-      <div id="room-creation-panel" class="lobby-layout">
+      <div id="room-creation-panel" class="lobby-layout lobby-single">
         <article class="panel room-panel">
           <div class="panel-heading">
             <div>
               <p class="eyebrow">NEW ROOM</p>
               <h3>Create a draft room</h3>
             </div>
-            <span class="count-chip">STEP 1</span>
+            <button id="collapse-new-room" class="collapse-toggle" type="button" aria-expanded="true" aria-controls="room-creation-panel">Collapse</button>
           </div>
           <div class="form-grid">
             <label class="control-field">
@@ -142,22 +145,22 @@
             </label>
           </div>
           <p id="room-config-summary-new" class="room-config-summary"></p>
-          <p id="seat-flow-hint" class="helper-text">After creating the room, set each seat to Off, AI, or Human in the room's Seats section, then start the draft.</p>
           <div class="room-actions">
             <button id="create-room" class="button button-primary" type="button">Create room</button>
-            <span id="player-name-display" class="player-name-display"></span>
-            <button id="change-name-button" class="button button-secondary" type="button">Change name</button>
           </div>
         </article>
       </div>
 
-      <section class="panel room-browser-panel">
+      <section id="room-browser-panel" class="panel room-browser-panel">
         <div class="panel-heading">
           <div>
             <p class="eyebrow">OPEN ROOMS</p>
             <h3>Browse rooms</h3>
           </div>
-          <span id="room-list-count" class="count-chip">0</span>
+          <div class="panel-heading-actions">
+            <span id="room-list-count" class="count-chip">0</span>
+            <button id="collapse-open-rooms" class="collapse-toggle" type="button" aria-expanded="true" aria-controls="room-browser-panel">Collapse</button>
+          </div>
         </div>
         <div id="room-list" class="room-list"></div>
       </section>
@@ -206,6 +209,7 @@
           <div id="pick-summary" class="pick-summary empty-copy">Your drafted cards will appear here, grouped by house.</div>
           <div class="side-actions">
             <button id="open-deckbuilder" class="button button-secondary" type="button" disabled hidden>Build a deck</button>
+            <button id="restart-draft" class="button button-secondary" type="button" hidden>Restart draft</button>
           </div>
         </aside>
       </div>

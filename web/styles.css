@@ -220,6 +220,8 @@ h1 span { color: var(--amber-soft); font-weight: 500; }
 .room-badges { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .room-config-summary { margin: 0 0 12px; color: var(--muted); font-size: .78rem; line-height: 1.5; }
 .room-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin-bottom: 16px; }
+.player-name-bar { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex-shrink: 0; }
+.player-name-bar .player-name-display { color: var(--subtle); font-size: .82rem; }
 .player-name-display { color: var(--subtle); font-size: .76rem; }
 .room-password-status { margin: 0 0 8px; color: var(--amber-soft); font-size: .78rem; font-weight: 700; }
 .room-created, .room-status { margin: 0 0 8px; color: var(--muted); font-size: .76rem; }
@@ -253,6 +255,11 @@ h1 span { color: var(--amber-soft); font-weight: 500; }
 .pending-join strong { min-width: 0; overflow-wrap: anywhere; }
 .button-small { min-height: 32px; padding: 0 10px; font-size: .78rem; }
 .room-browser-panel { margin-top: 15px; padding: 16px; }
+.lobby-single { grid-template-columns: minmax(0, 1fr); }
+.panel-heading-actions { display: flex; align-items: center; gap: 9px; }
+.collapse-toggle { padding: 4px 10px; font-size: .72rem; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--subtle); cursor: pointer; }
+.collapse-toggle:hover { color: var(--text); border-color: var(--muted); }
+.panel.collapsed > *:not(.panel-heading) { display: none; }
 .room-list { display: grid; gap: 9px; }
 .room-card { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px; border: 1px solid #343b49; border-radius: 11px; background: #151a23; }
 .room-card-head { min-width: 0; }

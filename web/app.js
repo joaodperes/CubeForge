@@ -37,7 +37,6 @@
     seed: $('#seed-input'),
     assignmentModeField: $('#assignment-mode-field'),
     asDesignedToggle: $('#as-designed-toggle'),
-    draftTab: $('#draft-tab'),
     pickTimer: $('#pick-timer'),
     disconnectPanel: $('#disconnect-panel'),
     infoDraftHeading: $('#info-draft-heading'),
@@ -53,6 +52,7 @@
     contentsSearch: $('#contents-search'),
     contentsCount: $('#contents-count'),
     contentsList: $('#cube-contents-list'),
+    contentsView: $('#contents-view'),
     draftProgress: $('#draft-progress'),
     draftSeedFootnote: $('#draft-seed-footnote'),
     linkedPackagesBody: $('#linked-packages-body'),
@@ -64,6 +64,7 @@
     picks: $('#pick-summary'),
     pickTotal: $('#pick-total'),
     openDeckbuilder: $('#open-deckbuilder'),
+    restartDraft: $('#restart-draft'),
     draftExports: $('#draft-exports'),
     downloadDraft: $('#download-draft'),
     downloadBotPicks: $('#download-bot-picks'),
@@ -108,6 +109,9 @@
     playerNameDisplay: $('#player-name-display'),
     roomList: $('#room-list'),
     roomListCount: $('#room-list-count'),
+    roomBrowserPanel: $('#room-browser-panel'),
+    collapseNewRoom: $('#collapse-new-room'),
+    collapseOpenRooms: $('#collapse-open-rooms'),
     nameDialog: $('#name-dialog'),
     nameForm: $('#name-form'),
     displayNameInput: $('#display-name-input'),
@@ -188,6 +192,7 @@
     roomChannel: null,
     remote: null,
     pendingJoins: [],
+    remoteErrorShown: '',
     presence: {},
     resync: null,
     pickTimer: null,
@@ -1261,6 +1266,15 @@
     setLobbyNotice('All seats are set to AI. Ready to start the draft.', 'good');
   }
 
+  /* Collapse a lobby panel to its heading, toggling the panel body and the
+   * toggle button's expanded state. */
+  function toggleCollapse(panel, button) {
+    if (!panel || !button) return;
+    const collapsed = panel.classList.toggle('collapsed');
+    button.setAttribute('aria-expanded', String(!collapsed));
+    button.textContent = collapsed ? 'Expand' : 'Collapse';
+  }
+
   /* Seat definition and assignments live in the lobby, not in the creation
    * panel: the creation button is only gated by whether the loaded cube can
    * support a room at all. The host adds and configures seats after creating. */
@@ -1286,7 +1300,7 @@
     if (!openRooms.length) {
       const empty = document.createElement('p');
       empty.className = 'empty-copy';
-      empty.textContent = 'No open rooms in this browser yet. Create one above, then open this page in another tab to join it.';
+      empty.textContent = 'No open rooms at the moment. Create one to play!';
       elements.roomList.append(empty);
       return;
     }
@@ -1451,13 +1465,24 @@
     const room = state.activeRoom;
     if (elements.activeRoomPanel) elements.activeRoomPanel.hidden = !room;
     if (elements.roomCreationPanel) elements.roomCreationPanel.hidden = Boolean(room);
-    if (elements.draftTab) elements.draftTab.hidden = !room;
     renderRoomList();
     if (room) renderActiveRoom(room);
     else updateRoomCreationAvailability();
     renderPendingJoins();
     updateRoomCreationSummary();
     updatePlayerNameUi();
+    // Surface a cloud-relay permission/config error once, without clobbering
+    // transient per-action notices on every re-render.
+    const remote = state.remote;
+    if (remote && !remote.localOnly && remote.error) {
+      const message = `Cloud relay error: ${remote.error.message}`;
+      if (state.remoteErrorShown !== message) {
+        state.remoteErrorShown = message;
+        setLobbyNotice(message, 'error');
+      }
+    } else {
+      state.remoteErrorShown = '';
+    }
   }
 
   function renderPendingJoins() {
@@ -1517,6 +1542,7 @@
     state.resync = null;
     state.presence = {};
     elements.disconnectPanel.hidden = true;
+    if (elements.restartDraft) elements.restartDraft.hidden = true;
     elements.draftExports.hidden = true;
     elements.deckTab.hidden = true;
     elements.openDeckbuilder.hidden = true;
@@ -2216,7 +2242,7 @@
       elements.asDesignedToggle.checked = state.asDesignedAvailable;
       updateRulesetDisplays();
       updatePlayerOptions();
-      renderCubeContents();
+      renderCubeContentsIfActive();
     } catch (error) {
       state.data = null;
       state.pool = [];
@@ -2226,6 +2252,16 @@
       elements.asDesignedToggle.checked = false;
       updateRulesetDisplays();
       setLobbyNotice(`Could not load the static card bundle (${error.message}). Serve the built site over HTTP and retry.`, 'error');
+      renderCubeContentsIfActive();
+    }
+  }
+
+  /* Rebuild the contents list only when the Contents view is visible. The
+   * preset/ruleset dropdowns live in the lobby, and re-rendering hundreds of
+   * card rows on every change froze the page; switchTab already renders the
+   * contents when the view is opened, so this stays cheap elsewhere. */
+  function renderCubeContentsIfActive() {
+    if (elements.contentsView && elements.contentsView.classList.contains('active')) {
       renderCubeContents();
     }
   }
@@ -2711,6 +2747,7 @@
     elements.deckTab.hidden = true;
     elements.openDeckbuilder.hidden = true;
     elements.openDeckbuilder.disabled = true;
+    if (elements.restartDraft) elements.restartDraft.hidden = true;
     elements.pickTotal.textContent = `0 / ${picks}`;
     elements.draftProgress.textContent = 'Draft started.';
     elements.packEmpty.hidden = true;
@@ -2719,10 +2756,6 @@
     renderDraft();
     startPresenceHeartbeat();
     startResyncPolling();
-    const modeSummary = state.draftConfig.asDesigned
-      ? 'as-designed variable assignments'
-      : 'seeded randomized variable assignments';
-    setLobbyNotice(`Draft started · ${state.preset} · ${config.numPacks} packs × ${config.packSize} · ${modeSummary}.`, 'good');
   }
 
   function broadcastDraftStart(room) {
@@ -3085,8 +3118,26 @@
     elements.packCount.textContent = 'Complete';
     elements.draftProgress.textContent = `All ${state.numPacks} rounds complete`;
     elements.openDeckbuilder.disabled = (state.players[localPlayerSeat()] || []).length === 0;
+    if (elements.restartDraft) elements.restartDraft.hidden = false;
     renderTurnBanner();
     if ($('#deck-view').classList.contains('active')) renderDeckbuilder();
+  }
+
+  /* Restart ends the finished draft locally and returns the player to a fresh
+   * lobby, without disturbing anyone already in the deckbuilder. The host's
+   * room returns to the lobby state so a new draft can be started in it. */
+  function restartDraft() {
+    if (!state.draftSeats.length || !state.finished) return;
+    const room = state.activeRoom;
+    clearDraftState();
+    if (room && isHost(room) && room.status === 'finished') {
+      room.status = 'lobby';
+      room.updatedAt = Date.now();
+      room.version += 1;
+      persistRooms();
+      broadcastRoom(room);
+    }
+    openLobby();
   }
 
   function renderTurnBanner() {
@@ -4274,6 +4325,7 @@
   });
   elements.contentsSearch.addEventListener('input', renderCubeContents);
   elements.openDeckbuilder.addEventListener('click', () => switchTab('deck-view'));
+  if (elements.restartDraft) elements.restartDraft.addEventListener('click', restartDraft);
   elements.downloadDraft.addEventListener('click', exportDraft);
   elements.downloadBotPicks.addEventListener('click', exportBotPicks);
   elements.downloadDeck.addEventListener('click', exportDeck);
@@ -4340,6 +4392,8 @@
   elements.seatCountMinus.addEventListener('click', () => changeSeatCount(-1));
   elements.seatCountPlus.addEventListener('click', () => changeSeatCount(1));
   elements.fillSeatsAi.addEventListener('click', fillSeatsWithAi);
+  elements.collapseNewRoom.addEventListener('click', () => toggleCollapse(elements.roomCreationPanel, elements.collapseNewRoom));
+  elements.collapseOpenRooms.addEventListener('click', () => toggleCollapse(elements.roomBrowserPanel, elements.collapseOpenRooms));
   elements.startRoomDraft.addEventListener('click', startRoomDraft);
   elements.nameSave.addEventListener('click', () => submitDisplayName(elements.displayNameInput.value));
   elements.nameCancel.addEventListener('click', () => resolveNamePrompt(''));
