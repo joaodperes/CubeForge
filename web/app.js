@@ -17,6 +17,7 @@
   const $ = (selector) => document.querySelector(selector);
   const STORAGE_KEYS = {
     displayName: 'cubeforge.displayName',
+    playerNumber: 'cubeforge.playerNumber',
     rooms: 'cubeforge.rooms',
     hostToken: (roomId) => `cubeforge.hostToken.${roomId}`,
   };
@@ -101,8 +102,6 @@
     roomStatus: $('#room-status'),
     roomNameInput: $('#room-name-input'),
     roomPasswordInput: $('#room-password-input'),
-    roomSeatCount: $('#room-seat-count'),
-    creationSeatGrid: $('#creation-seat-grid'),
     createRoom: $('#create-room'),
     changeNameButton: $('#change-name-button'),
     playerNameDisplay: $('#player-name-display'),
@@ -178,7 +177,6 @@
     mySeat: -1,
     myClientId: '',
     displayName: '',
-    creationSeats: [],
     draftSeats: [],
     draftRoomId: '',
     draftCoordinatorId: '',
@@ -294,6 +292,22 @@
     safeStorageSet(STORAGE_KEYS.displayName, name);
   }
 
+  // When no display name has been chosen, fall back to "Player <N>". The
+  // number is generated once per browser and stored in localStorage so the
+  // fallback stays stable across sessions instead of changing every reload.
+  function getPlayerNumber() {
+    const stored = safeStorageGet(STORAGE_KEYS.playerNumber);
+    const parsed = Number.parseInt(stored, 10);
+    if (Number.isFinite(parsed) && parsed >= 1) return parsed;
+    const generated = Math.floor(Math.random() * 9999) + 1;
+    safeStorageSet(STORAGE_KEYS.playerNumber, String(generated));
+    return generated;
+  }
+
+  function defaultDisplayName() {
+    return `Player ${getPlayerNumber()}`;
+  }
+
   async function hashRoomPassword(value) {
     const password = String(value || '');
     if (!password) return '';
@@ -304,10 +318,13 @@
   }
 
   function updatePlayerNameUi() {
-    const name = normalizeDisplayName(state.displayName || readDisplayName());
+    const stored = state.displayName || readDisplayName();
+    // No chosen name yet: show the assumed "Player <N>" so the UI never
+    // reads "No display name yet" — the numeric suffix is stable per browser.
+    const name = normalizeDisplayName(stored) || defaultDisplayName();
     state.displayName = name;
     if (elements.playerNameDisplay) {
-      elements.playerNameDisplay.textContent = name ? `Playing as ${name}` : 'No display name yet';
+      elements.playerNameDisplay.textContent = `Playing as ${name}`;
     }
     if (elements.changeNameButton) elements.changeNameButton.disabled = false;
   }
@@ -337,7 +354,11 @@
       state.displayName = existing;
       return Promise.resolve(existing);
     }
-    return promptDisplayName();
+    // No name chosen yet: assume "Player <N>" instead of blocking on a
+    // prompt. The change-name button still lets the user pick a real name.
+    const fallback = defaultDisplayName();
+    state.displayName = fallback;
+    return Promise.resolve(fallback);
   }
 
   function resolveNamePrompt(value) {
@@ -1031,10 +1052,9 @@
       setLobbyNotice('This cube is too small for a room. Choose smaller packs or fewer picks.', 'error');
       return;
     }
-    const startingSeats = clampDraftInt(elements.roomSeatCount.value, 4, 2, maxSeats);
-    const seatStates = state.creationSeats.length >= startingSeats
-      ? state.creationSeats.slice(0, startingSeats)
-      : Array.from({ length: startingSeats }, (_, index) => index === 0 ? 'human' : 'off');
+    // Seat definition and assignments happen in the lobby, not at creation:
+    // start the room with just the host seat and let the host add/configure
+    // seats (AI / human / off) there before starting the draft.
     const code = generateRoomCode();
     const clientId = getClientId();
     const hostToken = createHostToken();
@@ -1058,18 +1078,16 @@
       updatedAt: Date.now(),
       config: currentDraftConfig(),
       maxSeats,
-      seats: seatStates.map((seatState, index) => {
-        if (index === 0) {
+      seats: [
+        {
           // The host seat is always human and owned by the creating client.
-          return { state: 'human', name, clientId, uid: hostUid };
-        }
-        return {
-          state: seatState === 'ai' ? 'ai' : seatState === 'human' ? 'human' : 'off',
-          name: '',
-          clientId: '',
-          uid: '',
-        };
-      }),
+          // Additional seats are added in the lobby.
+          state: 'human',
+          name,
+          clientId,
+          uid: hostUid,
+        },
+      ],
       members: hostUid ? { [hostUid]: { seat: 0, name, joinedAt: Date.now() } } : {},
       status: 'lobby',
       version: 1,
@@ -1193,7 +1211,9 @@
         room.seats.splice(index, 1);
       }
     } else {
-      while (room.seats.length < next) room.seats.push({ state: 'off', name: '', clientId: '', uid: '' });
+      // Newly added seats start as AI bots so the room can start without a
+      // manual step per seat; the host can switch any seat to human/off.
+      while (room.seats.length < next) room.seats.push({ state: 'ai', name: '', clientId: '', uid: '' });
     }
     room.updatedAt = Date.now();
     room.version += 1;
@@ -1202,90 +1222,12 @@
     renderLobby();
   }
 
-  function populateRoomSeatCount() {
-    if (!elements.roomSeatCount) return;
-    const max = roomMaxSeats();
-    const previous = Number(elements.roomSeatCount.value);
-    const options = [];
-    for (let value = 2; value <= max; value += 1) {
-      const option = document.createElement('option');
-      option.value = String(value);
-      option.textContent = `${value} seats`;
-      options.push(option);
-    }
-    if (!options.length) {
-      const option = document.createElement('option');
-      option.value = '';
-      option.textContent = 'Not enough cards';
-      option.disabled = true;
-      options.push(option);
-    }
-    elements.roomSeatCount.replaceChildren(...options);
-    if (Number.isFinite(previous) && previous >= 2 && previous <= max) {
-      elements.roomSeatCount.value = String(previous);
-    } else if (options.length > 1) {
-      elements.roomSeatCount.value = String(Math.max(2, Math.min(4, max)));
-    }
-    if (elements.createRoom) elements.createRoom.disabled = max < 2;
-    // Keep the creation-panel seat grid in sync with the seat count so the
-    // player can configure each seat (Off/AI/Human) before the room exists.
-    renderCreationSeatGrid();
-  }
-
-  /* Render the per-seat Off/AI/Human selectors inside the room-creation
-   * panel. The host seat (seat 1) is always human and locked. Selections are
-   * stored in state.creationSeats and applied when the room is created. */
-  function renderCreationSeatGrid() {
-    const grid = elements.creationSeatGrid;
-    if (!grid) return;
-    const count = clampDraftInt(elements.roomSeatCount.value, 4, 2, roomMaxSeats());
-    // Preserve the player's per-seat choices across re-renders (e.g. when the
-    // cube config changes): only seat 0 is forced human, existing seats keep
-    // their Off/AI/Human selection, and any newly added seat starts Off.
-    const previous = state.creationSeats || [];
-    state.creationSeats = Array.from({ length: count }, (_, index) => {
-      if (index === 0) return 'human';
-      const prev = previous[index];
-      return prev === 'ai' || prev === 'human' ? prev : 'off';
-    });
-    grid.replaceChildren();
-    for (let index = 0; index < count; index += 1) {
-      const card = document.createElement('article');
-      card.className = `seat-card seat-${state.creationSeats[index]}`;
-      const head = document.createElement('div');
-      head.className = 'seat-card-head';
-      const number = document.createElement('span');
-      number.className = 'seat-number';
-      number.textContent = `Seat ${index + 1}`;
-      head.append(number);
-      if (index === 0) head.append(makeSeatBadge('Host', 'seat-badge-host'));
-      card.append(head);
-      const select = document.createElement('select');
-      select.className = 'seat-state-select';
-      select.setAttribute('aria-label', `Seat ${index + 1} state`);
-      for (const seatState of ROOM_STATES) {
-        const option = document.createElement('option');
-        option.value = seatState;
-        option.textContent = seatState === 'off' ? 'Off' : seatState === 'ai' ? 'AI' : 'Human';
-        select.append(option);
-      }
-      select.value = state.creationSeats[index];
-      select.disabled = index === 0;
-      select.addEventListener('change', () => {
-        state.creationSeats[index] = select.value;
-        card.className = `seat-card seat-${select.value}`;
-      });
-      card.append(select);
-      const detail = document.createElement('p');
-      detail.className = 'seat-detail';
-      detail.textContent = index === 0
-        ? 'Host seat'
-        : state.creationSeats[index] === 'human' ? 'Player seat'
-          : state.creationSeats[index] === 'ai' ? 'Bot seat — picks automatically'
-            : 'Not used in this draft';
-      card.append(detail);
-      grid.append(card);
-    }
+  /* Seat definition and assignments live in the lobby, not in the creation
+   * panel: the creation button is only gated by whether the loaded cube can
+   * support a room at all. The host adds and configures seats after creating. */
+  function updateRoomCreationAvailability() {
+    if (!elements.createRoom) return;
+    elements.createRoom.disabled = roomMaxSeats() < 2;
   }
 
   function updateRoomCreationSummary() {
@@ -1470,7 +1412,7 @@
     if (elements.draftTab) elements.draftTab.hidden = !room;
     renderRoomList();
     if (room) renderActiveRoom(room);
-    else populateRoomSeatCount();
+    else updateRoomCreationAvailability();
     renderPendingJoins();
     updateRoomCreationSummary();
     updatePlayerNameUi();
@@ -2040,9 +1982,9 @@
   }
 
   function updatePlayerOptions() {
-    // The per-room seat count select is the single source of player count; the
-    // cube-size ceiling is derived from the loaded pool and ruleset.
-    populateRoomSeatCount();
+    // Seats are configured in the lobby; the cube-size ceiling is derived
+    // from the loaded pool and ruleset and gates room creation.
+    updateRoomCreationAvailability();
     return roomMaxSeats();
   }
 
@@ -4301,7 +4243,7 @@
     // so switching from a stored ruleset starts from that ruleset's values.
     applyRulesetToInputs(ruleset, { keepShape: ruleset.name === 'custom' });
     updateRulesetDisplays();
-    populateRoomSeatCount();
+    updateRoomCreationAvailability();
     updateRoomCreationSummary();
     if ($('#deck-view').classList.contains('active')) renderDeckbuilder();
   });
@@ -4309,7 +4251,7 @@
     input.addEventListener('input', () => {
       syncShapeFromInputs();
       updateRulesetDisplays();
-      populateRoomSeatCount();
+      updateRoomCreationAvailability();
       updateRoomCreationSummary();
       if ($('#deck-view').classList.contains('active')) renderDeckbuilder();
     });
@@ -4317,7 +4259,7 @@
   elements.fillTokensToggle.addEventListener('change', () => {
     syncShapeFromInputs();
     updateRulesetDisplays();
-    populateRoomSeatCount();
+    updateRoomCreationAvailability();
     updateRoomCreationSummary();
     if ($('#deck-view').classList.contains('active')) renderDeckbuilder();
   });
@@ -4343,7 +4285,7 @@
     setShapeControlsDisabled(false);
     renderDeckbuilder();
     await loadPreset(elements.preset.value);
-    populateRoomSeatCount();
+    updateRoomCreationAvailability();
     updateRoomCreationSummary();
   });
 

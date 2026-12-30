@@ -1848,7 +1848,6 @@ class DraftAndMechanicsTests(unittest.TestCase):
             'id="room-creation-panel"',
             'id="room-name-input"',
             'id="room-password-input"',
-            'id="room-seat-count"',
             'id="create-room"',
             'id="seat-grid"',
             'id="seat-count-minus"',
@@ -1988,24 +1987,24 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertIn('id="draft-tab"', index_html)
         self.assertIn("elements.draftTab.hidden = !room", app_js)
 
-    def test_lab_seat_configuration_is_visible_in_the_creation_panel(self):
+    def test_lab_seat_configuration_lives_in_the_lobby(self):
         index_html = (ROOT / 'web' / 'index.html').read_text(encoding='utf-8')
         app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
-        # The per-seat Off/AI/Human configuration lives in the room-creation
-        # panel itself, not only inside an already-created room.
-        self.assertIn('id=\"creation-seat-grid\"', index_html)
-        self.assertIn('creationSeatGrid', app_js)
-        self.assertIn('function renderCreationSeatGrid()', app_js)
-        # The grid is (re)rendered whenever the starting seat count changes.
-        self.assertIn('renderCreationSeatGrid();', app_js)
-        # Selections flow into the room's seats at creation time.
-        self.assertIn('state.creationSeats', app_js)
-        self.assertIn("seatState === 'ai' ? 'ai' : seatState === 'human' ? 'human' : 'off'", app_js)
-        # Re-rendering the grid (e.g. on a cube-config change) must preserve
-        # the player's per-seat Off/AI/Human choices instead of resetting
-        # every non-host seat back to Off.
-        self.assertIn('const previous = state.creationSeats || [];', app_js)
-        self.assertIn("return prev === 'ai' || prev === 'human' ? prev : 'off';", app_js)
+        # Seat definition and per-seat assignments are configured in the lobby
+        # of an already-created room, not on the creation panel.
+        self.assertIn('id=\"seat-grid\"', index_html)
+        self.assertIn('function renderSeatGrid(room)', app_js)
+        self.assertIn('function setSeatState(seatIndex, nextState)', app_js)
+        self.assertIn('function changeSeatCount(delta)', app_js)
+        # The creation panel no longer defines seats.
+        self.assertNotIn('id=\"creation-seat-grid\"', index_html)
+        self.assertNotIn('id=\"room-seat-count\"', index_html)
+        self.assertNotIn('creationSeats', app_js)
+        self.assertNotIn('renderCreationSeatGrid', app_js)
+        # Creating a room starts with just the host seat; the host adds seats
+        # (defaulting to AI) and configures them in the lobby.
+        self.assertIn('function updateRoomCreationAvailability()', app_js)
+        self.assertIn("room.seats.push({ state: 'ai', name: '', clientId: '', uid: '' })", app_js)
         # The top green "pool ready" load-status card is gone entirely.
         self.assertNotIn('id=\"load-status\"', index_html)
         self.assertNotIn('loadStatus', app_js)
@@ -2013,6 +2012,18 @@ class DraftAndMechanicsTests(unittest.TestCase):
         # though the descriptive helper copy was removed.
         self.assertIn("seatIndex === 0 && isHost(room) && nextState !== 'human'", app_js)
         self.assertIn('!(index === 0 && isHost(room))', app_js)
+
+    def test_lab_display_name_defaults_to_player_with_number(self):
+        app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
+        # No stored display name: assume "Player <N>" with a stable per-browser
+        # numeric suffix instead of blocking on a prompt.
+        self.assertIn("playerNumber: 'cubeforge.playerNumber'", app_js)
+        self.assertIn('function getPlayerNumber()', app_js)
+        self.assertIn('function defaultDisplayName()', app_js)
+        self.assertIn('return `Player ${getPlayerNumber()}`;', app_js)
+        # ensureDisplayName returns the fallback rather than prompting.
+        self.assertIn('const fallback = defaultDisplayName();', app_js)
+        self.assertIn('return Promise.resolve(fallback);', app_js)
 
     def test_lab_host_token_keeps_creator_in_control_across_sessions(self):
         app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
