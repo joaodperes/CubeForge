@@ -18,6 +18,7 @@
   const STORAGE_KEYS = {
     displayName: 'cubeforge.displayName',
     rooms: 'cubeforge.rooms',
+    hostToken: (roomId) => `cubeforge.hostToken.${roomId}`,
   };
   const CLIENT_ID_KEY = 'cubeforge.clientId';
   const ROOM_CHANNEL_NAME = 'cubeforge-lab-rooms';
@@ -228,6 +229,10 @@
     try { window.localStorage.setItem(key, value); return true; } catch { return false; }
   }
 
+  function safeStorageRemove(key) {
+    try { window.localStorage.removeItem(key); } catch { /* storage unavailable */ }
+  }
+
   function safeSessionGet(key) {
     try { return window.sessionStorage.getItem(key); } catch { return null; }
   }
@@ -253,6 +258,28 @@
       state.myClientId = id;
     }
     return state.myClientId;
+  }
+
+  // Rooms persist in localStorage, but the host's clientId lives in
+  // sessionStorage and is regenerated on every new browser session. To keep the
+  // room's creator in control across sessions, each room carries a host token
+  // written to localStorage. A tab that holds the token is the host; every
+  // other browser (or a fresh session without the token) joins as a guest.
+  function createHostToken() {
+    if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+      const bytes = new Uint8Array(16);
+      window.crypto.getRandomValues(bytes);
+      return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    }
+    return `tok-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  }
+
+  function getHostToken(roomId) {
+    return safeStorageGet(STORAGE_KEYS.hostToken(roomId));
+  }
+
+  function setHostToken(roomId, token) {
+    safeStorageSet(STORAGE_KEYS.hostToken(roomId), token);
   }
 
   function normalizeDisplayName(value) {
@@ -347,7 +374,14 @@
   }
 
   function isHost(room) {
-    return Boolean(room) && room.hostId === getClientId();
+    if (!room) return false;
+    if (room.hostId === getClientId()) return true;
+    // A returning creator: the room persists in localStorage but the
+    // sessionStorage clientId is gone, so recognize the host token instead.
+    if (room.id && getHostToken(room.id) === room.hostToken) return true;
+    // Relay rooms: the host's Firebase uid identifies them across sessions.
+    if (state.remote && !state.remote.localOnly && room.hostUid && room.hostUid === state.remote.uid) return true;
+    return false;
   }
 
   function roomSeatAt(room, index) {
@@ -410,6 +444,7 @@
       password: String(raw.password || '').slice(0, 32),
       passwordHash: String(raw.passwordHash || ''),
       hostId: String(raw.hostId || ''),
+      hostToken: String(raw.hostToken || ''),
       hostName: normalizeDisplayName(raw.hostName),
       createdAt: Number(raw.createdAt) || Date.now(),
       updatedAt: Number(raw.updatedAt) || Number(raw.createdAt) || Date.now(),
@@ -519,9 +554,13 @@
   }
 
   function broadcastRoom(room) {
-    postRoomMessage({ type: 'room-upsert', room });
+    // The host token is a local-browser credential: strip it before relaying
+    // or broadcasting so other devices cannot claim host from the room data.
+    const publicRoom = { ...room };
+    delete publicRoom.hostToken;
+    postRoomMessage({ type: 'room-upsert', room: publicRoom });
     if (state.remote && !state.remote.localOnly && isHost(room) && typeof state.remote.writeRoom === 'function') {
-      try { state.remote.writeRoom(room); } catch { /* relay unavailable */ }
+      try { state.remote.writeRoom(publicRoom); } catch { /* relay unavailable */ }
     }
   }
 
@@ -640,8 +679,12 @@
     const room = normalizeRoom(raw);
     if (!room) return;
     const index = state.rooms.findIndex(item => item.id === room.id);
-    if (index >= 0) state.rooms[index] = room;
-    else state.rooms.push(room);
+    if (index >= 0) {
+      // Remote syncs strip the host token (it is a local credential); keep
+      // the token the host already holds so they stay in control.
+      if (!room.hostToken) room.hostToken = state.rooms[index].hostToken;
+      state.rooms[index] = room;
+    } else state.rooms.push(room);
     persistRooms();
     const uid = state.remote && state.remote.uid;
     if (state.activeRoom && state.activeRoom.id === room.id) {
@@ -671,6 +714,7 @@
     const index = state.rooms.findIndex(item => item.id === roomId);
     if (index >= 0) state.rooms.splice(index, 1);
     persistRooms();
+    safeStorageRemove(STORAGE_KEYS.hostToken(roomId));
     postRoomMessage({ type: 'room-remove', roomId });
     if (state.remote && !state.remote.localOnly && room && isHost(room) && typeof state.remote.deleteRoom === 'function') {
       try { state.remote.deleteRoom(room.code || roomId); } catch { /* relay unavailable */ }
@@ -773,6 +817,17 @@
     }
     const name = await ensureDisplayName();
     if (!name) return;
+    state.displayName = name;
+    // A returning creator holds the host token: reclaim the host seat instead
+    // of joining as a guest.
+    if (reclaimHostSeat(room)) {
+      state.activeRoom = room;
+      state.mySeat = 0;
+      switchTab('lobby-view');
+      renderLobby();
+      setLobbyNotice(`Rejoined ${room.name || 'the room'} as host.`, 'good');
+      return;
+    }
     const maxSeats = room.maxSeats || roomMaxSeats();
     let seatIndex = room.seats.findIndex(seat => seat.state === 'human' && !seat.clientId && !seat.name);
     if (seatIndex < 0) seatIndex = room.seats.findIndex(seat => seat.state === 'off');
@@ -808,12 +863,42 @@
     activateRoom(room);
   }
 
+  /* A returning room creator holds the host token but their original
+   * sessionStorage clientId is gone. Re-seat them in the host seat (seat 0)
+   * with the current clientId so they keep control of the room. */
+  function reclaimHostSeat(room) {
+    if (!isHost(room) || room.status !== 'lobby') return false;
+    const uid = state.remote && !state.remote.localOnly ? state.remote.uid : '';
+    const seat = room.seats[0];
+    if (!seat) return false;
+    const alreadySeated = (uid && seat.uid === uid) || seat.clientId === getClientId();
+    if (alreadySeated) return false;
+    seat.state = 'human';
+    seat.name = state.displayName || seat.name || 'Host';
+    seat.clientId = getClientId();
+    seat.uid = uid;
+    room.hostId = getClientId();
+    room.hostName = seat.name;
+    if (uid) {
+      room.members = room.members || {};
+      room.members[uid] = { seat: 0, name: seat.name, joinedAt: Date.now() };
+    }
+    room.updatedAt = Date.now();
+    room.version += 1;
+    persistRooms();
+    broadcastRoom(room);
+    return true;
+  }
+
   function activateRoom(room) {
     state.activeRoom = room;
     const uid = state.remote && !state.remote.localOnly ? state.remote.uid : '';
     state.mySeat = room.seats.findIndex(seat => (uid && seat.uid === uid) || seat.clientId === getClientId());
     if (state.mySeat < 0 && room.members && room.members[uid]) {
       state.mySeat = Number(room.members[uid].seat) || 0;
+    }
+    if (state.mySeat < 0 && reclaimHostSeat(room)) {
+      state.mySeat = 0;
     }
     syncRemoteRoom(room);
     renderLobby();
@@ -952,6 +1037,7 @@
       : Array.from({ length: startingSeats }, (_, index) => index === 0 ? 'human' : 'off');
     const code = generateRoomCode();
     const clientId = getClientId();
+    const hostToken = createHostToken();
     const password = String(elements.roomPasswordInput.value || '').trim().slice(0, 32);
     const passwordHash = await hashRoomPassword(password);
     if (password && !passwordHash) {
@@ -965,6 +1051,7 @@
       password,
       passwordHash,
       hostId: clientId,
+      hostToken,
       hostUid,
       hostName: name,
       createdAt: Date.now(),
@@ -989,6 +1076,7 @@
     };
     state.rooms.unshift(room);
     persistRooms();
+    setHostToken(room.id, hostToken);
     broadcastRoom(room);
     state.activeRoom = room;
     state.mySeat = 0;
@@ -1013,7 +1101,7 @@
       setLobbyNotice('Seats are locked while a draft is running. Finish or reload the page to leave.', 'error');
       return;
     }
-    const wasHost = room.hostId === getClientId();
+    const wasHost = isHost(room);
     const uid = state.remote && !state.remote.localOnly ? state.remote.uid : '';
     const seat = room.seats.find(item => (uid && item.uid === uid) || item.clientId === getClientId());
     if (seat) {
@@ -1061,10 +1149,10 @@
     if (!seat || !ROOM_STATES.includes(nextState)) return;
     // The host seat is always human: the host runs the table and cannot be
     // swapped to Off or AI mid-room.
-    if (seatIndex === 0 && room.hostId === getClientId() && nextState !== 'human') {
-        setLobbyNotice('The host seat cannot be changed.', 'error');
-        return;
-      }
+    if (seatIndex === 0 && isHost(room) && nextState !== 'human') {
+      setLobbyNotice('The host seat cannot be changed.', 'error');
+      return;
+    }
     if (seat.clientId && nextState !== 'human' && !window.confirm(`Remove ${seat.name || 'this player'} from the seat?`)) {
       return;
     }
@@ -1257,7 +1345,7 @@
       number.className = 'seat-number';
       number.textContent = `Seat ${index + 1}`;
       head.append(number);
-      if (index === 0 && room.hostId === getClientId()) {
+      if (index === 0 && isHost(room)) {
         head.append(makeSeatBadge('Host', 'seat-badge-host'));
       } else if (seat.clientId === getClientId()) {
         head.append(makeSeatBadge('You', 'seat-badge-you'));
@@ -1280,7 +1368,7 @@
       }
       select.value = seat.state;
       const editable = isHost(room) && room.status === 'lobby'
-        && !(index === 0 && room.hostId === getClientId());
+        && !(index === 0 && isHost(room));
       select.disabled = !editable;
       select.addEventListener('change', () => setSeatState(index, select.value));
       card.append(select);
@@ -1293,7 +1381,7 @@
       } else {
         detail.textContent = 'Not used in this draft';
       }
-      if (index === 0 && room.hostId === getClientId()) detail.textContent = 'Host seat — controls the room';
+      if (index === 0 && isHost(room)) detail.textContent = 'Host seat — controls the room';
       card.append(detail);
       elements.seatGrid.append(card);
     });
@@ -2047,6 +2135,15 @@
     state.rooms = loadRooms();
     state.displayName = readDisplayName();
     updatePlayerNameUi();
+    // Restore the room this browser created (host token match) so the creator
+    // keeps control after a reload, instead of having to rejoin as a guest.
+    const ownRoom = state.rooms.find(room => room.status === 'lobby'
+      && room.hostToken && getHostToken(room.id) === room.hostToken);
+    if (ownRoom) {
+      state.activeRoom = ownRoom;
+      if (reclaimHostSeat(ownRoom)) state.mySeat = 0;
+      else state.mySeat = ownRoom.seats.findIndex(seat => seat.clientId === getClientId());
+    }
     setupRoomChannel();
     if (window.CubeForgeRealtime) {
       try {
