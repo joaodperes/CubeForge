@@ -33,6 +33,11 @@
     joinListeners: new Map(),
   };
 
+  // The public relay API handed back to app.js. init() returns this object
+  // (not the internal runtime) so callers can use listen/subscribeRoom/
+  // unlistenJoinRequests etc. without "is not a function" errors.
+  let api;
+
   function loadScript(src) {
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
@@ -53,7 +58,7 @@
   async function init() {
     if (!CONFIG.enabled) {
       runtime.localOnly = true;
-      return runtime;
+      return api;
     }
     const firebaseConfig = CONFIG.firebase || {};
     const missing = ['apiKey', 'authDomain', 'databaseURL', 'projectId']
@@ -61,7 +66,7 @@
     if (missing.length) {
       runtime.localOnly = true;
       runtime.error = relayError(`Firebase config is incomplete: ${missing.join(', ')} are required in web/realtime-config.js.`);
-      return runtime;
+      return api;
     }
     try {
       // Compat bundles implement the namespaced API this file uses
@@ -89,12 +94,12 @@
       runtime.ready = Boolean(runtime.uid);
       runtime.localOnly = !runtime.ready;
       if (!runtime.ready) runtime.error = relayError('Firebase sign-in did not return a user.');
-      return runtime;
+      return api;
     } catch (error) {
       runtime.localOnly = true;
       runtime.ready = false;
       runtime.error = error;
-      return runtime;
+      return api;
     }
   }
 
@@ -238,7 +243,7 @@
     }
   }
 
-  window.CubeForgeRealtime = {
+  api = {
     init,
     send,
     listen,
@@ -253,7 +258,10 @@
     unlistenJoinRequests,
     removeJoinRequest,
     isRemote: () => !runtime.localOnly,
+    get localOnly() { return runtime.localOnly; },
+    get ready() { return runtime.ready; },
     get uid() { return runtime.uid; },
     get error() { return runtime.error; },
   };
+  window.CubeForgeRealtime = api;
 })();

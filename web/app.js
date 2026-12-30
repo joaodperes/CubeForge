@@ -951,27 +951,33 @@
   function syncRemoteRoom(room) {
     const remote = state.remote;
     if (!remote || remote.localOnly || !room) {
-      if (remote && typeof remote.detachAll === 'function') remote.detachAll();
+      if (remote && typeof remote.detachAll === 'function') {
+        try { remote.detachAll(); } catch { /* relay unavailable */ }
+      }
       state.remoteSubscriptionRoom = '';
       return;
     }
     const roomKey = room.code || room.id;
+    // Guard every relay call: a missing or failing method must never throw and
+    // abort renderActiveRoom (which would leave the seat grid and Start button
+    // un-rendered). The relay is best-effort transport, not load-bearing.
+    const safe = (fn, ...args) => {
+      if (typeof fn === 'function') {
+        try { fn(...args); } catch { /* relay unavailable */ }
+      }
+    };
     if (state.remoteSubscriptionRoom && state.remoteSubscriptionRoom !== roomKey) {
-      remote.unlisten(state.remoteSubscriptionRoom);
-      remote.unsubscribeRoom(state.remoteSubscriptionRoom);
-      remote.unlistenJoinRequests(state.remoteSubscriptionRoom);
+      safe(remote.unlisten, state.remoteSubscriptionRoom);
+      safe(remote.unsubscribeRoom, state.remoteSubscriptionRoom);
+      safe(remote.unlistenJoinRequests, state.remoteSubscriptionRoom);
     }
     state.remoteSubscriptionRoom = roomKey;
-    if (typeof remote.listen === 'function') {
-      try { remote.listen(roomKey, handleRoomMessage); } catch { /* relay unavailable */ }
-    }
-    if (typeof remote.subscribeRoom === 'function') {
-      try { remote.subscribeRoom(roomKey, handleRemoteRoom); } catch { /* relay unavailable */ }
-    }
+    safe(remote.listen, roomKey, handleRoomMessage);
+    safe(remote.subscribeRoom, roomKey, handleRemoteRoom);
     if (isHost(room) && room.status === 'lobby' && typeof remote.listenJoinRequests === 'function') {
-      try { remote.listenJoinRequests(roomKey, handleRemoteJoinRequests); } catch { /* relay unavailable */ }
+      safe(remote.listenJoinRequests, roomKey, handleRemoteJoinRequests);
     } else {
-      remote.unlistenJoinRequests(roomKey);
+      safe(remote.unlistenJoinRequests, roomKey);
     }
   }
 
@@ -981,7 +987,9 @@
     if (!room || !isHost(room) || room.status !== 'lobby' || !request) return;
     if (room.passwordHash && request.passwordHash !== room.passwordHash) {
       postRoomMessage({ type: 'join-declined', roomId: room.id, uid });
-      state.remote && state.remote.removeJoinRequest(room.code, uid);
+      if (state.remote && typeof state.remote.removeJoinRequest === 'function') {
+        try { state.remote.removeJoinRequest(room.code, uid); } catch { /* relay unavailable */ }
+      }
       state.pendingJoins = state.pendingJoins.filter(item => item.uid !== uid);
       setLobbyNotice('That password did not match the room.', 'error');
       renderLobby();
@@ -1008,7 +1016,9 @@
     persistRooms();
     broadcastRoom(room);
     postRoomMessage({ type: 'join-approved', roomId: room.id, uid, seat: seatIndex });
-    if (state.remote && !state.remote.localOnly) state.remote.removeJoinRequest(room.code, uid);
+    if (state.remote && !state.remote.localOnly && typeof state.remote.removeJoinRequest === 'function') {
+      try { state.remote.removeJoinRequest(room.code, uid); } catch { /* relay unavailable */ }
+    }
     renderLobby();
     setLobbyNotice(`${seat.name || 'Player'} joined the room.`, 'good');
   }
@@ -1018,7 +1028,9 @@
     if (!room || !isHost(room)) return;
     state.pendingJoins = state.pendingJoins.filter(item => item.uid !== uid);
     postRoomMessage({ type: 'join-declined', roomId: room.id, uid });
-    if (state.remote && !state.remote.localOnly) state.remote.removeJoinRequest(room.code, uid);
+    if (state.remote && !state.remote.localOnly && typeof state.remote.removeJoinRequest === 'function') {
+      try { state.remote.removeJoinRequest(room.code, uid); } catch { /* relay unavailable */ }
+    }
     renderLobby();
   }
 

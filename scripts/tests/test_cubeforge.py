@@ -1955,6 +1955,20 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertIn('syncRemoteRoom(state.activeRoom)', app_js)
         self.assertIn('function detachAll()', relay)
         self.assertIn('detachAll,', relay)
+        # init() must return the public API object (not the internal runtime)
+        # so callers can use listen/subscribeRoom/unlistenJoinRequests etc.
+        # without "is not a function" errors that abort the render chain.
+        self.assertIn('let api;', relay)
+        self.assertIn('return api;', relay)
+        self.assertIn('api = {', relay)
+        self.assertIn('window.CubeForgeRealtime = api;', relay)
+        # The public API exposes localOnly (app.js reads remote.localOnly).
+        self.assertIn('get localOnly() { return runtime.localOnly; }', relay)
+        # syncRemoteRoom guards every relay call so a missing/failing method
+        # never throws and leaves the seat grid / Start button un-rendered.
+        self.assertIn('const safe = (fn, ...args) =>', app_js)
+        self.assertNotIn('remote.unlistenJoinRequests(state.remoteSubscriptionRoom);', app_js)
+        self.assertNotIn('remote.unlistenJoinRequests(roomKey);', app_js)
 
     def test_lab_header_notice_and_join_panel_are_removed(self):
         index_html = (ROOT / 'web' / 'index.html').read_text(encoding='utf-8')
