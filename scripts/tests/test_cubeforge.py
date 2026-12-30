@@ -1852,6 +1852,7 @@ class DraftAndMechanicsTests(unittest.TestCase):
             'id="seat-grid"',
             'id="seat-count-minus"',
             'id="seat-count-plus"',
+            'id="fill-seats-ai"',
             'id="start-room-draft"',
             'id="leave-room"',
             'id="room-list"',
@@ -1996,6 +1997,11 @@ class DraftAndMechanicsTests(unittest.TestCase):
         self.assertIn('function renderSeatGrid(room)', app_js)
         self.assertIn('function setSeatState(seatIndex, nextState)', app_js)
         self.assertIn('function changeSeatCount(delta)', app_js)
+        # A one-click "Fill seats with AI" helper makes the room startable
+        # without configuring each seat manually.
+        self.assertIn('id=\"fill-seats-ai\"', index_html)
+        self.assertIn('function fillSeatsWithAi()', app_js)
+        self.assertIn("elements.fillSeatsAi.addEventListener('click', fillSeatsWithAi)", app_js)
         # The creation panel no longer defines seats.
         self.assertNotIn('id=\"creation-seat-grid\"', index_html)
         self.assertNotIn('id=\"room-seat-count\"', index_html)
@@ -2224,6 +2230,11 @@ class DraftAndMechanicsTests(unittest.TestCase):
             self.assertIn('id="info-view"', index_html)
             self.assertIn('Keyteki', index_html)
             self.assertIn('assets/enhancements/KEYTEKI-NOTICE.md', index_html)
+            # Local assets are cache-busted with a content hash so a rebuilt
+            # site always loads fresh JS/CSS instead of a stale cached copy.
+            self.assertIn('src="./app.js?v=', index_html)
+            self.assertIn('src="./realtime.js?v=', index_html)
+            self.assertIn('href="./styles.css?v=', index_html)
             bundled_rulesets = json.loads(
                 (site / 'data' / 'rulesets.json').read_text(encoding='utf-8')
             )

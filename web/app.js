@@ -91,6 +91,7 @@
     pendingJoins: $('#pending-joins'),
     seatCountMinus: $('#seat-count-minus'),
     seatCountPlus: $('#seat-count-plus'),
+    fillSeatsAi: $('#fill-seats-ai'),
     seatCountValue: $('#seat-count-value'),
     seatMaxValue: $('#seat-max-value'),
     seatGrid: $('#seat-grid'),
@@ -1222,6 +1223,32 @@
     renderLobby();
   }
 
+  /* One-click helper: set every non-host seat to AI so the host can start the
+   * draft without configuring each seat manually. Seated players are removed,
+   * so confirm first when any seat holds a real player. */
+  function fillSeatsWithAi() {
+    const room = state.activeRoom;
+    if (!room || !isHost(room) || room.status !== 'lobby') return;
+    const seatedPlayers = room.seats.filter((seat, index) => index > 0 && seat.clientId);
+    if (seatedPlayers.length && !window.confirm('Fill all seats with AI? This removes the players currently in those seats.')) {
+      return;
+    }
+    room.seats.forEach((seat, index) => {
+      if (index === 0) return;
+      seat.state = 'ai';
+      seat.name = '';
+      seat.clientId = '';
+      if (seat.uid && room.members) delete room.members[seat.uid];
+      seat.uid = '';
+    });
+    room.updatedAt = Date.now();
+    room.version += 1;
+    persistRooms();
+    broadcastRoom(room);
+    renderLobby();
+    setLobbyNotice('All seats are set to AI. Ready to start the draft.', 'good');
+  }
+
   /* Seat definition and assignments live in the lobby, not in the creation
    * panel: the creation button is only gated by whether the loaded cube can
    * support a room at all. The host adds and configures seats after creating. */
@@ -1358,6 +1385,9 @@
     }
     if (elements.seatCountMinus) {
       elements.seatCountMinus.disabled = seatControlLocked || room.seats.length <= 2;
+    }
+    if (elements.fillSeatsAi) {
+      elements.fillSeatsAi.disabled = seatControlLocked || room.seats.length < 2;
     }
     if (room.status === 'draft') {
       elements.startRoomHint.textContent = 'The draft is running; seats are locked.';
@@ -4297,6 +4327,7 @@
   elements.leaveRoom.addEventListener('click', leaveRoom);
   elements.seatCountMinus.addEventListener('click', () => changeSeatCount(-1));
   elements.seatCountPlus.addEventListener('click', () => changeSeatCount(1));
+  elements.fillSeatsAi.addEventListener('click', fillSeatsWithAi);
   elements.startRoomDraft.addEventListener('click', startRoomDraft);
   elements.nameSave.addEventListener('click', () => submitDisplayName(elements.displayNameInput.value));
   elements.nameCancel.addEventListener('click', () => resolveNamePrompt(''));
