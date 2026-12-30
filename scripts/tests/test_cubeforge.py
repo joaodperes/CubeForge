@@ -2001,6 +2001,11 @@ class DraftAndMechanicsTests(unittest.TestCase):
         # Selections flow into the room's seats at creation time.
         self.assertIn('state.creationSeats', app_js)
         self.assertIn("seatState === 'ai' ? 'ai' : seatState === 'human' ? 'human' : 'off'", app_js)
+        # Re-rendering the grid (e.g. on a cube-config change) must preserve
+        # the player's per-seat Off/AI/Human choices instead of resetting
+        # every non-host seat back to Off.
+        self.assertIn('const previous = state.creationSeats || [];', app_js)
+        self.assertIn("return prev === 'ai' || prev === 'human' ? prev : 'off';", app_js)
         # The top green "pool ready" load-status card is gone entirely.
         self.assertNotIn('id=\"load-status\"', index_html)
         self.assertNotIn('loadStatus', app_js)

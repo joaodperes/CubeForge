@@ -1239,7 +1239,15 @@
     const grid = elements.creationSeatGrid;
     if (!grid) return;
     const count = clampDraftInt(elements.roomSeatCount.value, 4, 2, roomMaxSeats());
-    state.creationSeats = Array.from({ length: count }, (_, index) => index === 0 ? 'human' : 'off');
+    // Preserve the player's per-seat choices across re-renders (e.g. when the
+    // cube config changes): only seat 0 is forced human, existing seats keep
+    // their Off/AI/Human selection, and any newly added seat starts Off.
+    const previous = state.creationSeats || [];
+    state.creationSeats = Array.from({ length: count }, (_, index) => {
+      if (index === 0) return 'human';
+      const prev = previous[index];
+      return prev === 'ai' || prev === 'human' ? prev : 'off';
+    });
     grid.replaceChildren();
     for (let index = 0; index < count; index += 1) {
       const card = document.createElement('article');
