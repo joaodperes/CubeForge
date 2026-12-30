@@ -194,6 +194,7 @@
     pendingJoins: [],
     remoteErrorShown: '',
     presence: {},
+    packTiles: null,
     resync: null,
     pickTimer: null,
     presenceTimer: null,
@@ -1541,6 +1542,7 @@
     stopResyncPolling();
     state.resync = null;
     state.presence = {};
+    state.packTiles = null;
     elements.disconnectPanel.hidden = true;
     if (elements.restartDraft) elements.restartDraft.hidden = true;
     elements.draftExports.hidden = true;
@@ -2728,6 +2730,7 @@
 
     const draftPool = buildDraftPool(state.draftConfig);
     state.packs = Array.from({ length: state.playerCount * config.numPacks }, () => []);
+    state.packTiles = null;
     const shuffled = shuffle([...draftPool], state.rng);
     for (let packIndex = 0; packIndex < state.packs.length; packIndex += 1) {
       state.packs[packIndex] = shuffled.splice(0, config.packSize);
@@ -2869,9 +2872,16 @@
     return seat.name ? `${seat.name}’s picks` : `Seat ${seatIndex + 1} picks`;
   }
 
+  /* Render the current pack. Tiles are reused across picks keyed by card
+   * identity: a pick only removes one card, so rebuilding every tile (and
+   * every card <img> — art, house icon, enhancement pips) on each pick was
+   * heavy repeated main-thread work that froze the page mid-draft. Now each
+   * card's tile is built once and re-used; only the picked card's tile is
+   * removed and the remaining tiles' pick-enabled state is refreshed. */
   function renderPack() {
-    elements.packGrid.replaceChildren();
     if (state.finished) {
+      elements.packGrid.replaceChildren();
+      state.packTiles = null;
       elements.packTitle.textContent = 'Draft complete';
       elements.packCount.textContent = 'Complete';
       elements.draftProgress.textContent = `All ${state.numPacks} rounds complete`;
@@ -2893,36 +2903,53 @@
     elements.packCount.textContent = `${pack.length} cards`;
     elements.draftProgress.textContent = `Round ${state.round + 1} of ${state.numPacks} · Pick ${state.pick + 1} of ${state.packSize} · ${state.playerCount} seats`;
 
+    const grid = elements.packGrid;
+    const previous = state.packTiles;
+    const tiles = new Map();
+    const seatLabel = seat.state === 'ai' ? 'AI seat' : (seat.name || `Player ${seatIndex + 1}`);
+
     for (let index = 0; index < pack.length; index += 1) {
       const card = pack[index];
-      const tile = document.createElement('article');
-      tile.className = 'card-tile';
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.disabled = !canPick;
-      if (!canPick) button.classList.add('awaiting-pick');
-      const companions = linkedCards(card);
-      const companionLabel = companions.length
-        ? `; brings linked cards: ${companions.map(displayText).join(', ')}`
-        : '';
-      const seatLabel = seat.state === 'ai' ? 'AI seat' : (seat.name || `Player ${seatIndex + 1}`);
-      button.setAttribute(
-        'aria-label',
-        `${seatLabel}: pick ${displayText(card.title)}, ${houseName(card.house)}${companionLabel}`,
-      );
-      button.addEventListener('click', () => pickCard(index));
-      const image = createCardImage(card);
-      const meta = document.createElement('span');
-      meta.className = 'card-meta';
-      const title = document.createElement('strong');
-      title.textContent = displayText(card.title);
-      const details = document.createElement('small');
-      details.textContent = [houseName(card.house), cardSummary(card)].filter(Boolean).join(' · ');
-      meta.append(title, details);
-      button.append(image, meta);
-      tile.append(button);
-      elements.packGrid.append(tile);
+      const identity = card.copyId || card.title;
+      let tile = previous && previous.get(identity);
+      if (tile) {
+        // Reuse the existing tile: just refresh its pick-enabled state.
+        const button = tile.firstElementChild;
+        if (button) {
+          button.disabled = !canPick;
+          button.classList.toggle('awaiting-pick', !canPick);
+        }
+      } else {
+        tile = document.createElement('article');
+        tile.className = 'card-tile';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.addEventListener('click', () => pickCardByIdentity(identity));
+        const image = createCardImage(card);
+        const meta = document.createElement('span');
+        meta.className = 'card-meta';
+        const title = document.createElement('strong');
+        title.textContent = displayText(card.title);
+        const details = document.createElement('small');
+        details.textContent = [houseName(card.house), cardSummary(card)].filter(Boolean).join(' · ');
+        meta.append(title, details);
+        button.append(image, meta);
+        tile.append(button);
+      }
+      tiles.set(identity, tile);
     }
+
+    // Remove tiles for cards no longer in the pack, then append the rest in
+    // pack order. Reusing nodes keeps their already-loaded images in place.
+    if (previous) {
+      for (const [identity, tile] of previous) {
+        if (!tiles.has(identity) && tile.parentNode === grid) grid.removeChild(tile);
+      }
+    }
+    // Reorder: clear and re-append in pack order (cheap for ~packSize nodes).
+    grid.replaceChildren();
+    for (const tile of tiles.values()) grid.append(tile);
+    state.packTiles = tiles;
   }
 
   function applyPick(seatIndex, card, applied, botLog = null) {
@@ -3062,6 +3089,19 @@
     room.version += 1;
     persistRooms();
     broadcastRoom(room);
+  }
+
+  /* Resolve a card tile click to the card's current index in the pack and
+   * delegate to pickCard. Tiles are reused across picks (see renderPack), so a
+   * tile's position shifts as cards are removed; resolving by card identity at
+   * click time keeps the pick correct without rebuilding the grid. */
+  function pickCardByIdentity(identity) {
+    if (!state.draftSeats.length || state.finished) return;
+    const pack = getCurrentPack();
+    if (!pack) return;
+    const index = pack.findIndex(card => (card.copyId || card.title) === identity);
+    if (index < 0) return;
+    pickCard(index);
   }
 
   function pickCard(index) {
