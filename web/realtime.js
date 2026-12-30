@@ -119,11 +119,11 @@
   function send(roomId, message) {
     if (!runtime.ready || !roomId) return false;
     try {
-      roomRef(roomId).child('messages').push({
+      swallowWrite(roomRef(roomId).child('messages').push({
         ...message,
         sender: runtime.uid,
         at: Date.now(),
-      });
+      }));
       return true;
     } catch {
       return false;
@@ -178,12 +178,22 @@
     runtime.roomListeners.delete(roomId);
   }
 
+  /* Attach a rejection handler to a Firebase write promise so a rules/permission
+   * failure surfaces as runtime.error instead of an uncaught "in promise" error
+   * spamming the console. */
+  function swallowWrite(promise) {
+    if (promise && typeof promise.catch === 'function') {
+      promise.catch((error) => { runtime.error = describeDatabaseError(error); });
+    }
+    return promise;
+  }
+
   function writeRoom(room) {
     if (!runtime.ready || !room) return false;
     try {
       const document = { ...room };
       delete document.password;
-      roomRef(room.code || room.id).set(document);
+      swallowWrite(roomRef(room.code || room.id).set(document));
       return true;
     } catch {
       return false;
@@ -193,7 +203,7 @@
   function deleteRoom(roomId) {
     if (!runtime.ready || !roomId) return false;
     try {
-      roomRef(roomId).remove();
+      swallowWrite(roomRef(roomId).remove());
       return true;
     } catch {
       return false;
@@ -202,11 +212,13 @@
 
   function requestJoin(roomId, passwordHash, name, clientId) {
     if (!runtime.ready || !roomId) return Promise.reject(relayError('Relay not ready.'));
-    return roomRef(roomId).child('joinRequests').child(runtime.uid).set({
+    return swallowWrite(roomRef(roomId).child('joinRequests').child(runtime.uid).set({
       name: String(name || ''),
       passwordHash: String(passwordHash || ''),
       clientId: String(clientId || ''),
       at: Date.now(),
+    })).catch(() => {
+      throw relayError('The join request was not delivered to the cloud relay.');
     });
   }
 
@@ -236,7 +248,7 @@
   function removeJoinRequest(roomId, uid) {
     if (!runtime.ready || !roomId || !uid) return false;
     try {
-      roomRef(roomId).child('joinRequests').child(String(uid)).remove();
+      swallowWrite(roomRef(roomId).child('joinRequests').child(String(uid)).remove());
       return true;
     } catch {
       return false;

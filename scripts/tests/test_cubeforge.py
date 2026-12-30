@@ -1860,8 +1860,6 @@ class DraftAndMechanicsTests(unittest.TestCase):
             'id="password-dialog"',
             'id="turn-banner"',
             'id="draft-seat-roster"',
-            'id="seat-flow-hint"',
-            'id="draft-tab"',
             'id="pick-timer"',
             'id="disconnect-panel"',
         ):
@@ -1998,9 +1996,9 @@ class DraftAndMechanicsTests(unittest.TestCase):
         # The green cube message in the contents view is gone.
         self.assertNotIn('id="contents-description"', index_html)
         self.assertNotIn('contentsDescription', app_js)
-        # The draft tab exists but is hidden until a room exists.
-        self.assertIn('id="draft-tab"', index_html)
-        self.assertIn("elements.draftTab.hidden = !room", app_js)
+        # The nav Draft tab is gone: drafting is reached from the room lobby.
+        self.assertNotIn('id="draft-tab"', index_html)
+        self.assertNotIn('elements.draftTab.hidden = !room', app_js)
 
     def test_lab_seat_configuration_lives_in_the_lobby(self):
         index_html = (ROOT / 'web' / 'index.html').read_text(encoding='utf-8')
