@@ -7,7 +7,9 @@ by the shipped web presets into the output site directory.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import re
 from pathlib import Path
 import shutil
 import sys
@@ -282,6 +284,39 @@ def _bundle_filler_tokens(
     ]
 
 
+_CACHE_BUST_ASSETS = ('app.js', 'realtime.js', 'realtime-config.js', 'styles.css', 'favicon.svg')
+_ASSET_REF_RE = re.compile(
+    r'(src|href)="\./(app\.js|realtime\.js|realtime-config\.js|styles\.css|favicon\.svg)"'
+)
+
+
+def _bump_asset_cache(site_root: Path) -> None:
+    """Append a content hash to local asset references so browsers never serve
+    a stale app.js / styles.css after a rebuild (a common cause of "my change
+    did not appear" bugs when serving the static site)."""
+    index_path = site_root / 'index.html'
+    if not index_path.is_file():
+        return
+    html = index_path.read_text(encoding='utf-8')
+
+    hashes: dict[str, str] = {}
+    for name in _CACHE_BUST_ASSETS:
+        asset = site_root / name
+        if not asset.is_file():
+            continue
+        digest = hashlib.sha256(asset.read_bytes()).hexdigest()[:10]
+        hashes[name] = digest
+
+    def _replace(match: re.Match) -> str:
+        attr, name = match.group(1), match.group(2)
+        version = hashes.get(name)
+        if not version:
+            return match.group(0)
+        return f'{attr}="./{name}?v={version}"'
+
+    index_path.write_text(_ASSET_REF_RE.sub(_replace, html), encoding='utf-8')
+
+
 def build_site(output_dir: str | Path) -> Path:
     """Create a ready-to-publish static site and return its directory."""
     site_root = Path(output_dir).expanduser().resolve()
@@ -294,6 +329,9 @@ def build_site(output_dir: str | Path) -> Path:
     web_root = ROOT / 'web'
     for filename in ('index.html', 'app.js', 'styles.css', 'realtime-config.js', 'realtime.js', 'favicon.svg'):
         shutil.copy2(web_root / filename, site_root / filename)
+
+    # Cache-bust local asset references so a rebuilt site always loads fresh JS/CSS.
+    _bump_asset_cache(site_root)
 
     for name, source in (
         ('houses', HOUSE_ICONS_DIR),
