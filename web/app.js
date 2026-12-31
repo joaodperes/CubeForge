@@ -191,6 +191,8 @@
     passwordPromptResolve: null,
     roomChannel: null,
     remote: null,
+    remoteSubscriptionRoom: '',
+    remoteJoinRequestsRoom: '',
     pendingJoins: [],
     remoteErrorShown: '',
     presence: {},
@@ -961,6 +963,7 @@
         try { remote.detachAll(); } catch { /* relay unavailable */ }
       }
       state.remoteSubscriptionRoom = '';
+      state.remoteJoinRequestsRoom = '';
       return;
     }
     const roomKey = room.code || room.id;
@@ -977,13 +980,26 @@
       safe(remote.unsubscribeRoom, state.remoteSubscriptionRoom);
       safe(remote.unlistenJoinRequests, state.remoteSubscriptionRoom);
     }
-    state.remoteSubscriptionRoom = roomKey;
-    safe(remote.listen, roomKey, handleRoomMessage);
-    safe(remote.subscribeRoom, roomKey, handleRemoteRoom);
-    if (isHost(room) && room.status === 'lobby' && typeof remote.listenJoinRequests === 'function') {
+    // Only (re)subscribe when the room actually changes. Firebase fires the
+    // 'value' listener immediately on attach; re-attaching on every
+    // renderActiveRoom would re-trigger handleRemoteRoom -> renderLobby ->
+    // renderActiveRoom -> syncRemoteRoom in a tight loop that freezes the page.
+    if (state.remoteSubscriptionRoom !== roomKey) {
+      state.remoteSubscriptionRoom = roomKey;
+      safe(remote.listen, roomKey, handleRoomMessage);
+      safe(remote.subscribeRoom, roomKey, handleRemoteRoom);
+    }
+    // Join-request polling is host-in-lobby only. Guard it the same way: the
+    // listener fires immediately on attach, and handleRemoteJoinRequests calls
+    // renderLobby, so re-attaching every render would loop the page.
+    const wantJoinRequests = isHost(room) && room.status === 'lobby'
+      && typeof remote.listenJoinRequests === 'function';
+    if (wantJoinRequests && state.remoteJoinRequestsRoom !== roomKey) {
+      state.remoteJoinRequestsRoom = roomKey;
       safe(remote.listenJoinRequests, roomKey, handleRemoteJoinRequests);
-    } else {
-      safe(remote.unlistenJoinRequests, roomKey);
+    } else if (!wantJoinRequests && state.remoteJoinRequestsRoom) {
+      safe(remote.unlistenJoinRequests, state.remoteJoinRequestsRoom);
+      state.remoteJoinRequestsRoom = '';
     }
   }
 
