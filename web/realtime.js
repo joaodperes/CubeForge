@@ -55,6 +55,14 @@
     return error;
   }
 
+  /* A successful read or write proves the permission/config problem that set
+   * runtime.error is resolved, so clear it. Without this, a PERMISSION_DENIED
+   * from before the security rules were fixed would stay set forever and keep
+   * surfacing in the lobby even after the relay works. */
+  function clearError() {
+    runtime.error = null;
+  }
+
   async function init() {
     if (!CONFIG.enabled) {
       runtime.localOnly = true;
@@ -135,6 +143,7 @@
     unlisten(roomId);
     const ref = roomRef(roomId).child('messages');
     const handle = ref.on('child_added', (snapshot) => {
+      clearError();
       const value = snapshot.val();
       if (value && typeof handler === 'function') handler(value);
     }, (error) => {
@@ -162,6 +171,7 @@
     if (!runtime.ready || !roomId) return false;
     unsubscribeRoom(roomId);
     const handle = roomRef(roomId).on('value', (snapshot) => {
+      clearError();
       if (typeof handler === 'function') handler(roomId, snapshot.exists() ? snapshot.val() : null);
     }, (error) => {
       runtime.error = describeDatabaseError(error);
@@ -180,10 +190,11 @@
 
   /* Attach a rejection handler to a Firebase write promise so a rules/permission
    * failure surfaces as runtime.error instead of an uncaught "in promise" error
-   * spamming the console. */
+   * spamming the console. A fulfilled write clears any stale error, since a
+   * successful write proves the rules now allow it. */
   function swallowWrite(promise) {
-    if (promise && typeof promise.catch === 'function') {
-      promise.catch((error) => { runtime.error = describeDatabaseError(error); });
+    if (promise && typeof promise.then === 'function') {
+      promise.then(clearError, (error) => { runtime.error = describeDatabaseError(error); });
     }
     return promise;
   }
@@ -227,6 +238,7 @@
     unlistenJoinRequests(roomId);
     const ref = roomRef(roomId).child('joinRequests');
     const handle = ref.on('value', (snapshot) => {
+      clearError();
       const value = snapshot.val() || {};
       const list = Object.keys(value).map((key) => ({ uid: key, ...value[key] }));
       if (typeof handler === 'function') handler(roomId, list);
