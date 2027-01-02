@@ -37,7 +37,6 @@
     seed: $('#seed-input'),
     assignmentModeField: $('#assignment-mode-field'),
     asDesignedToggle: $('#as-designed-toggle'),
-    pickTimer: $('#pick-timer'),
     disconnectPanel: $('#disconnect-panel'),
     infoDraftHeading: $('#info-draft-heading'),
     infoDraftShape: $('#info-draft-shape'),
@@ -198,7 +197,8 @@
     presence: {},
     packTiles: null,
     resync: null,
-    pickTimer: null,
+    disconnectSeat: null,
+    resyncVoteCooldownUntil: 0,
     presenceTimer: null,
     resyncPollTimer: null,
     lastAlertedTurn: '',
@@ -475,6 +475,7 @@
       passwordHash: String(raw.passwordHash || ''),
       hostId: String(raw.hostId || ''),
       hostToken: String(raw.hostToken || ''),
+      hostUid: String(raw.hostUid || ''),
       hostName: normalizeDisplayName(raw.hostName),
       createdAt: Number(raw.createdAt) || Date.now(),
       updatedAt: Number(raw.updatedAt) || Number(raw.createdAt) || Date.now(),
@@ -666,9 +667,38 @@
           state.resync = null;
           renderDisconnectPanel();
         }
-        if (message.decision === 'replace' && isHost(state.activeRoom)) {
-          applyResyncReplace(Number(message.seat));
+        if (message.decision === 'replace') {
+          state.disconnectSeat = null;
+          if (isHost(state.activeRoom)) applyResyncReplace(Number(message.seat));
+          renderDisconnectPanel();
+        } else {
+          // Wait: keep the seat marked away so the start-replacement-vote
+          // button reappears after the shared cooldown.
+          state.disconnectSeat = Number(message.seat);
+          renderDisconnectPanel();
         }
+        break;
+      }
+      case 'resync-pending': {
+        if (!state.activeRoom || state.activeRoom.id !== message.roomId || !state.draftSeats.length) return;
+        const seatIndex = Number(message.seat);
+        if (!Number.isInteger(seatIndex)) return;
+        if (!state.resync) {
+          state.disconnectSeat = seatIndex;
+          renderDisconnectPanel();
+        }
+        break;
+      }
+      case 'resync-pending-clear': {
+        if (!state.activeRoom || state.activeRoom.id !== message.roomId) return;
+        state.disconnectSeat = null;
+        renderDisconnectPanel();
+        break;
+      }
+      case 'resync-cooldown': {
+        if (!state.activeRoom || state.activeRoom.id !== message.roomId) return;
+        state.resyncVoteCooldownUntil = Number(message.until) || 0;
+        renderDisconnectPanel();
         break;
       }
       case 'resync-clear': {
@@ -1138,12 +1168,12 @@
     elements.roomPasswordInput.value = '';
     switchTab('lobby-view');
     renderLobby();
-    if (state.remote && !state.remote.localOnly) {
-      setLobbyNotice(`Room ${room.code} created. Share this code; a player on another device can request to join.`, 'good');
-    } else if (state.remote && state.remote.error) {
+    // No success notice: the lobby UI already reflects the new room (code
+    // chip, room list, active-room panel), so a "room created" message is
+    // redundant. Only surface a genuine failure — a room that could not be
+    // synced to the cloud relay and so stays local-only.
+    if (state.remote && state.remote.error) {
       setLobbyNotice(`Room ${room.code} created, but the cloud relay is unavailable (${state.remote.error.message}) — this room stays local-only until the relay is fixed.`, 'error');
-    } else {
-      setLobbyNotice(`Room ${room.code} created. Open another tab to join it.`, 'good');
     }
   }
 
@@ -1553,10 +1583,11 @@
     state.finished = false;
     draftFinishedAnnounced = false;
     state.mySeat = -1;
-    clearPickTimer();
     stopPresenceHeartbeat();
     stopResyncPolling();
     state.resync = null;
+    state.disconnectSeat = null;
+    state.resyncVoteCooldownUntil = 0;
     state.presence = {};
     state.packTiles = null;
     elements.disconnectPanel.hidden = true;
@@ -2690,6 +2721,20 @@
       setLobbyNotice('This room has more seats than the cube can support.', 'error');
       return;
     }
+    // Human seats with no assigned player imply other people will join to take
+    // them. Starting the draft with empty human seats leaves those seats unable
+    // to deckbuild at the end, so confirm the host really intends to start now
+    // rather than waiting for the rest of the table.
+    const emptyHumanSeats = room.seats.filter(seat => seat.state === 'human' && !seat.clientId);
+    if (emptyHumanSeats.length) {
+      const count = emptyHumanSeats.length;
+      const ok = window.confirm(
+        `${count} human seat${count === 1 ? '' : 's'} have no player yet. ` +
+        'Starting now means those seats cannot deckbuild at the end of the draft. ' +
+        'Start the draft anyway?'
+      );
+      if (!ok) return;
+    }
     const rawConfig = room.config || {};
     const config = {
       preset: rawConfig.preset || state.preset,
@@ -3245,58 +3290,6 @@
     renderTurnBanner();
     renderDraftRoster();
     renderDisconnectPanel();
-    startPickTimer();
-  }
-
-  /* ---------- Pick timer ----------
-   * Every human pick gets a countdown. The longer the remaining card pool,
-   * the longer the timer; it bottoms out at five seconds when one card is
-   * left. On expiry the pick is made automatically from the first card of
-   * the pack (for the tab that can pick that seat). */
-  function remainingPoolCards() {
-    return state.packs.reduce((total, pack) => total + (pack?.length || 0), 0);
-  }
-
-  function pickTimeLimitSeconds() {
-    return Math.min(60, Math.max(5, 5 + Math.ceil(remainingPoolCards() / 4)));
-  }
-
-  function clearPickTimer() {
-    if (state.pickTimer?.timeoutId) window.clearTimeout(state.pickTimer.timeoutId);
-    state.pickTimer = null;
-    if (elements.pickTimer) elements.pickTimer.hidden = true;
-  }
-
-  function startPickTimer() {
-    clearPickTimer();
-    if (!state.draftSeats.length || state.finished) return;
-    const seatIndex = activeSeatIndex();
-    if (seatStateAt(seatIndex) !== 'human') return;
-    const seconds = pickTimeLimitSeconds();
-    state.pickTimer = { seatIndex, seconds, remaining: seconds, timeoutId: null };
-    if (!elements.pickTimer) return;
-    elements.pickTimer.hidden = false;
-    const tick = () => {
-      const timer = state.pickTimer;
-      if (!timer || timer.seatIndex !== seatIndex) return;
-      timer.remaining -= 1;
-      if (elements.pickTimer) {
-        elements.pickTimer.textContent = `Pick timer · ${Math.max(0, timer.remaining)}s`;
-      }
-      if (timer.remaining <= 0) {
-        state.pickTimer = null;
-        if (elements.pickTimer) elements.pickTimer.textContent = 'Time is up — picking automatically';
-        if (canPickForSeat(seatIndex)) {
-          pickCard(0);
-        } else {
-          // The seat belongs to another tab; its own timer drives the pick.
-          startPickTimer();
-        }
-        return;
-      }
-      timer.timeoutId = window.setTimeout(tick, 1000);
-    };
-    state.pickTimer.timeoutId = window.setTimeout(tick, 1000);
   }
 
   /* ---------- New-pick alert (flash + soft sound) ----------
@@ -3349,6 +3342,7 @@
   const PRESENCE_INTERVAL_MS = 10000;
   const PRESENCE_TIMEOUT_MS = 35000;
   const RESYNC_VOTE_MS = 60000;
+  const REPLACEMENT_VOTE_COOLDOWN_MS = 60000;
 
   function startPresenceHeartbeat() {
     stopPresenceHeartbeat();
@@ -3400,11 +3394,38 @@
         }
         return;
       }
+      // No active vote: manage the "seat went away, awaiting a vote" state.
+      if (state.disconnectSeat != null) {
+        const away = state.disconnectSeat;
+        if (seatStateAt(away) !== 'human') {
+          // Seat is no longer human (e.g. replaced earlier); drop the prompt.
+          state.disconnectSeat = null;
+          broadcastResyncPending();
+          renderDisconnectPanel();
+          return;
+        }
+        if (now - (state.presence[away] || 0) <= PRESENCE_TIMEOUT_MS) {
+          // The player came back; drop the prompt and resume normally.
+          state.disconnectSeat = null;
+          broadcastResyncPending();
+          renderDisconnectPanel();
+          return;
+        }
+        // Still away: re-render so the shared-cooldown countdown on the
+        // start-replacement-vote button stays accurate.
+        renderDisconnectPanel();
+        return;
+      }
       for (let seatIndex = 0; seatIndex < state.draftSeats.length; seatIndex += 1) {
         const seat = state.draftSeats[seatIndex];
         if (seat.state !== 'human' || seatIndex === state.mySeat) continue;
         if (now - (state.presence[seatIndex] || 0) > PRESENCE_TIMEOUT_MS) {
-          startResync(seatIndex);
+          // Seat went away: surface a "start replacement vote" prompt instead
+          // of auto-opening the vote. The vote starts only when a player
+          // clicks the button (subject to the shared cooldown).
+          state.disconnectSeat = seatIndex;
+          broadcastResyncPending();
+          renderDisconnectPanel();
           break;
         }
       }
@@ -3430,10 +3451,44 @@
   }
 
   function clearResync() {
-    if (!state.resync) return;
+    if (!state.resync && state.disconnectSeat == null) return;
     state.resync = null;
+    state.disconnectSeat = null;
     broadcastResyncState();
+    broadcastResyncPending();
     renderDisconnectPanel();
+  }
+
+  /* Broadcast the "a seat went away, vote not yet started" state so every tab
+   * in the room shows the same start-replacement-vote prompt. */
+  function broadcastResyncPending() {
+    if (state.disconnectSeat == null) {
+      postRoomMessage({ type: 'resync-pending-clear', roomId: state.draftRoomId });
+      return;
+    }
+    postRoomMessage({
+      type: 'resync-pending',
+      roomId: state.draftRoomId,
+      seat: state.disconnectSeat,
+    });
+  }
+
+  /* Start a replacement vote for the away seat. Shared 1-minute cooldown:
+   * once any tab starts a vote, every tab in the room must wait the cooldown
+   * before another vote can be started. */
+  function startReplacementVote() {
+    const seatIndex = state.disconnectSeat;
+    if (seatIndex == null) return;
+    const now = Date.now();
+    if (now < state.resyncVoteCooldownUntil) return;
+    state.resyncVoteCooldownUntil = now + REPLACEMENT_VOTE_COOLDOWN_MS;
+    postRoomMessage({
+      type: 'resync-cooldown',
+      roomId: state.draftRoomId,
+      until: state.resyncVoteCooldownUntil,
+    });
+    state.disconnectSeat = null;
+    startResync(seatIndex);
   }
 
   function broadcastResyncState() {
@@ -3499,18 +3554,15 @@
     });
     if (decision === 'replace') {
       if (isHost(state.activeRoom)) applyResyncReplace(resync.seat);
+      // The seat is now a bot; no longer "away", so drop the prompt.
+      state.disconnectSeat = null;
+      broadcastResyncPending();
     } else {
-      // Wait: the draft stays paused; the poll restarts a fresh vote in a
-      // minute, and the vote resets if the player returns.
-      if (isHost(state.activeRoom)) {
-        state.resync = {
-          seat: resync.seat,
-          votes: { wait: new Set(), replace: new Set() },
-          deadline: Date.now() + RESYNC_VOTE_MS,
-          round: resync.round + 1,
-        };
-        broadcastResyncState();
-      }
+      // Wait: the draft stays paused. Keep the seat marked as away so the
+      // "start replacement vote" button reappears (after the shared cooldown)
+      // if the player still hasn't returned. The poll clears it if they do.
+      state.disconnectSeat = resync.seat;
+      broadcastResyncPending();
     }
     renderDisconnectPanel();
   }
@@ -3544,32 +3596,64 @@
   function renderDisconnectPanel() {
     const panel = elements.disconnectPanel;
     if (!panel) return;
-    if (!state.resync || !state.draftSeats.length || state.finished) {
+    if ((!state.resync && state.disconnectSeat == null) || !state.draftSeats.length || state.finished) {
       panel.hidden = true;
       panel.replaceChildren();
       return;
     }
-    const seatIndex = state.resync.seat;
-    const seat = state.draftSeats[seatIndex];
-    const label = seat?.name || `Player ${seatIndex + 1}`;
-    const voters = resyncVoters();
-    const needed = resyncMajority();
     panel.hidden = false;
     panel.replaceChildren();
+
+    // Active vote in progress: show the wait/replace vote buttons.
+    if (state.resync) {
+      const seatIndex = state.resync.seat;
+      const seat = state.draftSeats[seatIndex];
+      const label = seat?.name || `Player ${seatIndex + 1}`;
+      const voters = resyncVoters();
+      const needed = resyncMajority();
+      const text = document.createElement('p');
+      text.className = 'disconnect-text';
+      text.textContent = `Seat ${seatIndex + 1} (${label}) went away. Vote to wait or replace them with a bot — ${needed} of ${voters} votes needed.`;
+      panel.append(text);
+      const row = document.createElement('div');
+      row.className = 'disconnect-actions';
+      for (const [decision, label2] of [['wait', 'Wait for the player'], ['replace', 'Replace with a bot']]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = `button ${decision === 'replace' ? 'button-secondary' : 'button-primary'}`;
+        button.textContent = label2;
+        button.addEventListener('click', () => voteResync(decision));
+        row.append(button);
+      }
+      panel.append(row);
+      return;
+    }
+
+    // Seat went away, no vote started yet: show the start-replacement-vote
+    // button. Disabled (with a countdown) while the shared cooldown is active.
+    const seatIndex = state.disconnectSeat;
+    const seat = state.draftSeats[seatIndex];
+    const label = seat?.name || `Player ${seatIndex + 1}`;
+    const now = Date.now();
+    const onCooldown = now < state.resyncVoteCooldownUntil;
+    const remaining = onCooldown ? Math.ceil((state.resyncVoteCooldownUntil - now) / 1000) : 0;
     const text = document.createElement('p');
     text.className = 'disconnect-text';
-    text.textContent = `Seat ${seatIndex + 1} (${label}) went away. Vote to wait or replace them with a bot — ${needed} of ${voters} votes needed.`;
+    text.textContent = `Seat ${seatIndex + 1} (${label}) went away. Start a replacement vote to wait or replace them with a bot.`;
     panel.append(text);
     const row = document.createElement('div');
     row.className = 'disconnect-actions';
-    for (const [decision, label2] of [['wait', 'Wait for the player'], ['replace', 'Replace with a bot']]) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = `button ${decision === 'replace' ? 'button-secondary' : 'button-primary'}`;
-      button.textContent = label2;
-      button.addEventListener('click', () => voteResync(decision));
-      row.append(button);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'button button-primary';
+    if (onCooldown) {
+      button.disabled = true;
+      button.textContent = `Start replacement vote · ${remaining}s`;
+    } else {
+      button.textContent = 'Start replacement vote';
+      button.addEventListener('click', startReplacementVote);
     }
+    row.append(button);
     panel.append(row);
   }
 

@@ -1860,7 +1860,6 @@ class DraftAndMechanicsTests(unittest.TestCase):
             'id="password-dialog"',
             'id="turn-banner"',
             'id="draft-seat-roster"',
-            'id="pick-timer"',
             'id="disconnect-panel"',
         ):
             self.assertIn(marker, index_html)
@@ -2124,17 +2123,21 @@ class DraftAndMechanicsTests(unittest.TestCase):
         # Deletion is broadcast so other tabs drop the room too.
         self.assertIn("type: 'room-remove'", app_js)
 
-    def test_lab_pick_timer_scales_with_pool(self):
+    def test_lab_replacement_vote_button_and_cooldown(self):
         app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
         index_html = (ROOT / 'web' / 'index.html').read_text(encoding='utf-8')
-        self.assertIn('function startPickTimer()', app_js)
-        self.assertIn('function pickTimeLimitSeconds()', app_js)
-        self.assertIn('function remainingPoolCards()', app_js)
-        # Five seconds is the floor when one card remains.
-        self.assertIn('Math.max(5, 5 + Math.ceil(remainingPoolCards() / 4)', app_js)
-        self.assertIn('id="pick-timer"', index_html)
-        self.assertIn('elements.pickTimer', app_js)
-        self.assertIn('clearPickTimer()', app_js)
+        # The pick timer was dropped entirely.
+        self.assertNotIn('function startPickTimer()', app_js)
+        self.assertNotIn('id="pick-timer"', index_html)
+        self.assertNotIn('function pickTimeLimitSeconds()', app_js)
+        # A "start replacement vote" button replaces the auto-displayed vote.
+        self.assertIn('function startReplacementVote()', app_js)
+        self.assertIn('Start replacement vote', app_js)
+        self.assertIn('function broadcastResyncPending()', app_js)
+        # The shared 1-minute cooldown.
+        self.assertIn('REPLACEMENT_VOTE_COOLDOWN_MS = 60000', app_js)
+        self.assertIn('resyncVoteCooldownUntil', app_js)
+        self.assertIn("type: 'resync-cooldown'", app_js)
 
     def test_lab_draft_resync_vote(self):
         app_js = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
@@ -2142,16 +2145,19 @@ class DraftAndMechanicsTests(unittest.TestCase):
         # Presence heartbeats let the host notice a missing human seat.
         self.assertIn('function startPresenceHeartbeat()', app_js)
         self.assertIn("type: 'presence'", app_js)
-        # The host polls and opens a wait/replace vote.
+        # The host polls, flags the away seat, and a vote must be started.
         self.assertIn('function startResyncPolling()', app_js)
         self.assertIn('function startResync(seatIndex)', app_js)
         self.assertIn('function voteResync(decision)', app_js)
         self.assertIn('function resolveResync(decision)', app_js)
         self.assertIn('function applyResyncReplace(seatIndex)', app_js)
+        # The poll marks the away seat without auto-starting the vote.
+        self.assertIn('state.disconnectSeat = seatIndex', app_js)
+        self.assertIn('function broadcastResyncPending()', app_js)
         # Majority +1 of the remaining human seats wins.
         self.assertIn('function resyncMajority()', app_js)
         self.assertIn('Math.floor(resyncVoters() / 2) + 1', app_js)
-        # A new vote round starts every minute until the draft resumes.
+        # Vote round time limit.
         self.assertIn('RESYNC_VOTE_MS = 60000', app_js)
         # The panel lives in the draft view.
         self.assertIn('id="disconnect-panel"', index_html)

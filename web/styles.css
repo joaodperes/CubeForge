@@ -280,7 +280,6 @@ h1 span { color: var(--amber-soft); font-weight: 500; }
 .turn-banner .eyebrow { margin: 0; color: var(--blue); }
 .turn-banner strong { color: var(--text); font-size: .9rem; }
 .turn-banner-note { color: var(--muted); font-size: .76rem; }
-.pick-timer { margin: 0 0 12px; padding: 8px 13px; border: 1px solid #4a4f3a; border-radius: 10px; background: #20241a; color: var(--green); font-size: .8rem; font-weight: 700; letter-spacing: .02em; }
 .disconnect-panel { margin: 0 0 12px; padding: 14px 16px; border: 1px solid #70424b; border-radius: 12px; background: #2b1c22; }
 .disconnect-panel .disconnect-text { margin: 0 0 10px; color: #e6c9ce; font-size: .84rem; line-height: 1.5; }
 .disconnect-panel .disconnect-actions { display: flex; flex-wrap: wrap; gap: 10px; }
