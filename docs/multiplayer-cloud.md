@@ -69,17 +69,17 @@ created without a password and the Lab says so before creation.
     "rooms": {
       "$roomId": {
         ".read": "auth != null && (data.child('hostUid').val() === auth.uid || data.child('members').child(auth.uid).val() !== null)",
-        ".write": "auth != null && data.child('hostUid').val() === auth.uid",
+        ".write": "auth != null && (!data.exists() || data.child('hostUid').val() === auth.uid)",
         "joinRequests": {
           "$uid": {
-            ".read": "auth != null && (data.parent().child('hostUid').val() === auth.uid || auth.uid === $uid)",
-            ".write": "auth != null && (data.parent().child('hostUid').val() === auth.uid || (auth.uid === $uid && data.val() === null))"
+            ".read": "auth != null && (data.parent().parent().child('hostUid').val() === auth.uid || auth.uid === $uid)",
+            ".write": "auth != null && (data.parent().parent().child('hostUid').val() === auth.uid || (auth.uid === $uid && !data.exists()))"
           }
         },
         "messages": {
           "$messageId": {
-            ".read": "auth != null && (data.parent().child('hostUid').val() === auth.uid || data.parent().child('members').child(auth.uid).val() !== null)",
-            ".write": "auth != null && (data.parent().child('hostUid').val() === auth.uid || (data.parent().child('members').child(auth.uid).val() !== null && (newData.child('type').val() === 'leave' || newData.child('type').val() === 'pick-request')))"
+            ".read": "auth != null && (data.parent().parent().child('hostUid').val() === auth.uid || data.parent().parent().child('members').child(auth.uid).val() !== null)",
+            ".write": "auth != null && (data.parent().parent().child('hostUid').val() === auth.uid || (data.parent().parent().child('members').child(auth.uid).val() !== null && (newData.child('type').val() === 'leave' || newData.child('type').val() === 'pick-request' || newData.child('type').val() === 'presence' || newData.child('type').val() === 'resync-vote')))"
           }
         }
       }
